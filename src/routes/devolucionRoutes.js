@@ -2,6 +2,7 @@ const { Router } = require('express');
 const Devolucion = require('../services/devolucionService');
 const Venta = require('../services/ventaService');
 const { requierePermiso, validarAutorizacion } = require('../middleware/requierePermiso');
+const { ventaVisible } = require('../middleware/requiereAlcance');
 
 const router = Router();
 
@@ -32,7 +33,10 @@ router.post('/', requierePermiso('ventas.devoluciones.crear'), async (req, res, 
 
 router.get('/', requierePermiso('ventas.historial.ver'), async (req, res, next) => {
   if (typeof req.query.venta !== 'string') return res.status(400).json({ error: 'Falta "venta" (ID_Global de la venta).' });
-  try { res.json(await Devolucion.listar(req.query.venta)); } catch (err) { next(err); }
+  try {
+    if (!(await ventaVisible(req, req.query.venta))) return res.status(404).json({ error: 'Venta no encontrada.' });
+    res.json(await Devolucion.listar(req.query.venta));
+  } catch (err) { next(err); }
 });
 
 module.exports = router;

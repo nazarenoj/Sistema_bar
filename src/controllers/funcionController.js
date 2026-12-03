@@ -15,7 +15,8 @@ const actorDe = (req) => ({ id: req.usuario.sub, username: req.usuario.username 
 
 const listar = async (req, res) => {
   try {
-    res.json({ ...(await Funciones.estado()), perfiles: Object.entries(PERFILES).map(([id, p]) => ({ id, nombre: p.nombre })) });
+    const modulos = (await require('../modulos/registro').listar()).filter((m) => m.instalado || m.en_desinstalacion).map((m) => m.codigo);
+    res.json({ ...(await Funciones.estado()), modulos, perfiles: Object.entries(PERFILES).map(([id, p]) => ({ id, nombre: p.nombre })) });
   } catch (err) {
     falla500(req, res, err);
   }

@@ -34,6 +34,13 @@ const agruparMesas = (mesas) => {
 
 export default function MesaGrid({ addToast, confirm, productos }) {
   const [salones, setSalones]           = useState([])
+  const [reservas, setReservas]         = useState([]) // próximas 3 horas; con VEN-RESERVAS apagada queda vacío
+  useEffect(() => {
+    const traer = () => api.llamar('/reservas/plano').then(setReservas).catch(() => {})
+    traer()
+    const id = setInterval(traer, 60000)
+    return () => clearInterval(id)
+  }, [])
   const [salonActivoId, setSalonActivoId] = useState(null)
   const [mesas, setMesas]               = useState([])
   const [estructuras, setEstructuras]   = useState([])
@@ -96,10 +103,10 @@ export default function MesaGrid({ addToast, confirm, productos }) {
   }
 
   const handleCrearSalon = async () => {
-    const nombre = prompt('Nombre del nuevo salón:')
-    if (!nombre?.trim()) return
+    const nombre = await confirm('Nombre del nuevo salón', { title: 'Nuevo salón', confirmLabel: 'Crear', danger: false, input: {} })
+    if (!nombre) return
     try {
-      const salon = await api.createSalon({ nombre: nombre.trim() })
+      const salon = await api.createSalon({ nombre })
       setSalones((prev) => [...prev, salon])
       setSalonActivoId(salon.id)
       addToast('Salón creado.')
@@ -109,10 +116,10 @@ export default function MesaGrid({ addToast, confirm, productos }) {
   }
 
   const handleRenombrarSalon = async (salon) => {
-    const nombre = prompt('Nuevo nombre del salón:', salon.nombre)
-    if (!nombre?.trim() || nombre === salon.nombre) return
+    const nombre = await confirm('Nuevo nombre del salón', { title: 'Renombrar salón', confirmLabel: 'Guardar', danger: false, input: { valor: salon.nombre } })
+    if (!nombre || nombre === salon.nombre) return
     try {
-      const actualizado = await api.updateSalon(salon.id, { nombre: nombre.trim(), color_fondo: salon.color_fondo })
+      const actualizado = await api.updateSalon(salon.id, { nombre, color_fondo: salon.color_fondo })
       setSalones((prev) => prev.map((s) => (s.id === salon.id ? actualizado : s)))
       addToast('Salón renombrado.')
     } catch (err) {
@@ -256,10 +263,10 @@ export default function MesaGrid({ addToast, confirm, productos }) {
   const handleCombinar = async () => {
     const ids = [...seleccion]
     const sugerido = mesas.filter((m) => ids.includes(m.id)).map((m) => m.numero_mesa).join('+')
-    const numero = prompt('Número combinado a mostrar para estas mesas:', sugerido)
-    if (!numero?.trim()) return
+    const numero = await confirm('Número combinado a mostrar para estas mesas', { title: 'Combinar mesas', confirmLabel: 'Combinar', danger: false, input: { valor: sugerido } })
+    if (!numero) return
     try {
-      await api.combinarMesas({ mesa_ids: ids, numero_mesa: numero.trim(), salon_id: salonActivoId })
+      await api.combinarMesas({ mesa_ids: ids, numero_mesa: numero, salon_id: salonActivoId })
       setSeleccion(new Set())
       addToast('Mesas combinadas.')
       fetchMesas()
@@ -483,6 +490,7 @@ export default function MesaGrid({ addToast, confirm, productos }) {
             <MesaCard
               key={item.mesa.id}
               mesa={item.mesa}
+              reserva={reservas.find(r => r.mesa_id === item.mesa.id)}
               size={item.size}
               editMode={editMode}
               selected={seleccion.has(item.mesa.id)}

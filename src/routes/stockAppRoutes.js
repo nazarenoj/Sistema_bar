@@ -24,6 +24,9 @@ const manejar = (fn) => async (req, res, next) => {
   }
 };
 
+const { delRequest, exigirDepositos } = require('../middleware/requiereAlcance');
+const Deposito = require('../models/depositoModel');
+
 // Escaneo o búsqueda: un código de barras, el código interno de la etiqueta o parte del nombre. Devuelve los ítems con su stock.
 router.get('/buscar', ...VER, manejar(async (req, res) => {
   const q = String(req.query.q ?? '').trim();
@@ -37,12 +40,12 @@ router.get('/buscar', ...VER, manejar(async (req, res) => {
 // Consulta de stock de un ítem por depósito, con lo comprometido y lo disponible.
 router.get('/stock/:tipo/:id', ...VER, manejar(async (req, res) => {
   if (!['insumo', 'producto'].includes(req.params.tipo)) return res.status(400).json({ error: 'El tipo debe ser insumo o producto.' });
-  const filas = (await Mov.existencias({ tipo: req.params.tipo })).filter((f) => f.item_id === Number(req.params.id));
+  const filas = (await Mov.existencias({ tipo: req.params.tipo }, (await delRequest(req)).depositos)).filter((f) => f.item_id === Number(req.params.id));
   res.json(filas);
 }));
 
 // Registro rápido de merma: solo con motivos de clase "merma" del sistema o de la instancia (no los reservados).
-router.post('/mermas', ...REGISTRAR, manejar(async (req, res) => {
+router.post('/mermas', ...REGISTRAR, exigirDepositos(async (req) => [req.body.deposito_id || (await Deposito.getPredeterminado()).id]), manejar(async (req, res) => {
   const { item, cantidad, motivo, deposito_id, lote, observacion } = req.body;
   const [[m]] = await pool.query("SELECT codigo FROM motivos_stock WHERE codigo = ? AND tipo = 'egreso' AND clase_contable = 'merma' AND reservado = 0 AND activo = 1", [motivo]);
   if (!m) return res.status(400).json({ error: 'El motivo debe ser un motivo de merma.' });
@@ -52,7 +55,7 @@ router.post('/mermas', ...REGISTRAR, manejar(async (req, res) => {
 }));
 
 // Conteo por cámara o lector: carga una línea de una toma en curso.
-router.post('/tomas/:id/lineas', ...REGISTRAR, manejar(async (req, res) => {
+router.post('/tomas/:id/lineas', ...REGISTRAR, exigirDepositos((req) => [req.body.deposito_id]), manejar(async (req, res) => {
   const l = await Toma.cargarLinea(Number(req.params.id), req.body);
   await auditar(req, { modulo: 'stock', accion: 'conteo_app', entidad: 'toma', entidad_id: String(req.params.id), detalle: 'línea cargada desde la app' });
   res.status(201).json(l);

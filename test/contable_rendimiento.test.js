@@ -48,7 +48,8 @@ test('Contable.RF23: el balance consolidado con 20 sucursales sale en menos de 1
   assert.equal((await api('POST', '/api/funciones/cambiar', { token: c.adm.token, body: { activar: ['USU-CONSOL', 'CON-CONSOL'], motivo: 'prueba' } })).status, 200);
   const cfg = await api('PUT', '/api/consolidacion/configuracion', { token: c.adm.token, body: { sucursal: true, casa_central: true } });
   assert.equal(cfg.status, 200);
-  const [[{ clave_privada: priv }]] = await pool.query('SELECT clave_privada FROM consolidacion_config WHERE id = 1');
+  const [[{ clave_privada: cifrada }]] = await pool.query('SELECT clave_privada FROM consolidacion_config WHERE id = 1');
+  const priv = require('../src/utils/secretos').descifrar(cifrada);
   const mes = (() => { const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() - 1); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; })();
   const fin = `${mes}-${String(new Date(Number(mes.slice(0, 4)), Number(mes.slice(5, 7)), 0).getDate()).padStart(2, '0')}`;
   const [plan] = await pool.query("SELECT codigo FROM con_cuentas WHERE codigo LIKE '9.%' ORDER BY codigo LIMIT 300");

@@ -167,6 +167,8 @@ process.on('uncaughtException', async (err) => {
 const app = express();
 const PORT = process.env.PORT || 3000;
 
+// Un paquete de consolidación (existencias de todo el depósito) pasa el límite común de 100 KB.
+app.use(['/api/consolidacion/importar', '/api/consolidacion/recibir'], express.json({ limit: '300kb' }));
 app.use(express.json());
 app.use(requestLogger);
 
@@ -176,6 +178,8 @@ app.get('/health', (req, res) => {
 });
 // La tienda publica va fuera de /api y sin sesion: su codigo identifica la instancia (Ventas Online RN01).
 app.use('/tienda/:codigo', onlPublicaRoutes);
+// La pantalla de ingreso ofrece las sucursales antes de saber en cuál se entra.
+app.get('/api/sucursales-ingreso', (req, res) => res.json(require('./servicios/sucursalesService').paraIngresar()));
 app.use('/api', instancia);
 
 app.get('/api', (req, res) => {
@@ -242,6 +246,7 @@ app.get('/api/solicitudes/:id', idempotencia.estado);
 app.use('/api', horaCliente);
 app.use('/api', idempotencia);
 
+app.use('/api/sucursales',  require('./routes/sucursalRoutes'));
 app.use('/api/productos',   productoRoutes);
 app.use('/api/ventas',      ventaRoutes);
 app.use('/api/formas-pago', formaPagoRoutes);

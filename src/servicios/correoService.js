@@ -2,6 +2,7 @@ const net = require('net');
 const tls = require('tls');
 const pool = require('../config/db');
 const Funciones = require('../funciones/servicio');
+const { cifrar, descifrar } = require('../utils/secretos');
 
 // Notificaciones por correo (Usuarios RF24; función USU-CORREO): las alertas del Centro de Notificaciones también se mandan por correo a los
 // roles configurados, desde cierta severidad. Sin conexión el mensaje queda en cola y se reintenta; sin la función las alertas se ven solo en
@@ -39,8 +40,7 @@ const hablar = (socketInicial) => {
 const codigo = (r) => Number(r[r.length - 1].slice(0, 3));
 const esperar = async (c, ok) => { const r = await c.leer(); if (!ok.includes(codigo(r))) throw new Error(`SMTP: ${r.join(' | ')}`); return r; };
 
-const smtpEnviar = async ({ host, puerto, seguro, usuario, remitente }, { para, asunto, cuerpo }) => {
-  const clave = process.env.CORREO_PASSWORD;
+const smtpEnviar = async ({ host, puerto, seguro, usuario, remitente, password }, { para, asunto, cuerpo }) => {
   const socket = await new Promise((resolve, reject) => {
     const s = seguro ? tls.connect({ host, port: puerto, servername: host }, () => resolve(s)) : net.connect({ host, port: puerto }, () => resolve(s));
     s.setTimeout(20000, () => s.destroy(new Error('SMTP: tiempo agotado')));
@@ -55,7 +55,7 @@ const smtpEnviar = async ({ host, puerto, seguro, usuario, remitente }, { para, 
       c.cambiar(await new Promise((resolve, reject) => { const t = tls.connect({ socket: c.socket, servername: host }, () => resolve(t)); t.once('error', reject); }));
       c.decir('EHLO chepola'); ext = await esperar(c, [250]);
     }
-    if (usuario && clave) { c.decir(`AUTH PLAIN ${Buffer.from(`\0${usuario}\0${clave}`).toString('base64')}`); await esperar(c, [235]); }
+    if (usuario && password) { c.decir(`AUTH PLAIN ${Buffer.from(`\0${usuario}\0${password}`).toString('base64')}`); await esperar(c, [235]); }
     c.decir(`MAIL FROM:<${remitente}>`); await esperar(c, [250]);
     c.decir(`RCPT TO:<${para}>`); await esperar(c, [250, 251]);
     c.decir('DATA'); await esperar(c, [354]);
@@ -71,14 +71,24 @@ const usarTransporte = (fn) => { transporte = fn; };
 // ---- Configuración ----
 const config = async () => (await pool.query('SELECT * FROM correo_config WHERE id = 1'))[0][0];
 const roles = async () => (await pool.query('SELECT rol_codigo FROM correo_roles ORDER BY rol_codigo'))[0].map((r) => r.rol_codigo);
-const estado = async () => { const c = await config(); return { ...c, activo: !!c.activo, seguro: !!c.seguro, roles: await roles(), clave_en_entorno: !!process.env.CORREO_PASSWORD }; };
+// La contraseña nunca sale del servidor: solo se informa si está cargada.
+const estado = async () => { const { password_cifrada: p, ...c } = await config(); return { ...c, activo: !!c.activo, seguro: !!c.seguro, roles: await roles(), tiene_password: !!p }; };
+// Datos de conexión de esta instancia, con la contraseña descifrada.
+const conexion = (c) => {
+  let password = null;
+  try { if (c.password_cifrada) password = descifrar(c.password_cifrada); } catch { throw new Error('No se pudo leer la contraseña guardada del correo: volvé a cargarla.'); }
+  return { host: c.host, puerto: c.puerto, seguro: !!c.seguro, usuario: c.usuario, remitente: c.remitente, password };
+};
 
-const configurar = async ({ host, puerto = 587, seguro = false, usuario = null, remitente, severidad_minima: sev = 'alta', activo = true, roles: rs }) => {
+const configurar = async ({ host, puerto = 587, seguro = false, usuario = null, remitente, severidad_minima: sev = 'alta', activo = true, roles: rs, password }) => {
+  // `password` ausente conserva la guardada; vacía la borra.
+  if (password !== undefined && (typeof password !== 'string' || password.length > 500)) throw invalida('La contraseña es un texto de hasta 500 caracteres.');
   if (typeof host !== 'string' || !host.trim()) throw invalida('Falta el servidor de correo.');
   if (!Number.isInteger(puerto) || puerto < 1 || puerto > 65535) throw invalida('El puerto es un número de 1 a 65535.');
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(remitente ?? '')) throw invalida('El remitente tiene que ser una dirección de correo.');
   if (!SEVERIDADES.includes(sev)) throw invalida(`La severidad mínima es una de: ${SEVERIDADES.join(', ')}.`);
   await pool.query('UPDATE correo_config SET host = ?, puerto = ?, seguro = ?, usuario = ?, remitente = ?, severidad_minima = ?, activo = ? WHERE id = 1', [host.trim(), puerto, seguro ? 1 : 0, usuario, remitente, sev, activo ? 1 : 0]);
+  if (password !== undefined) await pool.query('UPDATE correo_config SET password_cifrada = ? WHERE id = 1', [password ? cifrar(password) : null]);
   if (rs !== undefined) {
     if (!Array.isArray(rs)) throw invalida('"roles" es una lista de códigos de rol.');
     const ok = new Set((await pool.query('SELECT codigo FROM roles'))[0].map((r) => r.codigo));
@@ -124,7 +134,7 @@ const enviarCola = async () => {
   let enviados = 0, fallidos = 0;
   for (const m of pend) {
     try {
-      await transporte({ host: c.host, puerto: c.puerto, seguro: !!c.seguro, usuario: c.usuario, remitente: c.remitente }, { para: m.para, asunto: m.asunto, cuerpo: m.cuerpo });
+      await transporte(conexion(c), { para: m.para, asunto: m.asunto, cuerpo: m.cuerpo });
       await pool.query("UPDATE correo_cola SET estado = 'enviado', intentos = intentos + 1, enviado_en = NOW(), error = NULL WHERE id = ?", [m.id]);
       enviados++;
     } catch (err) {
@@ -140,7 +150,7 @@ const enviarCola = async () => {
 const enviarDirecto = async ({ para, asunto, cuerpo }) => {
   if (!(await listo())) throw new Error('El correo no está activado.');
   const c = await config();
-  await transporte({ host: c.host, puerto: c.puerto, seguro: !!c.seguro, usuario: c.usuario, remitente: c.remitente }, { para, asunto, cuerpo });
+  await transporte(conexion(c), { para, asunto, cuerpo });
 };
 
 const cola = async ({ estado: e } = {}) => (await pool.query(`SELECT id, para, asunto, estado, intentos, proximo_intento, error, creado_en, enviado_en FROM correo_cola ${e ? 'WHERE estado = ?' : ''} ORDER BY id DESC LIMIT 200`, e ? [e] : []))[0];

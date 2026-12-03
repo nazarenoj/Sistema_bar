@@ -18,25 +18,36 @@ const PUNTO = <Ico d={<circle cx="12" cy="12" r="3" />} />
 
 // Una sola lista define el menú, el título de cada pantalla y sus migas de pan.
 const GRUPOS = [
-  { grupo: 'Operaciones', items: [{ id: 'inicio', titulo: 'Inicio' }, { id: 'mesas', titulo: 'Panel de Mesas' }, { id: 'historial', titulo: 'Historial de Pedidos' }, { id: 'ventas', titulo: 'Registro de ventas' }, { id: 'facturacion', titulo: 'Facturación' }, { id: 'cocina', titulo: 'Cocina' }, { id: 'reservas', titulo: 'Reservas' }, { id: 'comisiones', titulo: 'Comisiones' }] },
-  { grupo: 'Catálogo e inventario', items: [{ id: 'productos', titulo: 'Productos' }, { id: 'insumos', titulo: 'Insumos' }, { id: 'stock', titulo: 'Stock' }, { id: 'inventario', titulo: 'Inventario' }, { id: 'produccion', titulo: 'Producción' }, { id: 'proveedores', titulo: 'Proveedores' }, { id: 'ingreso-foto', titulo: 'Ingreso por foto' }, { id: 'alergenos', titulo: 'Alérgenos por artículo' }, { id: 'calidad', titulo: 'Calidad y trazabilidad' }, { id: 'config-ventas', titulo: 'Precios y pagos' }, { id: 'carta', titulo: 'Carta y modificadores' }] },
+  { grupo: 'Operaciones', items: [{ id: 'inicio', titulo: 'Inicio' }, { id: 'mesas', titulo: 'Panel de Mesas' }, { id: 'mostrador', titulo: 'Mostrador y para llevar' }, { id: 'movil', titulo: 'Pedido desde el celular' }, { id: 'historial', titulo: 'Historial de Pedidos' }, { id: 'ventas', titulo: 'Registro de ventas' }, { id: 'facturacion', titulo: 'Facturación' }, { id: 'cocina', titulo: 'Cocina' }, { id: 'reservas', titulo: 'Reservas' }, { id: 'comisiones', titulo: 'Comisiones' }] },
+  { grupo: 'Catálogo e inventario', items: [{ id: 'productos', titulo: 'Productos' }, { id: 'insumos', titulo: 'Insumos' }, { id: 'stock', titulo: 'Stock' }, { id: 'stock-config', titulo: 'Configuración de stock' }, { id: 'inventario', titulo: 'Inventario' }, { id: 'produccion', titulo: 'Producción' }, { id: 'proveedores', titulo: 'Proveedores' }, { id: 'ingreso-foto', titulo: 'Ingreso por foto' }, { id: 'alergenos', titulo: 'Alérgenos por artículo' }, { id: 'calidad', titulo: 'Calidad y trazabilidad' }, { id: 'config-ventas', titulo: 'Precios y pagos' }, { id: 'carta', titulo: 'Carta y modificadores' }, { id: 'precios', titulo: 'Actualizar precios' }] },
   { grupo: 'Clientes', items: [{ id: 'clientes', titulo: 'Clientes y cuentas' }, { id: 'cobranzas', titulo: 'Recibos y remitos' }, { id: 'fidelizacion', titulo: 'Fidelización' }] },
   { grupo: 'Finanzas', items: [{ id: 'fin-cajas', titulo: 'Cajas y turnos' }, { id: 'fin-pagos', titulo: 'Gastos y pagos' }, { id: 'fin-cobros', titulo: 'Cobros y conciliación' }, { id: 'fin-informes', titulo: 'Informes financieros' }] },
   { grupo: 'Compras', items: [{ id: 'com-proveedores', titulo: 'Proveedores (compras)' }, { id: 'com-comprobantes', titulo: 'Comprobantes de compra' }, { id: 'com-pagos', titulo: 'Deuda y pagos' }, { id: 'com-abastecimiento', titulo: 'Costos y pedidos' }] },
   { grupo: 'Venta online', items: [{ id: 'ventas-online', titulo: 'Ventas Online' }] },
   { grupo: 'Contabilidad', items: [{ id: 'contable', titulo: 'Contable' }] },
   { grupo: 'Administración', items: [{ id: 'usuarios', titulo: 'Usuarios y accesos' }, { id: 'notificaciones', titulo: 'Notificaciones' }, { id: 'padron', titulo: 'Consulta de CUIT' }, { id: 'seguridad', titulo: 'Verificación en dos pasos' }] },
-  { grupo: 'Sistema', items: [{ id: 'copias', titulo: 'Copias de seguridad' }, { id: 'correo', titulo: 'Correo' }, { id: 'consolidacion', titulo: 'Sucursales' }] },
+  { grupo: 'Sistema', items: [{ id: 'copias', titulo: 'Copias de seguridad' }, { id: 'integraciones', titulo: 'Monedas y equivalencias' }, { id: 'correo', titulo: 'Correo' }, { id: 'consolidacion', titulo: 'Sucursales' }] },
 ]
 
 // Pantallas que solo existen si alguna de estas funciones está activa (el resto del menú no depende de funciones).
 const FUNCION_VISTA = {
-  cocina: ['VEN-KDS'], reservas: ['VEN-RESERVAS'], comisiones: ['VEN-COMISIONES'], produccion: ['STK-PRODUCCION'],
+  mesas: ['VEN-SALON'], movil: ['VEN-MOVIL'], cocina: ['VEN-KDS'], reservas: ['VEN-RESERVAS'], comisiones: ['VEN-COMISIONES'], produccion: ['STK-PRODUCCION'],
   alergenos: ['STK-ALERGENOS'], calidad: ['STK-LOTES', 'STK-TRAZA', 'STK-TEMP', 'STK-ETIQUETAS'], fidelizacion: ['CLI-FIDEL'],
-  seguridad: ['USU-2FA'], correo: ['USU-CORREO'], consolidacion: ['USU-CONSOL'],
+  seguridad: ['USU-2FA'], correo: ['USU-CORREO'],
 }
 
-export const TITULOS = Object.fromEntries(
+// Pantallas de módulos opcionales: solo se muestran si el módulo está instalado. Las que no figuran son de Usuarios, que es obligatorio.
+const MODULO_VISTA = {
+  mesas: 'ventas', mostrador: 'ventas', historial: 'ventas', ventas: 'ventas', facturacion: 'ventas', cocina: 'ventas', reservas: 'ventas', comisiones: 'ventas',
+  productos: 'ventas', 'config-ventas': 'ventas', carta: 'ventas', padron: 'ventas',
+  movil: 'ventas', precios: 'ventas', insumos: 'stock', stock: 'stock', 'stock-config': 'stock', inventario: 'stock', produccion: 'stock', proveedores: 'stock', 'ingreso-foto': 'stock', alergenos: 'stock', calidad: 'stock',
+  clientes: 'clientes', cobranzas: 'clientes', fidelizacion: 'clientes',
+  'fin-cajas': 'financiero', 'fin-pagos': 'financiero', 'fin-cobros': 'financiero', 'fin-informes': 'financiero',
+  'com-proveedores': 'compras', 'com-comprobantes': 'compras', 'com-pagos': 'compras', 'com-abastecimiento': 'compras',
+  contable: 'contable', 'ventas-online': 'ventas_online',
+}
+
+export const TITULOS =Object.fromEntries(
   GRUPOS.flatMap(g => g.items.map(i => [i.id, { titulo: i.titulo, grupo: g.grupo, icono: ICONOS[i.id] ?? PUNTO }]))
 )
 
@@ -44,12 +55,14 @@ export default function Menu({ vista, setVista, usuario, enLinea, nuevasNotif })
   const nombre = usuario?.nombre || usuario?.username
   // Se vuelve a consultar al cambiar de pantalla, así un cambio en Funciones se nota sin recargar. Si falla, se muestra todo.
   const [activas, setActivas] = useState(null)
+  const [modulos, setModulos] = useState(null)
   useEffect(() => {
-    getFunciones().then(r => setActivas(new Set(r.funciones.filter(f => f.activa).map(f => f.id)))).catch(() => {})
+    getFunciones().then(r => { setActivas(new Set(r.funciones.filter(f => f.activa).map(f => f.id))); setModulos(new Set(r.modulos)) }).catch(() => {})
   }, [vista])
-  const visible = (id) => !activas || !FUNCION_VISTA[id] || FUNCION_VISTA[id].some(f => activas.has(f))
+  const visible = (id) => (!modulos || !MODULO_VISTA[id] || modulos.has(MODULO_VISTA[id]))
+    && (!activas || !FUNCION_VISTA[id] || FUNCION_VISTA[id].some(f => activas.has(f)))
   return (
-    <aside className="w-60 shrink-0 bg-cafe-800 text-stone-300 flex flex-col">
+    <aside className="fixed inset-y-0 left-0 z-40 w-64 max-w-[85vw] md:static md:z-auto md:w-60 shrink-0 bg-cafe-800 text-stone-300 flex flex-col">
       <div className="h-[50px] text-arena-300 font-semibold tracking-[0.25em] grid place-items-center border-b border-white/10">CHEPOLA</div>
 
       <div className="flex items-center gap-3 px-4 py-4">

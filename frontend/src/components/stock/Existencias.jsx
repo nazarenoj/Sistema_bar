@@ -36,17 +36,27 @@ function Kardex({ item, onClose, addToast }) {
 function Movimiento({ tipo, depositos, onClose, onHecho, addToast }) {
   const [motivos, setMotivos] = useState([])
   const [items, setItems] = useState({ insumo: [], producto: [] })
-  const [f, setF] = useState({ deposito_id: depositos.find(d => d.predeterminado)?.id ?? depositos[0]?.id ?? '', motivo: '', proveedor: '', observacion: '', item: '', cantidad: '', costo_unitario: '' })
+  const [f, setF] = useState({ deposito_id: depositos.find(d => d.predeterminado)?.id ?? depositos[0]?.id ?? '', motivo: '', proveedor: '', observacion: '', item: '', cantidad: '', costo_unitario: '', lote: '', fecha_elaboracion: '', fecha_vencimiento: '', presentacion_id: '' })
+  const [presentaciones, setPresentaciones] = useState([])
   const [enviando, setEnviando] = useState(false)
   useEffect(() => {
     api.llamar('/stock/motivos').then(m => setMotivos(m.filter(x => x.tipo === tipo))).catch(() => {})
     Promise.all([api.getInsumos(), api.getProductos()]).then(([insumo, producto]) => setItems({ insumo, producto })).catch(() => {})
   }, [tipo])
   const set = (k) => (e) => setF(x => ({ ...x, [k]: e.target.value }))
+  useEffect(() => {
+    const [t, id] = f.item.split(':')
+    setPresentaciones([]); setF(x => ({ ...x, presentacion_id: '' }))
+    if (t === 'insumo') api.llamar(`/presentaciones?insumo_id=${id}&vigentes=1`).then(p => setPresentaciones(p.filter(x => String(x.usos).includes('compra')))).catch(() => {})
+  }, [f.item])
   const guardar = async (e) => {
     e.preventDefault()
     const [t, id] = f.item.split(':')
-    const linea = { item: { tipo: t, id: Number(id) }, cantidad: Number(f.cantidad), ...(tipo === 'ingreso' && f.costo_unitario !== '' && { costo_unitario: Number(f.costo_unitario) }) }
+    const linea = {
+      item: { tipo: t, id: Number(id) }, cantidad: Number(f.cantidad), ...(tipo === 'ingreso' && f.costo_unitario !== '' && { costo_unitario: Number(f.costo_unitario) }),
+      ...(tipo === 'ingreso' && f.presentacion_id && { presentacion_id: Number(f.presentacion_id) }),
+      ...(f.lote && { lote: { codigo: f.lote, ...(f.fecha_elaboracion && { fecha_elaboracion: f.fecha_elaboracion }), ...(f.fecha_vencimiento && { fecha_vencimiento: f.fecha_vencimiento }) } }),
+    }
     setEnviando(true)
     try {
       await api.llamar(tipo === 'ingreso' ? '/stock/ingresos' : '/stock/egresos', {
@@ -69,6 +79,10 @@ function Movimiento({ tipo, depositos, onClose, onHecho, addToast }) {
             <optgroup label="Productos">{items.producto.map(p => <option key={`p${p.id}`} value={`producto:${p.id}`}>{p.nombre}</option>)}</optgroup>
           </select>
         </Campo>
+        {tipo === 'ingreso' && presentaciones.length > 0 && <Campo etiqueta="Presentación" className="col-span-2"><select value={f.presentacion_id} onChange={set('presentacion_id')} className="campo w-full"><option value="">Unidad base</option>{presentaciones.map(p => <option key={p.id} value={p.id}>{p.nombre} (×{Number(p.factor)})</option>)}</select></Campo>}
+        <Campo etiqueta="Código de lote (si controla lote)" className="col-span-2"><input value={f.lote} onChange={set('lote')} className="campo w-full" /></Campo>
+        {tipo === 'ingreso' && f.lote && <Campo etiqueta="Elaboración"><input type="date" value={f.fecha_elaboracion} onChange={set('fecha_elaboracion')} className="campo w-full" /></Campo>}
+        {tipo === 'ingreso' && f.lote && <Campo etiqueta="Vencimiento"><input type="date" value={f.fecha_vencimiento} onChange={set('fecha_vencimiento')} className="campo w-full" /></Campo>}
         <Campo etiqueta="Cantidad"><input required type="number" step="any" min="0" value={f.cantidad} onChange={set('cantidad')} className="campo w-full" /></Campo>
         {tipo === 'ingreso' && <Campo etiqueta="Costo unitario"><input type="number" step="any" min="0" value={f.costo_unitario} onChange={set('costo_unitario')} className="campo w-full" /></Campo>}
         {tipo === 'ingreso' && <Campo etiqueta="Proveedor" className="col-span-2"><input value={f.proveedor} onChange={set('proveedor')} className="campo w-full" /></Campo>}

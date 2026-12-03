@@ -86,7 +86,14 @@ const devolver = async (idGlobalVenta, { items, todo, motivo, reingreso = 'reing
     const total = itemsDev.reduce((a, i) => a + centavos(i.importe), 0) / 100;
 
     // Reintegro: el reparto original salvo que el usuario elija otro (RF49).
-    reintegros = reintegro?.length ? reintegro : repartoOriginal(venta.pagos, venta.total, total);
+    // Una sola forma sin importe recibe todo lo devuelto.
+    reintegros = reintegro?.length ? reintegro.map((r) => (reintegro.length === 1 && r.importe === undefined ? { ...r, importe: total } : r)) : repartoOriginal(venta.pagos, venta.total, total);
+    const originales = new Set(venta.pagos.map((p) => p.metodo_pago));
+    const otras = reintegros.filter((r) => !originales.has(r.forma));
+    // Online y plataformas se reintegran por donde se cobraron (RN76.6); a la cuenta corriente solo vuelve lo que salió de ella (RN76.2).
+    if (otras.length && (originales.has('cobro_online') || originales.has('cobro_plataforma'))) throw new DevolucionInvalida('Esta venta se reintegra por la pasarela o la plataforma: no se elige otra forma.');
+    if (otras.some((r) => r.forma === 'cuenta_corriente')) throw new DevolucionInvalida('Solo vuelve a cuenta corriente lo que se pagó con cuenta corriente.');
+    if (reintegros.some((r) => r.forma === 'vale') && !(await Funciones.estaActiva('CLI-FIDEL', conn))) throw new DevolucionInvalida('El vale necesita la función CLI-FIDEL.');
     const [formas] = await conn.query("SELECT codigo FROM formas_pago WHERE activa = 1 OR codigo IN ('cobro_online', 'cobro_plataforma')");
     const activas = new Set(formas.map((f) => f.codigo));
     for (const r of reintegros) {

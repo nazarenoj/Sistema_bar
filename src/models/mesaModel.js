@@ -23,6 +23,10 @@ const getAll = async (salon_id) => {
   return rows.map((m) => ({ ...m, sillas: sillasPorMesa.get(m.id) || [] }));
 };
 
+const getTodas = async () => (await pool.query(
+  `SELECT m.id, m.numero_mesa, m.salon_id, m.estado, m.ticket_pendiente, s.nombre AS salon
+   FROM mesas m JOIN salones s ON s.id = m.salon_id WHERE m.activa = 1 AND m.es_virtual = 0 ORDER BY s.id, m.numero_mesa`))[0];
+
 const getById = async (id, conn = pool) => {
   const [rows] = await conn.query('SELECT * FROM mesas WHERE id = ?', [id]);
   return rows[0] || null;
@@ -199,6 +203,7 @@ const separar = async (grupoId) => {
 module.exports = { createVirtual,
   getAll,
   getById,
+  getTodas,
   create,
   updateEstado,
   setTicketPendiente,

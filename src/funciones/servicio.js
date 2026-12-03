@@ -257,4 +257,5 @@ module.exports = {
   evaluar, motivoBloqueo, dependientes, deseadoBase,
   estado, version, cambiar, aplicarPerfil, instantanea, estaActiva,
   conflictosAlInstalar, registrarCambioDeModulo, registrarComprobacion,
+  deseado: deseadoDe, replicar: (db, deseado, actor) => confirmar(db, deseado, 'alta', actor), // una sucursal nueva copia las de la Casa Central
 };

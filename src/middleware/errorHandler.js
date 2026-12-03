@@ -7,6 +7,7 @@ const errorHandler = (err, req, res, next) => {
   logger.error(`${req.method} ${req.originalUrl} - ${err.message}`, { stack: err.stack });
 
   if (res.headersSent) return next(err);
+  if (err.type === 'entity.too.large') return res.status(413).json({ error: 'El archivo o los datos enviados superan el tamaño permitido.' });
   res.status(500).json({ error: 'Error interno del servidor', detail: err.message });
 };
 

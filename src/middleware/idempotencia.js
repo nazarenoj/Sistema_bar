@@ -99,7 +99,7 @@ const middleware = async (req, res, next) => {
       const guardar = NO_SE_GUARDA(status)
         ? pool.query('DELETE FROM solicitudes_procesadas WHERE id_solicitud = ?', [id])
         : pool.query('UPDATE solicitudes_procesadas SET estado = ?, status_http = ?, resultado = ? WHERE id_solicitud = ?',
-          [status < 400 ? 'procesada' : 'rechazada', status, JSON.stringify(cuerpo), id]);
+          [status < 400 ? 'procesada' : 'rechazada', status, JSON.stringify(res.locals.resultadoGuardable ?? cuerpo), id]); // sin los secretos que se muestran una sola vez
       guardar.catch((err) => logger.error(`[idempotencia] no se pudo guardar ${id}: ${err.message}`)).finally(() => json(cuerpo));
       return res;
     };

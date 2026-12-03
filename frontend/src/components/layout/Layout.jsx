@@ -4,15 +4,21 @@ import Contencion from './Contencion'
 
 // Armazón de todas las pantallas: barra lateral cálida, barra superior clara, título con migas de pan y contenido en tarjeta.
 export default function Layout({ vista, setVista, usuario, enLinea, nuevasNotif, onLogout, onCambiarUsuario, onCambiarPassword, children }) {
-  const [abierto, setAbierto] = useState(true)       // barra lateral visible
+  const esCelular = () => window.matchMedia('(max-width: 767px)').matches
+  const [abierto, setAbierto] = useState(() => !esCelular())       // barra lateral visible (cerrada por defecto en celular)
   const [usuarioMenu, setUsuarioMenu] = useState(false)
   const info = TITULOS[vista] ?? { titulo: '', grupo: '' }
   const nombre = usuario?.nombre || usuario?.username
+  // En celular el menú es un panel que tapa la pantalla: se cierra al elegir una opción.
+  const irA = (v) => { setVista(v); if (esCelular()) setAbierto(false) }
 
   return (
     <div className="flex flex-1 min-h-0 bg-crema text-stone-800">
       {abierto && (
-        <Menu vista={vista} setVista={setVista} usuario={usuario} enLinea={enLinea} nuevasNotif={nuevasNotif} />
+        <>
+          <div className="fixed inset-0 z-30 bg-black/40 md:hidden" onClick={() => setAbierto(false)} />
+          <Menu vista={vista} setVista={irA} usuario={usuario} enLinea={enLinea} nuevasNotif={nuevasNotif} />
+        </>
       )}
 
       <div className="flex flex-col flex-1 min-w-0">
@@ -39,9 +45,9 @@ export default function Layout({ vista, setVista, usuario, enLinea, nuevasNotif,
           </div>
         </header>
 
-        <main className="flex-1 overflow-y-auto">
-          <div className="flex flex-wrap items-center justify-between gap-2 px-5 pt-4 pb-2">
-            <h1 className="text-2xl font-semibold text-stone-700 flex items-center gap-2">
+        <main className="flex-1 overflow-y-auto overflow-x-hidden">
+          <div className="flex flex-wrap items-center justify-between gap-2 px-3 sm:px-5 pt-4 pb-2">
+            <h1 className="text-xl sm:text-2xl font-semibold text-stone-700 flex items-center gap-2">
               <span className="text-stone-500">{info.icono}</span>{info.titulo}
             </h1>
             <nav className="text-xs text-stone-500 bg-white/70 border border-stone-200 px-3 py-1 rounded-full">
@@ -50,10 +56,10 @@ export default function Layout({ vista, setVista, usuario, enLinea, nuevasNotif,
               <span className="mx-1">›</span> <span className="text-stone-400">{info.titulo}</span>
             </nav>
           </div>
-          <div className="px-5 pb-6">
-            <div className="bg-white border border-stone-200 rounded-2xl shadow-sm p-5"><Contencion key={vista}>{children}</Contencion></div>
+          <div className="px-3 sm:px-5 pb-6">
+            <div className="bg-white border border-stone-200 rounded-2xl shadow-sm p-3 sm:p-5 overflow-x-auto"><Contencion key={vista}>{children}</Contencion></div>
           </div>
-          <footer className="px-5 py-3 text-xs text-stone-500 border-t border-stone-200 flex justify-between">
+          <footer className="px-3 sm:px-5 py-3 text-xs text-stone-500 border-t border-stone-200 flex justify-between">
             <span>Sistema Chepola</span>
             <span>Versión {__APP_VERSION__}</span>
           </footer>

@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import useEscape from '../../hooks/useEscape'
 import { descargarArchivo } from '../../utils/ticket'
 import FormatoArchivoSelector from './FormatoArchivoSelector'
 import { formatoPorValue } from './constantes'
@@ -9,6 +10,7 @@ const hoyISO = () => new Date().toISOString().slice(0, 10)
 // elegido, para que el dueño se lo pase al contador. Reutiliza descargarArchivo porque esa
 // función solo hace fetch-con-token + guardar-blob: sirve igual para cualquier formato.
 export default function ReporteVentasModal({ onClose, addToast }) {
+  useEscape(onClose)
   const [desde, setDesde] = useState(hoyISO())
   const [hasta, setHasta] = useState(hoyISO())
   const [formato, setFormato] = useState('csv')

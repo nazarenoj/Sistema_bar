@@ -1,6 +1,7 @@
 const { Router } = require('express');
 const Deposito = require('../models/depositoModel');
 const { requierePermiso } = require('../middleware/requierePermiso');
+const { delRequest } = require('../middleware/requiereAlcance');
 
 // Depósitos (Stock RF03) y de cuál descuenta cada sector de comanda.
 const router = Router();
@@ -9,7 +10,11 @@ const EDITAR = requierePermiso('stock.insumos.editar');
 const manejar = (fn) => async (req, res, next) => { try { await fn(req, res); } catch (err) { if (err.code === 'ER_DUP_ENTRY') return res.status(409).json({ error: 'Ya existe un depósito con ese nombre.' }); next(err); } };
 const nombreOk = (b) => typeof b.nombre === 'string' && b.nombre.trim() !== '';
 
-router.get('/', VER, manejar(async (req, res) => res.json(await Deposito.getAll())));
+router.get('/', VER, manejar(async (req, res) => {
+  const { depositos } = await delRequest(req);
+  const todos = await Deposito.getAll();
+  res.json(depositos ? todos.filter((d) => depositos.includes(d.id)) : todos);
+}));
 
 // Sectores de comanda y su depósito (sin asignar = el predeterminado). Va antes de /:id.
 router.get('/sectores', VER, manejar(async (req, res) => res.json(await Deposito.sectores())));

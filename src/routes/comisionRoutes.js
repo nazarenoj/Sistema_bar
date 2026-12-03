@@ -8,6 +8,7 @@ const { auditar } = require('../utils/auditar');
 // Comisiones de vendedores y su liquidación (Ventas RF40, RF41), con la función VEN-COMISIONES. Liquidar exige el permiso (RN18).
 const router = Router();
 const FUNCION = requiereFuncion('VEN-COMISIONES');
+const { sinAlcanceVentas } = require('../middleware/requiereAlcance');
 const GESTIONAR = [FUNCION, requierePermiso('ventas.comisiones.gestionar')];
 
 const manejar = (fn) => async (req, res, next) => {
@@ -27,16 +28,16 @@ router.put('/reglas/:id', ...GESTIONAR, manejar(async (req, res) => res.json(awa
 router.put('/reglas/:id/activa', ...GESTIONAR, manejar(async (req, res) => res.json(await Comisiones.activarRegla(Number(req.params.id), !!req.body.activa))));
 
 // Lo que se liquidaría en un período, sin guardar; y lo que lleva acumulado quien está logueado.
-router.get('/previa', ...GESTIONAR, manejar(async (req, res) => res.json(await Comisiones.previa(req.query.desde, req.query.hasta))));
+router.get('/previa', ...GESTIONAR, sinAlcanceVentas, manejar(async (req, res) => res.json(await Comisiones.previa(req.query.desde, req.query.hasta))));
 router.get('/mias', FUNCION, requierePermiso('ventas.pedidos.operar'), manejar(async (req, res) => res.json(await Comisiones.deUsuario(req.usuario.sub, req.query.desde, req.query.hasta))));
 
-router.get('/liquidaciones', ...GESTIONAR, manejar(async (req, res) => res.json(await Comisiones.listar())));
+router.get('/liquidaciones', ...GESTIONAR, sinAlcanceVentas, manejar(async (req, res) => res.json(await Comisiones.listar())));
 router.post('/liquidaciones', ...GESTIONAR, manejar(async (req, res) => {
   const l = await Comisiones.liquidar(req.body, { userId: req.usuario?.sub });
   await auditar(req, { modulo: 'ventas', accion: 'comision_liquidar', entidad: 'comision_liquidacion', entidad_id: l.id_global, detalle: `${l.tipo} ${l.desde} a ${l.hasta}: ${l.total}` });
   res.status(201).json(l);
 }));
-router.get('/liquidaciones/:id', ...GESTIONAR, manejar(async (req, res) => {
+router.get('/liquidaciones/:id', ...GESTIONAR, sinAlcanceVentas, manejar(async (req, res) => {
   const l = await Comisiones.obtener(Number(req.params.id));
   if (!l) return res.status(404).json({ error: 'Liquidación no encontrada.' });
   if (!req.query.formato) return res.json(l);

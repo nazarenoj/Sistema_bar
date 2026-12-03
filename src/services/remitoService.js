@@ -24,9 +24,10 @@ const obtener = async (idGlobalRemito) => {
   const [[r]] = await pool.query(REMITO_SQL, [idGlobalRemito]);
   return r ? publico(r) : null;
 };
-const listar = async ({ cliente_id: clienteId, facturacion, estado } = {}) => (await pool.query(
-  `SELECT * FROM remitos WHERE (? IS NULL OR cliente_id = ?) AND (? IS NULL OR facturacion = ?) AND (? IS NULL OR estado = ?) ORDER BY id DESC LIMIT 200`,
-  [clienteId ?? null, clienteId ?? null, facturacion ?? null, facturacion ?? null, estado ?? null, estado ?? null]))[0].map(publico);
+const listar = async ({ cliente_id: clienteId, facturacion, estado, cuenta, desde, hasta, creado_por: creadoPor } = {}) => (await pool.query(
+  `SELECT *, (SELECT c.razon_social FROM ventas_clientes_copia c WHERE c.cliente_id = remitos.cliente_id) AS cliente FROM remitos WHERE (? IS NULL OR cliente_id = ?) AND (? IS NULL OR facturacion = ?) AND (? IS NULL OR estado = ?)
+     AND (? IS NULL OR cuenta_asignada = ?) AND (? IS NULL OR created_at >= ?) AND (? IS NULL OR created_at < DATE_ADD(?, INTERVAL 1 DAY)) AND (? IS NULL OR creado_por = ?) ORDER BY id DESC LIMIT 200`,
+  [clienteId, facturacion, estado, cuenta, desde, hasta, creadoPor].flatMap((v) => [v || null, v || null])))[0].map(publico);
 
 const lineas = async (items) => {
   if (!Array.isArray(items) || !items.length) throw invalida('Indicá al menos un ítem en el remito.');

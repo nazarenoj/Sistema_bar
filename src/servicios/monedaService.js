@@ -64,7 +64,8 @@ const vigente = async (moneda, fecha = null) => {
 
 const historial = async (moneda, limite = 100) => {
   const max = await antiguedadMaxima();
-  return (await pool.query('SELECT *, TIMESTAMPDIFF(MINUTE, fecha_hora, NOW()) / 60 AS horas FROM cotizaciones WHERE moneda = ? ORDER BY fecha_hora DESC, id DESC LIMIT ?', [String(moneda).toUpperCase(), Math.min(Number(limite) || 100, 500)]))[0].map((c) => dar(c, max));
+  const m = moneda ? String(moneda).toUpperCase() : null;
+  return (await pool.query('SELECT *, TIMESTAMPDIFF(MINUTE, fecha_hora, NOW()) / 60 AS horas FROM cotizaciones WHERE (? IS NULL OR moneda = ?) ORDER BY fecha_hora DESC, id DESC LIMIT ?', [m, m, Math.min(Number(limite) || 100, 500)]))[0].map((c) => dar(c, max));
 };
 
 // ---- Actualización automática (RF22, EX12) ----

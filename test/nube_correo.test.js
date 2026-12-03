@@ -109,6 +109,25 @@ test('Usuarios.RF24: las alertas nuevas salen por correo a los roles configurado
   assert.equal((await api('POST', '/api/correo/probar', { token, body: { para: 'adm@cafe.test' } })).status, 200);
 });
 
+test('Usuarios.RF24: la contraseña del correo es de la instancia: se guarda cifrada, no se devuelve y se conserva si no se manda', async () => {
+  const Correo = require('../src/servicios/correoService');
+  const base = { host: '127.0.0.1', puerto, remitente: 'sistema@cafe.test', usuario: 'sistema@cafe.test', roles: ['administrador', 'gerente'] };
+  const vistas = [];
+  Correo.usarTransporte(async (c) => { vistas.push(c.password); });
+  try {
+    const r = await api('PUT', '/api/correo', { token, body: { ...base, password: 'clave-secreta' } });
+    assert.equal(r.json.tiene_password, true);
+    assert.ok(!JSON.stringify(r.json).includes('clave-secreta') && !('password_cifrada' in r.json));
+    const [[fila]] = await pool.query('SELECT password_cifrada FROM correo_config WHERE id = 1');
+    assert.ok(fila.password_cifrada && !fila.password_cifrada.includes('clave-secreta'));
+    await api('PUT', '/api/correo', { token, body: base }); // sin `password`: se conserva
+    await Correo.enviarDirecto({ para: 'adm@cafe.test', asunto: 'a', cuerpo: 'b' });
+    assert.equal((await api('PUT', '/api/correo', { token, body: { ...base, usuario: null, password: '' } })).json.tiene_password, false);
+    await Correo.enviarDirecto({ para: 'adm@cafe.test', asunto: 'a', cuerpo: 'b' });
+    assert.deepEqual(vistas, ['clave-secreta', null]);
+  } finally { Correo.usarTransporte(Correo.smtpEnviar); }
+});
+
 test('Usuarios.RF24: sin conexión el envío queda en cola con espera creciente y, agotados los intentos, queda fallido hasta reintentarlo', async () => {
   const Correo = require('../src/servicios/correoService');
   const Notificacion = require('../src/models/notificacionModel');

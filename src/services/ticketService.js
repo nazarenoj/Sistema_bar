@@ -12,20 +12,23 @@ const formatFecha = (fecha) =>
 const formatMoneda = (n) => `$${Number(n).toFixed(2)}`;
 
 const linea = (doc) => {
-  doc.moveTo(MARGEN, doc.y).lineTo(ANCHO - MARGEN, doc.y).stroke();
+  doc.moveTo(doc.page.margins.left, doc.y).lineTo(doc.page.width - doc.page.margins.left, doc.y).stroke();
   doc.moveDown(0.5);
 };
 
 const imprimirItem = (doc, item) => {
-  doc.font('Helvetica-Bold').fontSize(8.5).text(item.nombre, MARGEN, doc.y, { width: ANCHO_UTIL });
+  const izq = doc.page.margins.left;
+  const util = doc.page.width - izq * 2;
+  doc.font('Helvetica-Bold').fontSize(8.5).text(item.nombre, izq, doc.y, { width: util });
   doc.font('Helvetica').fontSize(8);
   const y = doc.y;
   const detalle = `${item.cantidad} x ${formatMoneda(item.precio_unitario)}`;
-  doc.text(detalle, MARGEN, y, { width: ANCHO_UTIL * 0.55 });
-  doc.text(formatMoneda(item.subtotal), MARGEN, y, { width: ANCHO_UTIL, align: 'right' });
-  if (item.modificadores?.length) doc.font('Helvetica-Oblique').fontSize(7.5).text(item.modificadores.map((m) => m.nombre).join(', '), MARGEN + 6, doc.y, { width: ANCHO_UTIL - 6 });
-  if (item.alergenos?.length) doc.font('Helvetica-Bold').fontSize(7.5).text(`Alérgenos: ${item.alergenos.map((a) => a.nombre).join(', ')}`, MARGEN + 6, doc.y, { width: ANCHO_UTIL - 6 });
-  if (item.alergenos_pendientes) doc.font('Helvetica-Oblique').fontSize(7).text('(alérgenos derivados pendientes de calcular)', MARGEN + 6, doc.y, { width: ANCHO_UTIL - 6 });
+  doc.text(detalle, izq, y, { width: util * 0.55 });
+  doc.text(formatMoneda(item.subtotal), izq, y, { width: util, align: 'right' });
+  if (Number(item.importe_descuento) > 0) doc.font('Helvetica-Oblique').fontSize(7.5).text(`Descuento -${formatMoneda(item.importe_descuento)}`, izq + 6, doc.y, { width: util - 6 });
+  if (item.modificadores?.length) doc.font('Helvetica-Oblique').fontSize(7.5).text(item.modificadores.map((m) => m.nombre).join(', '), izq + 6, doc.y, { width: util - 6 });
+  if (item.alergenos?.length) doc.font('Helvetica-Bold').fontSize(7.5).text(`Alérgenos: ${item.alergenos.map((a) => a.nombre).join(', ')}`, izq + 6, doc.y, { width: util - 6 });
+  if (item.alergenos_pendientes) doc.font('Helvetica-Oblique').fontSize(7).text('(alérgenos derivados pendientes de calcular)', izq + 6, doc.y, { width: util - 6 });
   doc.moveDown(0.4);
 };
 
@@ -210,4 +213,27 @@ const generarComandaSector = (res, comanda) => {
   doc.end();
 };
 
-module.exports = { generarTicketPedido, generarTicketCuenta, generarComandaMesa, generarComandaSector };
+// Copia de un comprobante no fiscal desde los datos congelados de la venta (Ventas RF22, RN21).
+const generarTicketVenta = (res, { venta, numeroMesa, formato = 'ticket' }) => {
+  const doc = new PDFDocument(formato === 'a4' ? { size: 'A4', margin: 48 } : { size: [ANCHO, Math.max(320, 230 + venta.detalle.length * 34)], margin: MARGEN });
+  res.setHeader('Content-Type', 'application/pdf');
+  res.setHeader('Content-Disposition', `inline; filename="venta-${venta.id_global}.pdf"`);
+  doc.pipe(res);
+  doc.font('Helvetica-Bold').fontSize(13).text(NEGOCIO_NOMBRE, { align: 'center' });
+  doc.font('Helvetica-Bold').fontSize(9).text('COPIA', { align: 'center' });
+  doc.font('Helvetica').fontSize(7.5).text('Comprobante interno, no válido como factura', { align: 'center' });
+  doc.moveDown(0.6);
+  linea(doc);
+  doc.fontSize(9);
+  if (venta.numero_no_fiscal) doc.text(`Comprobante N°: ${venta.numero_no_fiscal} (${venta.tipo_no_fiscal ?? 'no fiscal'})`);
+  doc.text(`Mesa: ${numeroMesa}`);
+  doc.text(`Fecha: ${formatFecha(venta.created_at)}`);
+  doc.moveDown(0.5);
+  linea(doc);
+  for (const l of venta.detalle) imprimirItem(doc, { ...l, subtotal: l.cantidad * l.precio_unitario - (l.importe_descuento ?? 0) });
+  linea(doc);
+  doc.font('Helvetica-Bold').fontSize(11).text(`TOTAL: ${formatMoneda(venta.total)}`, { align: 'right' });
+  doc.end();
+};
+
+module.exports = { generarTicketVenta, generarTicketPedido, generarTicketCuenta, generarComandaMesa, generarComandaSector };

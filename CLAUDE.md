@@ -53,17 +53,15 @@ Con esto termina el plan de módulos de `plan-checkpoints-opcionales.md`. Lo que
 - **Evolutivo, no reescritura**: se evoluciona el código actual en lugar de rehacerlo según el plan
   (TypeScript/NestJS). TypeScript, si se usa, se suma de a poco. Se reconsidera solo si un módulo
   se vuelve inmanejable.
-- **Límites del plan de Hostinger (confirmados)**: 5 apps Node, 150 bases de datos y 100 dominios.
-  Con una sola app para todos los clientes alcanza una app de producción (las otras quedan para
-  pruebas). El tope práctico son **150 instancias** (una por cliente de una sucursal, una por
-  sucursal en los demás), menos las de prueba y la Casa Central de quien consolide; los 100
-  dominios alcanzan para un dominio por cliente, pero la tienda online se publica como **subruta**
-  (`<dominio>/<codigo-de-la-tienda>`), sin dominio propio.
+- **Tienda online**: se publica como **subruta** (`<dominio>/<codigo-de-la-tienda>`), sin dominio
+  propio.
 - **Módulos opcionales**: Contable se puede instalar en cualquier momento, como los demás, pero
   sin contabilidad retroactiva (parte de su fecha de inicio, con asiento de apertura). Ventas
   Online cobra con Mercado Pago y no integra transportistas (retiro y delivery propio).
-- **Una sola app para todos los clientes**: la app resuelve a qué base conectarse según el cliente
-  de cada request (pool de conexiones por cliente), en vez de desplegar una app por cliente.
+- **Un servidor por cliente** (Usuarios RN79): cada cliente tiene su propio servidor con una app, y
+  todas sus sucursales son instancias dentro de ella. El cliente da de alta sus sucursales desde la
+  Casa Central (Sistema › Sucursales), que crea la base y consolida sola; el usuario de MySQL tiene
+  que poder crear bases. La app nunca borra bases.
 
 - **ID_Global** de todo documento: `<CODIGO_INSTANCIA>-<ULID>`, con la hora del servidor, columna
   `id_global` única. Ninguna integración, mensaje ni clave de idempotencia usa el id interno

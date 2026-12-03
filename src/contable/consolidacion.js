@@ -28,6 +28,11 @@ const equivalenciasDe = async (sucursal) => new Map((await pool.query('SELECT co
 Consolidacion.registrarPaquete('contable', {
   funcion: 'CON-CONSOL',
   generar: (periodo) => balanceMes(periodo),
+  // Sucursal del mismo servidor: una cuenta sin equivalencia que existe con el mismo código en la Casa Central se empareja sola.
+  preparar: async (s) => {
+    const codigos = (s.contenido?.lineas ?? []).map((l) => l.codigo);
+    if (codigos.length) await pool.query('INSERT IGNORE INTO con_equivalencias_consol (sucursal, codigo_sucursal, codigo_central) SELECT ?, codigo, codigo FROM con_cuentas WHERE imputable = 1 AND codigo IN (?)', [s.sucursal, codigos]);
+  },
   // EX15: formato inválido o cuentas sin equivalencia rechazan el paquete completo.
   validar: async (s) => {
     const c = s.contenido;

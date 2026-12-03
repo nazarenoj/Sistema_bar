@@ -1,11 +1,12 @@
-import { getToken } from '../api'
+import { getToken, getInstancia } from '../api'
 
 // Descarga el PDF del ticket (comprobante interno) como blob para poder imprimirlo o guardarlo,
 // sin depender de la cabecera Content-Disposition que devuelve el servidor.
 const fetchTicketBlob = async (ticketUrl) => {
   const token = getToken()
-  const res = await fetch(ticketUrl, {
-    headers: token ? { Authorization: `Bearer ${token}` } : {},
+  const instancia = getInstancia()
+  const res = await fetch(ticketUrl.startsWith('/api/') ? ticketUrl : `/api${ticketUrl}`, {
+    headers: { ...(token && { Authorization: `Bearer ${token}` }), ...(instancia && { 'X-Instancia': instancia }) },
   })
   if (!res.ok) {
     let mensaje = `Error ${res.status}`

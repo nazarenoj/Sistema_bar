@@ -142,3 +142,82 @@ test('Ventas.RN26: la primera página con 100.000 ventas sale en menos de 3 segu
   assert.equal((await api('GET', '/api/ventas?desde=2020-01-02&hasta=2020-01-03&forma_pago=efectivo', { token })).status, 200);
   assert.ok(Date.now() - t1 < 3000);
 });
+
+test('Ventas.RF20: filtros por artículo, número, tipo, salón, mozo, origen, turno, hora y receptor combinables', async () => {
+  const solo = async (q) => (await api('GET', `/api/ventas?incluir_anuladas=1&${q}`, { token }));
+  const [[nf]] = await pool.query('SELECT numero_no_fiscal AS n, tipo_no_fiscal AS t, m.numero_mesa FROM ventas v JOIN mesas m ON m.id = v.mesa_id WHERE v.id_global = ?', [v.nofiscal.id]);
+  const articulo = await solo(`producto=${encodeURIComponent('P 2')}`);
+  assert.deepEqual(articulo.json.ventas.map((x) => x.id_global), [v.transf.id]);
+  const numero = await solo(`numero=NF%20${nf.n}&tipo_comprobante=${nf.t}`);
+  assert.deepEqual(numero.json.ventas.map((x) => x.id_global), [v.nofiscal.id]);
+  const todas = (await solo('')).json.totales.cantidad;
+  assert.equal((await solo('salon_id=1&origen=local&mozo=adm&hora_desde=00:00&hora_hasta=23:59')).json.totales.cantidad, Object.keys(v).length); // solo las que tienen pedidos
+  assert.equal((await solo('turno=manana')).json.totales.cantidad + (await solo('turno=tarde')).json.totales.cantidad, todas);
+  for (const q of ['categoria_id=999', 'promocion_id=999', 'silla_id=999', 'receptor=nadie', 'pendiente_caea=1', 'origen=plataforma']) {
+    const r = await solo(q);
+    assert.equal(r.status, 200, `${q} ${JSON.stringify(r.json)}`);
+    assert.equal(r.json.totales.cantidad, 0, q);
+  }
+  assert.equal((await solo('hora_desde=99')).status, 400);
+});
+
+test('Ventas.RF22/EX15: la copia sale de la venta guardada y pide el permiso de reimprimir', async () => {
+  const ruta = (id) => `/api/ventas/${id}/comprobante`;
+  const r = await api('GET', ruta(v.nofiscal.id), { token });
+  assert.equal(r.status, 200);
+  assert.equal((await api('GET', ruta(v.efectivo.id), { token })).status, 200); // fiscal sin factura: copia del comprobante interno
+  assert.equal((await api('GET', ruta(v.efectivo.id), { token: tokenBarista })).status, 403);
+  assert.equal((await api('GET', ruta('NO-EXISTE'), { token })).status, 404);
+});
+
+test('Ventas.RF49/RN76: se elige otra forma de reintegro; sin vale ni cuenta corriente indebidos', async () => {
+  const x = await vender(2, { metodo_pago: 'efectivo' });
+  assert.equal((await devolver(x.id, { todo: true, reintegro: [{ forma: 'transferencia' }] })).json.codigo, 'REQUIERE_AUTORIZACION');
+  await pool.query("INSERT INTO parametros (clave, valor) VALUES ('reintegro_otra_forma_requiere_supervisor', '0') ON DUPLICATE KEY UPDATE valor = '0'");
+  await new Promise((r) => setTimeout(r, 10500)); // los parámetros quedan 10 s en memoria
+  for (const forma of ['vale', 'cuenta_corriente']) assert.equal((await devolver(x.id, { todo: true, reintegro: [{ forma }] })).status, 400, forma);
+  const r = await devolver(x.id, { todo: true, reintegro: [{ forma: 'transferencia' }] });
+  assert.equal(r.status, 201, JSON.stringify(r.json));
+  assert.deepEqual(r.json.reintegros, [{ forma: 'transferencia', importe: 200 }]);
+});
+
+test('Ventas.RF20: filtros por silla, caja (terminal del cobro) y cliente', async () => {
+  const mesa = (await api('POST', '/api/mesas', { token, body: { numero_mesa: ++n, salon_id: 1 } })).json;
+  const p = (await api('POST', '/api/productos', { token, body: { nombre: `Silla ${n}`, precio: 100 } })).json;
+  const sillas = [];
+  for (let i = 0; i < 2; i++) {
+    const s = (await api('POST', '/api/pedidos', { token, body: { mesa_id: mesa.id } })).json;
+    await api('POST', `/api/pedidos/${s.id}/productos`, { token, body: { productos: [{ producto_id: p.id, cantidad: 1 }] } });
+    sillas.push(s);
+  }
+  await api('POST', '/api/modulos/financiero/instalar', { token });
+  const r = await api('POST', `/api/pedidos/${sillas[1].id}/cerrar`, { token, headers: { 'X-ID-Solicitud': 'silla-dos-filtro-001' }, body: { metodo_pago: 'efectivo' } });
+  assert.equal(r.status, 200, JSON.stringify(r.json));
+  const porSilla = async (s) => (await api('GET', `/api/ventas?mesa=${mesa.numero_mesa}&silla=${s}`, { token })).json.ventas.length;
+  assert.deepEqual([await porSilla(2), await porSilla(1)], [1, 0]);
+  // La caja se reconoce por la terminal que Ventas informó con el cobro.
+  const [u] = await pool.query("UPDATE mensajes_integracion SET contenido = JSON_SET(contenido, '$.terminal_id', 5) WHERE doc_id_global = ? AND tipo = 'cobro_registrado'", [r.json.venta_id_global]);
+  assert.equal(u.affectedRows, 1);
+  assert.equal((await api('GET', '/api/ventas?caja_terminal=5', { token })).json.totales.cantidad, 1);
+  for (const q of ['caja_terminal=999', 'cliente_id=999']) assert.equal((await api('GET', `/api/ventas?${q}`, { token })).json.totales.cantidad, 0, q);
+  assert.equal((await api('GET', '/api/ventas?silla=x', { token })).status, 400);
+});
+
+test('Ventas.RF22/EX16: A4; un comprobante incompleto no se reimprime, se recupera de ARCA o se alerta', async () => {
+  const wsfe = require('../src/afip/wsfeClient');
+  const ruta = (x) => `/api/ventas/${x}/comprobante`;
+  assert.equal((await api('GET', `${ruta(v.efectivo.id)}?formato=a4`, { token })).status, 200);
+  assert.equal((await api('GET', `${ruta(v.efectivo.id)}?formato=carta`, { token })).status, 400);
+  const [[venta]] = await pool.query('SELECT mesa_id, sesion_apertura, total FROM ventas WHERE id_global = ?', [v.transf.id]);
+  await pool.query(`INSERT INTO facturas (mesa_id, sesion_apertura, metodo_pago, tipo_comprobante, punto_venta, numero, condicion_iva_receptor_id, importe_total, estado, entorno)
+    VALUES (?, ?, 'transferencia', 11, 1, 7, 5, ?, 'aprobada', 'homologacion')`, [venta.mesa_id, venta.sesion_apertura, venta.total]);
+  assert.equal((await api('GET', ruta(v.transf.id), { token })).json.codigo, 'COMPROBANTE_INCOMPLETO');
+  wsfe.compConsultar = async () => { throw new Error('sin conexión'); };
+  assert.equal((await api('POST', `${ruta(v.transf.id)}/recuperar`, { token })).status, 502);
+  assert.equal((await pool.query("SELECT COUNT(*) AS n FROM notificaciones WHERE tipo = 'comprobante_incompleto'"))[0][0].n, 1);
+  wsfe.compConsultar = async () => ({ resultado: 'A', cae: '12345678901234', importe: 1, caeVencimiento: '2026-12-31' });
+  assert.equal((await api('POST', `${ruta(v.transf.id)}/recuperar`, { token })).status, 409); // otro importe
+  wsfe.compConsultar = async () => ({ resultado: 'A', cae: '12345678901234', importe: Number(venta.total), caeVencimiento: '2026-12-31' });
+  assert.equal((await api('POST', `${ruta(v.transf.id)}/recuperar`, { token })).status, 200);
+  for (const f of ['ticket', 'a4']) assert.equal((await api('GET', `${ruta(v.transf.id)}?formato=${f}`, { token })).status, 200, f);
+});

@@ -4,6 +4,7 @@ const Retiros = require('../clientes/retiroService');
 const Cuentas = require('../clientes/cuentaService');
 const requiereModulo = require('../middleware/requiereModulo');
 const { requierePermiso } = require('../middleware/requierePermiso');
+const { sinAlcanceVentas } = require('../middleware/requiereAlcance');
 const { auditar } = require('../utils/auditar');
 const { enviarReporte, FORMATOS_VALIDOS, FORMATO_POR_DEFECTO } = require('../servicios/reporteService');
 
@@ -54,7 +55,7 @@ router.get('/deudores', VER, manejar(async (req, res) => {
   await exportar(req, res, d, { titulo: 'Deudores', resumen: [{ label: 'Total vencido', valor: d.total_vencido, tipo: 'moneda' }],
     hojas: [{ nombre: 'Deudores', columnas: [col('cliente', 'Cliente', 'texto', 30), col('telefono', 'Teléfono'), col('comprobantes_vencidos', 'Vencidos', 'numero'), col('importe_vencido', 'Importe vencido', 'moneda'), col('dias_mora', 'Días de mora', 'numero'), col('saldo', 'Saldo', 'moneda')], filas: d.deudores }] });
 }));
-router.get('/cobranzas', VER, manejar(async (req, res) => {
+router.get('/cobranzas', VER, sinAlcanceVentas, manejar(async (req, res) => {
   const c = await Informes.cobranzas(req.query);
   await exportar(req, res, c, { titulo: 'Cobranzas', resumen: [{ label: 'Total cobrado', valor: c.total, tipo: 'moneda' }],
     hojas: [{ nombre: 'Por forma de pago', columnas: [col('forma', 'Forma de pago'), col('recibos', 'Recibos', 'numero'), col('importe', 'Importe', 'moneda')], filas: c.por_forma }, { nombre: 'Por día', columnas: [col('fecha', 'Fecha', 'fecha'), col('importe', 'Importe', 'moneda')], filas: c.por_dia }] });

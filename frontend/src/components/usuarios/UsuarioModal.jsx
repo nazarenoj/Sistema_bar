@@ -1,10 +1,12 @@
 import { useState, useEffect } from 'react'
+import useEscape from '../../hooks/useEscape'
 import * as api from '../../api'
 import Spinner from '../Spinner'
 
 const campo = 'w-full border rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-marca-500 disabled:bg-stone-100 disabled:text-stone-400'
 
 export default function UsuarioModal({ usuario, onClose, onSaved, addToast }) {
+  useEscape(onClose)
   const editing = !!usuario
   const [form, setForm] = useState({
     username: usuario?.username ?? '',

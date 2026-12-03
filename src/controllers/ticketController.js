@@ -21,6 +21,12 @@ const ticketPedido = async (req, res) => {
     const sillasIds = await Pedido.getSillasSesion(pedido.mesa_id, pedido.sesion_apertura);
     const sillaNumero = sillasIds.indexOf(pedido.id) + 1;
 
+    // Una silla cobrada aparte es su propia cuenta: si tiene factura aprobada, ese es su comprobante.
+    if (req.query.tipo !== 'interno' && pedido.estado === 'finalizado' && sillasIds.length === 1) {
+      const factura = await Factura.getBySesion(pedido.mesa_id, pedido.sesion_apertura);
+      if (factura?.estado === 'aprobada') return await generarFacturaPDF(res, factura, { items, copia: 'ORIGINAL' });
+    }
+
     generarTicketPedido(res, {
       pedido,
       items,

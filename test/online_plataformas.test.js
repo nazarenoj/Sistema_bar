@@ -203,6 +203,7 @@ test('Ventas Online.RF20: reserva de mesa desde la tienda (auto o a mano), turno
   const [[rm]] = await pool.query("SELECT estado, origen FROM reservas_mesa ORDER BY id DESC LIMIT 1");
   assert.deepEqual([rm.estado, rm.origen], ['confirmada', 'tienda']); // quedo en la funcion Reservas de Ventas con origen tienda
   assert.equal((await api('GET', `${T}/reservas/${r.json.token}`)).json.estado, 'confirmada');
+  assert.match(r.json.enlace, /^\/tienda\/[a-z0-9-]+\/reservas\//); // el enlace del correo abre la pantalla de la tienda
   assert.equal((await api('GET', `${T}/reservas/${'0'.repeat(32)}`)).status, 404);
   // A mano: nace pendiente hasta que el comercio la confirma.
   assert.equal((await api('PUT', '/api/ventas-online/reservas-tienda/configuracion', { token: gerente.token, body: { reservas_confirmacion: 'manual' } })).json.reservas_confirmacion, 'manual');

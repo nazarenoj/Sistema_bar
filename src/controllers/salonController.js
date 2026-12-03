@@ -65,7 +65,8 @@ const remove = async (req, res) => {
     if (await Salon.hasEstructuras(id))
       return res.status(400).json({ error: `No se puede eliminar el salón "${salon.nombre}": todavía tiene estructuras. Eliminalas primero.` });
 
-    await Salon.remove(id);
+    if ((await Salon.remove(id)) === null)
+      return res.status(400).json({ error: `No se puede eliminar el salón "${salon.nombre}": es el único y conserva mesas dadas de baja con historial. Creá otro salón primero.` });
     res.json({ message: `Salón "${salon.nombre}" eliminado correctamente.` });
   } catch (err) {
     logger.error(`${req.method} ${req.originalUrl} - ${err.message}`, { stack: err.stack });

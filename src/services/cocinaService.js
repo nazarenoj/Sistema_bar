@@ -13,11 +13,12 @@ const AVANCES = ['pendiente', 'en_preparacion', 'listo', 'entregado'];
 const param = async (clave, defecto) => (await pool.query('SELECT valor FROM parametros WHERE clave = ?', [clave]))[0][0]?.valor ?? defecto;
 
 // Comandas de la pantalla: las no anuladas que no se entregaron (o todas con `avance`), con tiempos y demora.
-const comandas = async ({ sector_id, avance } = {}) => {
+const comandas = async ({ sector_id, avance } = {}, sectores = null) => {
   const demora = Number(await param('kds_demora_min', 10));
   const donde = ["c.estado = 'emitida'"];
   const params = [];
   if (sector_id !== undefined) { donde.push(sector_id === 'sin' ? 'c.sector_id IS NULL' : 'c.sector_id = ?'); if (sector_id !== 'sin') params.push(Number(sector_id)); }
+  if (sectores) { donde.push('c.sector_id IN (?)'); params.push(sectores.length ? sectores : [0]); } // alcance de sector
   if (avance) { if (!AVANCES.includes(avance)) throw invalida(`El avance debe ser uno de: ${AVANCES.join(', ')}.`); donde.push('c.avance = ?'); params.push(avance); } else donde.push("c.avance <> 'entregado'");
   const [filas] = await pool.query(`SELECT c.id, TIMESTAMPDIFF(SECOND, c.created_at, NOW()) AS seg FROM comandas c WHERE ${donde.join(' AND ')} ORDER BY c.created_at, c.id LIMIT 200`, params);
   const salida = [];
@@ -68,12 +69,12 @@ const retroceder = async (id, motivo, { userId } = {}, req = null) => {
 };
 
 // Tiempos de preparación por sector en un período: del ingreso a "listo", en minutos.
-const tiempos = async ({ desde, hasta } = {}) => (await pool.query(
+const tiempos = async ({ desde, hasta } = {}, sectores = null) => (await pool.query(
   `SELECT COALESCE(s.nombre, 'Sin sector') AS sector, COUNT(*) AS comandas, ROUND(AVG(TIMESTAMPDIFF(SECOND, c.created_at, a.created_at)) / 60, 1) AS minutos_promedio
    FROM comandas c LEFT JOIN sectores_comanda s ON s.id = c.sector_id
    JOIN comanda_avances a ON a.comanda_id = c.id AND a.hasta = 'listo' AND a.retroceso = 0
-   WHERE c.created_at >= ? AND c.created_at <= ? GROUP BY s.nombre ORDER BY s.nombre`,
-  [desde ? `${desde} 00:00:00` : '1970-01-01', hasta ? `${hasta} 23:59:59` : '2999-12-31']))[0].map((r) => ({ ...r, comandas: Number(r.comandas), minutos_promedio: Number(r.minutos_promedio) }));
+   WHERE c.created_at >= ? AND c.created_at <= ?${sectores ? ' AND c.sector_id IN (?)' : ''} GROUP BY s.nombre ORDER BY s.nombre`,
+  [desde ? `${desde} 00:00:00` : '1970-01-01', hasta ? `${hasta} 23:59:59` : '2999-12-31', ...(sectores ? [sectores.length ? sectores : [0]] : [])]))[0].map((r) => ({ ...r, comandas: Number(r.comandas), minutos_promedio: Number(r.minutos_promedio) }));
 
 // ---- Pantallas (EX25): el latido de cada pantalla dice si está conectada; la comanda queda en cola y la lista no duplica ----
 

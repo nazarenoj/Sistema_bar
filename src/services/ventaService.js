@@ -252,7 +252,7 @@ const registrar = async (conn, { mesa_id, sesion_apertura, items, total, pagos, 
   const snap = await Funciones.instantanea('pedido');
   const [promos] = items.length ? await conn.query('SELECT item_id, nombre, importe FROM promociones_aplicadas WHERE item_id IN (?)', [items.map((i) => i.id)]) : [[]];
   items = await SerieVenta.registrarVenta(conn, items, id_global);
-  const detalle = items.map((i) => ({ producto_id: i.producto_id, nombre: i.nombre, cantidad: i.cantidad, precio_unitario: Number(i.precio_unitario), ...(i.serie && { serie: i.serie, fecha_fin_garantia: i.fecha_fin_garantia }), ...(i.modificadores && { modificadores: i.modificadores }), ...(i.alergenos && { alergenos: i.alergenos }), ...(i.lista && { lista: i.lista }),
+  const detalle = items.map((i) => ({ producto_id: i.producto_id, nombre: i.nombre, cantidad: i.cantidad, precio_unitario: Number(i.precio_unitario), ...(i.silla && { silla: i.silla }), ...(i.serie && { serie: i.serie, fecha_fin_garantia: i.fecha_fin_garantia }), ...(i.modificadores && { modificadores: i.modificadores }), ...(i.alergenos && { alergenos: i.alergenos }), ...(i.lista && { lista: i.lista }),
     ...(Number(i.importe_descuento) > 0 && { importe_descuento: Number(i.importe_descuento), promociones: promos.filter((p) => p.item_id === i.id).map((p) => ({ nombre: p.nombre, importe: Number(p.importe) })) }) }));
   const [r] = await conn.query(
     'INSERT INTO ventas (id_global, mesa_id, sesion_apertura, total, detalle, id_solicitud, config_version, creado_por, condicion_fiscal, tipo_no_fiscal, numero_no_fiscal, modalidad, mozo_id, cliente_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
@@ -319,19 +319,21 @@ const obtener = async (id_global) => {
 };
 
 // Cobros en divisa discriminados por moneda, importe cobrado y cotización (Ventas RF28): sin Financiero son el único registro de lo cobrado en divisa.
-const porMoneda = async ({ desde, hasta } = {}) => (await pool.query(
+const filtroAlcance = (alcance) => alcance?.('v') ?? { sql: '1 = 1', params: [] };
+
+const porMoneda = async ({ desde, hasta, alcance } = {}) => (await pool.query(
   `SELECT pv.moneda, COUNT(*) AS cobros, SUM(pv.importe_divisa) AS total_divisa, SUM(pv.importe) AS total_pesos, ROUND(AVG(pv.cotizacion), 4) AS cotizacion_promedio
    FROM pago_venta pv JOIN ventas v ON v.id = pv.venta_id WHERE pv.moneda IS NOT NULL
-   AND (? IS NULL OR v.created_at >= ?) AND (? IS NULL OR v.created_at < DATE_ADD(?, INTERVAL 1 DAY)) GROUP BY pv.moneda ORDER BY pv.moneda`, [desde ?? null, desde ?? null, hasta ?? null, hasta ?? null]))[0]
+   AND (? IS NULL OR v.created_at >= ?) AND (? IS NULL OR v.created_at < DATE_ADD(?, INTERVAL 1 DAY)) AND ${filtroAlcance(alcance).sql} GROUP BY pv.moneda ORDER BY pv.moneda`, [desde ?? null, desde ?? null, hasta ?? null, hasta ?? null, ...filtroAlcance(alcance).params]))[0]
   .map((r) => ({ ...r, cobros: Number(r.cobros), total_divisa: Number(r.total_divisa), total_pesos: Number(r.total_pesos), cotizacion_promedio: Number(r.cotizacion_promedio) }));
 
 // Total cobrado por forma de pago en un rango de fechas (cierre de caja y reportes, RF09).
-const porFormaPago = async ({ desde, hasta } = {}) => {
+const porFormaPago = async ({ desde, hasta, alcance } = {}) => {
   const [rows] = await pool.query(
     `SELECT pv.metodo_pago AS forma, COUNT(*) AS pagos, SUM(pv.importe) AS total
      FROM pago_venta pv JOIN ventas v ON v.id = pv.venta_id
-     WHERE (? IS NULL OR v.created_at >= ?) AND (? IS NULL OR v.created_at < DATE_ADD(?, INTERVAL 1 DAY))
-     GROUP BY pv.metodo_pago ORDER BY total DESC`, [desde ?? null, desde ?? null, hasta ?? null, hasta ?? null]);
+     WHERE (? IS NULL OR v.created_at >= ?) AND (? IS NULL OR v.created_at < DATE_ADD(?, INTERVAL 1 DAY)) AND ${filtroAlcance(alcance).sql}
+     GROUP BY pv.metodo_pago ORDER BY total DESC`, [desde ?? null, desde ?? null, hasta ?? null, hasta ?? null, ...filtroAlcance(alcance).params]);
   return rows;
 };
 
@@ -386,11 +388,12 @@ const regularizadaPorReintento = async (factura, userId) => {
 // Margen realizado por producto (Ventas RN62, RN75): ingresos menos el costo de la venta (CV) que informó Stock, con la
 // marca "parcial" cuando hay ventas sin costo, costo provisorio u orígenes mezclados. No corrige ningún dato.
 // shortcut: no descuenta las devoluciones del período; sumarlas cuando se necesite el margen neto.
-const margen = async ({ desde, hasta } = {}) => {
+const margen = async ({ desde, hasta, alcance } = {}) => {
   const donde = [];
   const params = [];
   if (desde) { donde.push('created_at >= ?'); params.push(`${desde} 00:00:00`); }
   if (hasta) { donde.push('created_at <= ?'); params.push(`${hasta} 23:59:59`); }
+  if (alcance) { const a = alcance('ventas'); donde.push(a.sql); params.push(...a.params); }
   const [ventas] = await pool.query(`SELECT id_global, detalle FROM ventas ${donde.length ? `WHERE ${donde.join(' AND ')}` : ''} ORDER BY id LIMIT 5000`, params);
   const costos = new Map();
   if (ventas.length) {

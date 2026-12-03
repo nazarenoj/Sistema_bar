@@ -8,6 +8,7 @@ const PERMISOS = [
   { id: 'ventas.cuenta.cobrar', modulo: 'ventas', descripcion: 'Cobrar y cerrar la cuenta de una mesa o silla' },
   { id: 'ventas.pedidos.quitar_enviado', modulo: 'ventas', descripcion: 'Quitar un ítem que ya se envió a producción (con motivo)' },
   { id: 'ventas.pedidos.anular', modulo: 'ventas', descripcion: 'Anular pedidos o ítems cargados' },
+  { id: 'ventas.descuentos.aplicar', modulo: 'ventas', descripcion: 'Aplicar un descuento manual al cobrar (con motivo)' },
   { id: 'ventas.salon.configurar', modulo: 'ventas', descripcion: 'Salones, mesas, sillas y estructuras' },
   { id: 'ventas.catalogo.ver', modulo: 'ventas', descripcion: 'Ver la carta de productos' },
   { id: 'ventas.catalogo.editar', modulo: 'ventas', descripcion: 'Crear y modificar productos, precios y recetas' },

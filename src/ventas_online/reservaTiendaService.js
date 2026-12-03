@@ -18,7 +18,7 @@ const traducir = (err) => { if (err instanceof Reservas.ReservaInvalida) throw i
 const cfg = async () => (await pool.query('SELECT reservas_confirmacion, reservas_cancelar_horas FROM onl_tienda WHERE id = 1'))[0][0];
 const ms = (f) => (f instanceof Date ? f.getTime() : new Date(String(f).replace(' ', 'T')).getTime());
 const fmt = (f) => { const d = f instanceof Date ? f : new Date(String(f).replace(' ', 'T')); const p2 = (n) => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())} ${p2(d.getHours())}:${p2(d.getMinutes())}`; };
-const enlaceDe = (r) => `/reservas/${r.token}`;
+const enlaceDe = async (r) => `/tienda/${(await pool.query('SELECT codigo FROM onl_tienda WHERE id = 1'))[0][0].codigo}/reservas/${r.token}`;
 
 const registrar = async (tipo, refId, d, fechaMs, inscriptoId = null) => {
   const token = crypto.randomBytes(16).toString('hex');
@@ -31,7 +31,7 @@ const contacto = (d) => {
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw invalida('El correo no es válido.');
   return { nombre, email, telefono: d.telefono ? String(d.telefono).slice(0, 40) : null };
 };
-const avisar = (r, asunto, cuerpo) => Correo.encolar({ para: r.email, asunto, cuerpo: `${cuerpo}\nVer o cancelar: ${enlaceDe(r)}\n` }).catch(() => {});
+const avisar = async (r, asunto, cuerpo) => Correo.encolar({ para: r.email, asunto, cuerpo: `${cuerpo}\nVer o cancelar: ${await enlaceDe(r)}\n` }).catch(() => {});
 
 // Los cupos que publica Ventas: turnos de taller o cata con lugar libre.
 const cupos = async () => {
@@ -117,7 +117,7 @@ const porToken = async (token) => {
 };
 const vista = async (id) => {
   const [[o]] = await pool.query('SELECT * FROM onl_reservas WHERE id = ?', [id]);
-  return { id: o.id, token: o.token, tipo: o.tipo, estado: o.estado, nombre: o.nombre, fecha_ms: Number(o.fecha_ms), enlace: enlaceDe(o) };
+  return { id: o.id, token: o.token, tipo: o.tipo, estado: o.estado, nombre: o.nombre, fecha_ms: Number(o.fecha_ms), enlace: await enlaceDe(o) };
 };
 const consultar = async (token) => { const o = await porToken(token); return vista(o.id); };
 const cancelar = async (token) => {

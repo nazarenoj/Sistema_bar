@@ -21,7 +21,8 @@ const mesAnterior = () => { const d = new Date(); d.setDate(1); d.setMonth(d.get
 const finDeMes = (m) => { const [a, n] = m.split('-').map(Number); return `${m}-${String(new Date(a, n, 0).getDate()).padStart(2, '0')}`; };
 // Un paquete contable firmado como si lo hubiera publicado esa sucursal.
 const sobre = async (sucursal, contenido, { periodo = finDeMes(contenido.periodo_contable), version = 1 } = {}) => {
-  const [[{ clave_privada: priv }]] = await pool.query('SELECT clave_privada FROM consolidacion_config WHERE id = 1');
+  const [[{ clave_privada: cifrada }]] = await pool.query('SELECT clave_privada FROM consolidacion_config WHERE id = 1');
+  const priv = require('../src/utils/secretos').descifrar(cifrada);
   const cuerpo = { sucursal, modulo: 'contable', periodo, version, version_sistema: VERSION, huella: C.huellaDe(contenido) };
   return { id_paquete: `${sucursal}-contable-${periodo}-v${version}`, ...cuerpo, contenido, firma: crypto.sign(null, Buffer.from(C.firmado(cuerpo)), priv).toString('base64') };
 };

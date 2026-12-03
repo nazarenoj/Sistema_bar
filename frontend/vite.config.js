@@ -10,6 +10,8 @@ export default defineConfig({
   server: {
     port: 5173,
     proxy: {
+      // La tienda: el navegador recibe la página y sus pedidos de datos van al backend.
+      '/tienda': { target: 'http://localhost:3000', bypass: (req) => (req.headers.accept?.includes('text/html') ? '/index.html' : null) },
       '/api': {
         target: 'http://localhost:3000',
         changeOrigin: true,

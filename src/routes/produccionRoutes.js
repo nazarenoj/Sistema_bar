@@ -27,10 +27,21 @@ router.post('/ordenes', ...GESTIONAR, manejar(async (req, res) => {
   await auditar(req, { modulo: 'stock', accion: 'orden_produccion_creada', entidad: 'orden_produccion', entidad_id: o.id_global });
   res.status(201).json(o);
 }));
-router.get('/ordenes', ...GESTIONAR, manejar(async (req, res) => res.json(await Produccion.listar({ estado: req.query.estado }))));
-router.get('/ordenes/:id', ...GESTIONAR, manejar(async (req, res) => { const o = await Produccion.obtener(id(req)); return o ? res.json(o) : noEncontrada(res); }));
-router.put('/ordenes/:id/consumos', ...GESTIONAR, manejar(async (req, res) => res.json(await Produccion.ajustar(id(req), req.body.consumos))));
-router.post('/ordenes/:id/confirmar', ...GESTIONAR, manejar(async (req, res) => {
+// Alcance de depósito: una orden se ve y se opera si sus dos depósitos están permitidos.
+const { delRequest, exigirDepositos } = require('../middleware/requiereAlcance');
+const Deposito = require('../models/depositoModel');
+const depositosDeOrden = async (ordenId) => { const o = await Produccion.obtener(ordenId); return o ? [o.deposito_insumos_id, o.deposito_destino_id] : []; };
+const EN_LA_ORDEN = exigirDepositos((req) => depositosDeOrden(id(req)));
+router.get('/ordenes', ...GESTIONAR, manejar(async (req, res) => {
+  const { depositos } = await delRequest(req);
+  const todas = await Produccion.listar({ estado: req.query.estado });
+  if (!depositos) return res.json(todas);
+  const dentro = await Promise.all(todas.map(async (o) => (await depositosDeOrden(o.id)).every((d) => depositos.includes(d))));
+  res.json(todas.filter((o, i) => dentro[i]));
+}));
+router.get('/ordenes/:id', ...GESTIONAR, EN_LA_ORDEN, manejar(async (req, res) => { const o = await Produccion.obtener(id(req)); return o ? res.json(o) : noEncontrada(res); }));
+router.put('/ordenes/:id/consumos', ...GESTIONAR, EN_LA_ORDEN, manejar(async (req, res) => res.json(await Produccion.ajustar(id(req), req.body.consumos))));
+router.post('/ordenes/:id/confirmar', ...GESTIONAR, EN_LA_ORDEN, manejar(async (req, res) => {
   const o = await Produccion.confirmar(id(req), req.body, { userId: req.usuario?.sub });
   await auditar(req, { modulo: 'stock', accion: 'orden_produccion_confirmada', entidad: 'orden_produccion', entidad_id: o.id_global });
   res.json(o);

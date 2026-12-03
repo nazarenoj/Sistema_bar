@@ -1,10 +1,12 @@
 import { useState } from 'react'
+import useEscape from '../hooks/useEscape'
 import * as api from '../api'
 import Spinner from './Spinner'
 
 // Cambio de contraseña. Con `forzado` (primer ingreso o restablecida por un Administrador) no se
 // puede cerrar: hasta cambiarla el servidor no deja usar nada más.
 export default function CambiarPasswordModal({ forzado, onDone, onClose, addToast }) {
+  useEscape(onClose, !forzado) // el cambio obligatorio no se puede saltear
   const [actual, setActual] = useState('')
   const [nueva, setNueva] = useState('')
   const [repetir, setRepetir] = useState('')

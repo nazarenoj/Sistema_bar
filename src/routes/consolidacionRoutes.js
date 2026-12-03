@@ -26,6 +26,13 @@ router.put('/configuracion', gestiona, manejar(async (req, res) => {
   res.json(e);
 }));
 
+router.post('/clave', gestiona, manejar(async (req, res) => {
+  if (req.body?.confirmar !== true) return res.status(400).json({ error: 'Confirmá el cambio: la Casa Central va a rechazar los paquetes hasta que cargues allá la clave nueva.' });
+  const e = await C.regenerarClave();
+  await auditar(req, { modulo: 'consolidacion', accion: 'regenerar_clave', entidad: 'instancia', entidad_id: '1', detalle: `${e.paquetes_vueltos_a_firmar} paquete(s) vueltos a firmar` });
+  res.json(e);
+}));
+
 router.post('/publicar', gestiona, manejar(async (req, res) => res.status(201).json(await C.publicar(req.body))));
 router.get('/publicados', gestiona, manejar(async (req, res) => res.json(await C.publicados())));
 router.get('/publicados/:id/archivo', gestiona, manejar(async (req, res) => {
@@ -40,13 +47,18 @@ router.post('/sucursales', gestiona, manejar(async (req, res) => {
   await auditar(req, { modulo: 'consolidacion', accion: 'alta_sucursal', entidad: 'sucursal', entidad_id: s.codigo, detalle: s.nombre });
   res.status(201).json(s);
 }));
+router.put('/sucursales/:codigo/clave', gestiona, manejar(async (req, res) => {
+  const s = await C.cambiarClaveSucursal(req.params.codigo, req.body?.clave_publica);
+  await auditar(req, { modulo: 'consolidacion', accion: 'cambiar_clave_sucursal', entidad: 'sucursal', entidad_id: s.codigo, detalle: s.nombre });
+  res.json(s);
+}));
 router.put('/sucursales/:codigo/activa', gestiona, manejar(async (req, res) => res.json(await C.activarSucursal(req.params.codigo, !!req.body.activa))));
 
 // Importar el archivo (descarga o medio extraíble) y reintentar los que esperaban una versión compatible.
 router.post('/importar', gestiona, manejar(async (req, res) => {
   const r = await C.importar(req.body);
   await auditar(req, { modulo: 'consolidacion', accion: 'importar', entidad: 'paquete', entidad_id: r.id_paquete ?? '-', detalle: r.importado ? 'importado' : (r.mensaje ?? r.motivo ?? 'no importado') });
-  res.status(r.rechazado ? 422 : 200).json(r);
+  res.status(r.rechazado ? 422 : 200).json(r.rechazado ? { ...r, error: `Paquete rechazado: ${r.motivo}.` } : r);
 }));
 router.post('/reintentar-pendientes', gestiona, manejar(async (req, res) => res.json(await C.reintentarPendientes())));
 router.get('/paquetes', ve, manejar(async (req, res) => res.json(await C.recibidos())));
@@ -71,6 +83,12 @@ router.get('/informes/ventas', ve, informe(C.informeVentas, 'Ventas consolidadas
 router.get('/informes/stock', ve, informe(C.informeStock, 'Stock consolidado', [
   { nombre: 'Existencias', clave: 'existencias', columnas: [col('sucursal', 'Sucursal'), col('al', 'Al'), col('item', 'Ítem', 'texto', 30), col('cantidad', 'Cantidad', 'numero'), col('valor', 'Valor', 'moneda')] },
   { nombre: 'Mermas', clave: 'mermas', columnas: [col('sucursal', 'Sucursal'), col('motivo', 'Motivo', 'texto', 24), col('cantidad', 'Cantidad', 'numero'), col('valor', 'Valor', 'moneda')] },
+]));
+
+router.get('/informes/financiero', ve, informe(C.informeFinanciero, 'Fondos consolidados', [
+  { nombre: 'Movimientos', clave: 'movimientos', columnas: [col('sucursal', 'Sucursal'), col('cuenta', 'Caja o cuenta', 'texto', 24), col('tipo', 'Tipo', 'texto', 20), col('categoria', 'Categoría', 'texto', 20), col('moneda', 'Moneda'), col('importe', 'Importe', 'moneda'), col('cantidad', 'Cantidad', 'numero')] },
+  { nombre: 'Saldos', clave: 'saldos', columnas: [col('sucursal', 'Sucursal'), col('al', 'Al'), col('cuenta', 'Caja o cuenta', 'texto', 24), col('moneda', 'Moneda'), col('saldo', 'Saldo', 'moneda')] },
+  { nombre: 'Diferencias de caja', clave: 'diferencias', columnas: [col('sucursal', 'Sucursal'), col('fecha', 'Fecha'), col('caja', 'Caja', 'texto', 24), col('turno', 'Turno', 'numero'), col('diferencia', 'Diferencia', 'moneda')] },
 ]));
 
 // Envío automático desde otra sucursal: sin sesión, pero el paquete se acepta solo con firma válida de una sucursal registrada (EX20).

@@ -1,8 +1,10 @@
 import { useState } from 'react'
+import useEscape from '../hooks/useEscape'
 
 // Pide la credencial de un supervisor cuando una acción "requiere autorización" (Usuarios RF05).
 // El supervisor tiene que ser otro usuario: el servidor rechaza la autorización propia.
 export default function AutorizacionModal({ permiso, onResolve }) {
+  useEscape(() => onResolve(null)) // cancelar equivale a no autorizar
   const [conPassword, setConPassword] = useState(false)
   const [usuario, setUsuario] = useState('')
   const [credencial, setCredencial] = useState('')

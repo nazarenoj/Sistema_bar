@@ -1,14 +1,18 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
+import useEscape from '../../hooks/useEscape'
 import * as api from '../../api'
 import Spinner from '../Spinner'
 import BuscadorProducto from './BuscadorProducto'
+import SelectorMozo from './SelectorMozo'
 import CierreCuentaModal from './CierreCuentaModal'
+import AccionesSilla from './AccionesSilla'
 import { imprimirTicket, descargarArchivo } from '../../utils/ticket'
 
 const formatHora = (fecha) =>
   fecha ? new Date(fecha).toLocaleString('es-AR', { hour12: false }) : '—'
 
 export default function ModalPedido({ mesa, productos, onClose, onMesaUpdate, addToast, confirm }) {
+  useEscape(onClose)
   const [localEstado, setLocalEstado] = useState(mesa.estado)
   const [ticketPendiente, setTicketPendiente] = useState(!!mesa.ticket_pendiente)
   const [cuentaData, setCuentaData]   = useState({ pedidos: [], hora_apertura: null, total_acumulado: 0 })
@@ -16,9 +20,24 @@ export default function ModalPedido({ mesa, productos, onClose, onMesaUpdate, ad
   const [submitting, setSubmitting]   = useState(false)
   const [ticketPrompt, setTicketPrompt] = useState(null) // { titulo, url, filename, cierre, onDismiss }
   const [ticketBusy, setTicketBusy]   = useState(false)
-  const [showCierreCuenta, setShowCierreCuenta] = useState(false)
+  const [cobro, setCobro] = useState(null) // { pedido, silla } para cobrar una silla; { pedido: null } para toda la mesa
   const [facturaInfo, setFacturaInfo] = useState(null)
   const [comandaBusy, setComandaBusy] = useState(false)
+  const [mozo, setMozo] = useState('')
+  const [listas, setListas] = useState([]) // VEN-LISTAS apagada (o sin permiso): queda vacía y no se ofrece
+  useEffect(() => { api.llamar('/listas-precio').then(l => setListas((Array.isArray(l) ? l : []).filter(x => x.activa))).catch(() => {}) }, [])
+  const cambiarLista = async (pedido_id, lista_precio_id) => {
+    try { await api.llamar(`/listas-precio/pedidos/${pedido_id}`, { method: 'PUT', body: { lista_precio_id } }); await fetchPedidosActivos(); addToast('Lista cambiada: vale para lo que agregues desde ahora.') }
+    catch (err) { addToast(err.message, 'error') }
+  }
+
+  const ticketSilla = (pedido, silla) => ({
+    titulo: `Silla ${silla} cobrada`,
+    url: `/api/pedidos/${pedido.id}/ticket`,
+    filename: `ticket-pedido-${pedido.id}.pdf`,
+    cierre: false,
+    onDismiss: null,
+  })
 
   const ticketCuentaMesa = () => ({
     titulo: 'Cuenta cerrada',
@@ -55,7 +74,7 @@ export default function ModalPedido({ mesa, productos, onClose, onMesaUpdate, ad
   const handleAbrirPedido = async () => {
     setSubmitting(true)
     try {
-      await api.abrirPedido(mesa.id)
+      await api.abrirPedido(mesa.id, mozo)
       setLocalEstado('ocupado')
       onMesaUpdate()
       addToast('Pedido abierto.')
@@ -69,7 +88,7 @@ export default function ModalPedido({ mesa, productos, onClose, onMesaUpdate, ad
   const handleNuevoPedido = async () => {
     setSubmitting(true)
     try {
-      await api.abrirPedido(mesa.id)
+      await api.abrirPedido(mesa.id, mozo)
       await fetchPedidosActivos()
       onMesaUpdate()
       addToast('Nueva silla agregada a la mesa.')
@@ -80,41 +99,12 @@ export default function ModalPedido({ mesa, productos, onClose, onMesaUpdate, ad
     }
   }
 
-  const handleAddProducto = async (pedido_id, producto_id, cantidad) => {
+  const handleAddProducto = async (pedido_id, producto_id, cantidad, serie, opciones, lote) => {
     setSubmitting(true)
     try {
-      await api.addProductosPedido(pedido_id, [{ producto_id, cantidad }])
+      const r = await api.addProductosPedido(pedido_id, [{ producto_id, cantidad, ...(serie && { serie }), ...(opciones?.length && { opciones }), ...(lote && { lote_indicado: lote }) }])
       await fetchPedidosActivos()
-      addToast('Producto añadido.')
-    } catch (err) {
-      addToast(err.message, 'error')
-    } finally {
-      setSubmitting(false)
-    }
-  }
-
-  const handleCerrarPedido = async (pedido, silla) => {
-    if (!(await confirm(`¿Cerrar la cuenta de la silla ${silla}?`, { title: 'Cerrar cuenta', danger: false }))) return
-    setSubmitting(true)
-    try {
-      const result = await api.cerrarPedidoIndividual(pedido.id)
-      addToast(`Silla ${silla} cerrada · Total: $${Number(result.total).toFixed(2)}`)
-      if (result.ticket_pendiente) {
-        // Era la última silla activa: la cuenta de la mesa quedó completa y lista para el
-        // ticket consolidado. La mesa sigue ocupada hasta imprimirlo/descargarlo.
-        setTicketPendiente(true)
-        setTicketPrompt(ticketCuentaMesa())
-      } else {
-        setTicketPrompt({
-          titulo: `Silla ${silla} cerrada`,
-          url: `/api/pedidos/${pedido.id}/ticket`,
-          filename: `ticket-pedido-${pedido.id}.pdf`,
-          cierre: false,
-          onDismiss: null,
-        })
-        await fetchPedidosActivos()
-      }
-      onMesaUpdate()
+      addToast(r.advertencias?.length ? r.advertencias.join(' ') : 'Producto añadido.')
     } catch (err) {
       addToast(err.message, 'error')
     } finally {
@@ -123,13 +113,19 @@ export default function ModalPedido({ mesa, productos, onClose, onMesaUpdate, ad
   }
 
   const handleEliminarPedido = async (pedido, silla) => {
-    if (!(await confirm(`¿Eliminar la silla ${silla}? Esta acción no se puede deshacer.`, { title: 'Eliminar silla' }))) return
+    // Con algo ya enviado a cocina el motivo es obligatorio; si no, alcanza con confirmar.
+    let motivo
+    if (pedido.items.some(i => i.enviado_at)) {
+      motivo = await confirm(`La silla ${silla} tiene productos ya enviados a cocina. Motivo para eliminarla:`, { title: 'Eliminar silla', confirmLabel: 'Eliminar', input: {} })
+      if (!motivo) return
+    } else if (!(await confirm(`¿Eliminar la silla ${silla}? Esta acción no se puede deshacer.`, { title: 'Eliminar silla' }))) return
     setSubmitting(true)
     try {
-      const result = await api.eliminarPedido(pedido.id)
+      const result = await api.eliminarPedido(pedido.id, motivo)
       addToast(`Silla ${silla} eliminada.`)
       if (result.mesa_liberada) {
         setLocalEstado('libre')
+        if (mesa.virtual) onClose()
       } else {
         await fetchPedidosActivos()
       }
@@ -141,10 +137,32 @@ export default function ModalPedido({ mesa, productos, onClose, onMesaUpdate, ad
     }
   }
 
-  const handleEliminarItem = async (pedido_id, item_id) => {
+  const modificarItem = async (pedido_id, item, cambio) => {
     setSubmitting(true)
     try {
-      await api.eliminarItemPedido(pedido_id, item_id)
+      await api.llamar(`/pedidos/${pedido_id}/productos/${item.id}`, { method: 'PATCH', body: cambio })
+      await fetchPedidosActivos()
+    } catch (err) {
+      addToast(err.message, 'error')
+    } finally {
+      setSubmitting(false)
+    }
+  }
+
+  const handleObservacion = async (pedido_id, item) => {
+    const observaciones = await confirm(`Aclaración para "${item.nombre}" (ej. sin azúcar). Vacío la quita.`, { title: 'Observaciones', confirmLabel: 'Guardar', danger: false, input: { valor: item.observaciones ?? '', opcional: true } })
+    if (observaciones !== false) await modificarItem(pedido_id, item, { observaciones })
+  }
+
+  const handleEliminarItem = async (pedido_id, item) => {
+    let motivo
+    if (item.enviado_at) {
+      motivo = await confirm(`"${item.nombre}" ya se envió a cocina. Motivo para quitarlo:`, { title: 'Cancelar producto', confirmLabel: 'Quitar', cancelLabel: 'Volver', input: {} })
+      if (!motivo) return
+    }
+    setSubmitting(true)
+    try {
+      await api.eliminarItemPedido(pedido_id, item.id, motivo)
       await fetchPedidosActivos()
       addToast('Producto quitado del pedido.')
     } catch (err) {
@@ -185,6 +203,7 @@ export default function ModalPedido({ mesa, productos, onClose, onMesaUpdate, ad
       setTicketPendiente(false)
       setLocalEstado('libre')
       onMesaUpdate()
+      if (mesa.virtual) onClose()
     } catch (err) {
       addToast(err.message, 'error')
     }
@@ -242,6 +261,15 @@ export default function ModalPedido({ mesa, productos, onClose, onMesaUpdate, ad
   const handleImprimirComanda = async () => {
     setComandaBusy(true)
     try {
+      // Primero entra en la pantalla de cocina lo que todavía no se envió; después se imprime la comanda de la mesa.
+      try {
+        const r = await api.llamar('/comandas/enviar', { method: 'POST', body: { mesa_id: mesa.id } })
+        addToast(r.omitidos?.length ? `Enviado a cocina, salvo: ${r.omitidos.map(o => o.nombre).join(', ')} (falta elegir opciones).` : 'Enviado a cocina.', r.omitidos?.length ? 'error' : 'success')
+        await Promise.all(r.comandas.map(c => api.llamar(`/comandas/${c.id}/impresa`, { method: 'POST' })))
+        await fetchPedidosActivos()
+      } catch (err) {
+        if (!/No hay ítems nuevos/.test(err.message)) throw err
+      }
       await imprimirTicket(`/api/mesas/${mesa.id}/comanda`)
     } catch (err) {
       addToast(err.message, 'error')
@@ -250,23 +278,31 @@ export default function ModalPedido({ mesa, productos, onClose, onMesaUpdate, ad
     }
   }
 
-  // Clave de la operación "cerrar cuenta": una por formulario abierto, así el doble clic cobra una sola vez.
-  const [solicitudCierre, setSolicitudCierre] = useState(api.nuevaSolicitud)
-  const handleCerrarCuenta = () => setShowCierreCuenta(true)
-
-  const handleConfirmarCierreCuenta = async (body) => {
+  // Clave de cada cobro (la mesa o una silla): se mantiene mientras no haya respuesta definitiva, así el doble clic cobra una sola vez.
+  const solicitudes = useRef({})
+  const handleConfirmarCierre = async (body) => {
+    const { pedido, silla } = cobro
+    const destino = pedido?.id ?? 'mesa'
+    const solicitud = (solicitudes.current[destino] ??= api.nuevaSolicitud())
     setSubmitting(true)
     try {
-      const result = await api.cerrarCuenta(mesa.id, body, solicitudCierre)
-      setShowCierreCuenta(false)
+      const result = pedido ? await api.cerrarPedidoIndividual(pedido.id, body, solicitud) : await api.cerrarCuenta(mesa.id, body, solicitud)
+      delete solicitudes.current[destino]
+      setCobro(null)
       setFacturaInfo(result.factura)
-      addToast(`Cuenta cerrada · Total: $${Number(result.total_acumulado).toFixed(2)}`)
-      setTicketPendiente(true)
+      addToast(`${pedido ? `Silla ${silla} cobrada` : 'Cuenta cerrada'} · Total: $${Number(result.total_acumulado).toFixed(2)}`)
       onMesaUpdate()
-      setTicketPrompt(ticketCuentaMesa())
+      if (result.ticket_pendiente) {
+        // Era lo último abierto: la mesa sigue ocupada hasta imprimir o descargar el ticket.
+        setTicketPendiente(true)
+        setTicketPrompt(pedido ? { ...ticketSilla(pedido, silla), cierre: true, onDismiss: onClose } : ticketCuentaMesa())
+      } else {
+        setTicketPrompt(ticketSilla(pedido, silla))
+        await fetchPedidosActivos()
+      }
     } catch (err) {
       // Con una respuesta definitiva la próxima vez es otra operación (clave nueva); con la respuesta perdida se reintenta con la misma.
-      if (err.status) setSolicitudCierre(api.nuevaSolicitud())
+      if (err.status) delete solicitudes.current[destino]
       addToast(err.message, 'error')
     } finally {
       setSubmitting(false)
@@ -307,7 +343,7 @@ export default function ModalPedido({ mesa, productos, onClose, onMesaUpdate, ad
         <div className={`${headerBg} p-6 text-white transition-colors duration-500 shrink-0`}>
           <div className="flex justify-between items-start">
             <div>
-              <p className="text-xs font-bold uppercase tracking-widest opacity-75">Mesa</p>
+              <p className="text-xs font-bold uppercase tracking-widest opacity-75">{mesa.virtual ? 'Sin salón' : 'Mesa'}</p>
               <p className="text-5xl font-black leading-none">{mesa.numero_mesa_grupo ?? mesa.numero_mesa}</p>
               <span className={`mt-2 inline-block text-xs font-bold px-2.5 py-0.5 rounded-full
                 ${isLibre ? 'bg-emerald-600' : 'bg-rose-600'}`}>
@@ -328,7 +364,8 @@ export default function ModalPedido({ mesa, productos, onClose, onMesaUpdate, ad
           {isLibre && (
             <div className="text-center py-10">
               <div className="text-6xl mb-4">🍽️</div>
-              <p className="text-stone-500 mb-8 text-sm">Esta mesa está libre y disponible.</p>
+              <p className="text-stone-500 mb-4 text-sm">Esta mesa está libre y disponible.</p>
+              <div className="mb-4"><SelectorMozo valor={mozo} onChange={setMozo} /></div>
               <button onClick={handleAbrirPedido} disabled={submitting}
                 className="bg-emerald-500 text-white px-10 py-3 rounded-xl font-bold text-lg
                   hover:bg-emerald-600 active:scale-95 transition-all disabled:opacity-50">
@@ -382,14 +419,28 @@ export default function ModalPedido({ mesa, productos, onClose, onMesaUpdate, ad
                                         onChange={(e) => handleToggleItemEntregado(pedido.id, item.id, e.target.checked)}
                                       />
                                     </td>
-                                    <td className="px-3 py-2 font-medium text-stone-800">{item.nombre}</td>
-                                    <td className="text-center px-3 py-2 text-stone-500">×{item.cantidad}</td>
+                                    <td className="px-3 py-2 font-medium text-stone-800">
+                                      {item.nombre}
+                                      {item.lista && <span className="block text-xs text-stone-400">Lista: {item.lista}</span>}
+                                      {item.modificadores?.length > 0 && <span className="block text-xs text-stone-500">{item.modificadores.map(m => m.nombre).join(', ')}</span>}
+                                      {item.alergenos?.length > 0 && <span className="block text-xs text-amber-700">Contiene: {item.alergenos.map(a => a.nombre).join(', ')}</span>}
+                                      {item.alergenos_pendientes && <span className="block text-xs italic text-amber-700">Alérgenos derivados pendientes de calcular</span>}
+                                      {item.observaciones && <span className="block text-xs italic text-stone-500">“{item.observaciones}”</span>}
+                                      {item.enviado_at
+                                        ? <span className="block text-xs text-amber-600">En cocina</span>
+                                        : <button type="button" disabled={submitting} onClick={() => handleObservacion(pedido.id, item)} className="block text-xs underline text-cafe-800">{item.observaciones ? 'Editar nota' : '+ Nota'}</button>}
+                                    </td>
+                                    <td className="text-center px-3 py-2 text-stone-500 whitespace-nowrap">
+                                      {!item.enviado_at && !item.serie && <button type="button" aria-label="Una unidad menos" disabled={submitting || item.cantidad <= 1} onClick={() => modificarItem(pedido.id, item, { cantidad: item.cantidad - 1 })} className="px-2 rounded border border-stone-300 mr-1 disabled:opacity-30">−</button>}
+                                      ×{item.cantidad}
+                                      {!item.enviado_at && !item.serie && <button type="button" aria-label="Una unidad más" disabled={submitting} onClick={() => modificarItem(pedido.id, item, { cantidad: item.cantidad + 1 })} className="px-2 rounded border border-stone-300 ml-1">+</button>}
+                                    </td>
                                     <td className="text-right px-4 py-2 font-semibold">
                                       ${Number(item.subtotal).toFixed(2)}
                                     </td>
                                     <td className="text-center pr-2">
                                       <button
-                                        onClick={() => handleEliminarItem(pedido.id, item.id)}
+                                        onClick={() => handleEliminarItem(pedido.id, item)}
                                         disabled={submitting}
                                         title="Quitar producto"
                                         className="text-stone-300 hover:text-rose-600 transition disabled:opacity-30 disabled:cursor-not-allowed">
@@ -409,21 +460,29 @@ export default function ModalPedido({ mesa, productos, onClose, onMesaUpdate, ad
                         </div>
 
                         <div className="p-3 border-t">
+                          {listas.length > 1 && (
+                            <label className="flex items-center gap-2 text-xs text-stone-500 mb-2">Lista de precios
+                              <select value={pedido.lista_precio_id ?? ''} onChange={e => cambiarLista(pedido.id, Number(e.target.value))} className="campo">
+                                {!pedido.lista_precio_id && <option value="">Precio base</option>}
+                                {listas.map(l => <option key={l.id} value={l.id}>{l.nombre}</option>)}
+                              </select>
+                            </label>
+                          )}
                           <BuscadorProducto
                             productos={productos}
                             disabled={submitting}
-                            onAdd={(producto_id, cantidad) => handleAddProducto(pedido.id, producto_id, cantidad)}
+                            onAdd={(producto_id, cantidad, serie, opciones, lote) => handleAddProducto(pedido.id, producto_id, cantidad, serie, opciones, lote)}
                           />
                         </div>
 
                         <div className="px-3 pb-3 flex gap-2">
                           <button
-                            onClick={() => handleCerrarPedido(pedido, idx + 1)}
+                            onClick={() => setCobro({ pedido, silla: idx + 1 })}
                             disabled={submitting || pedido.items.length === 0}
                             className="flex-1 bg-rose-50 text-rose-600 border border-rose-200 py-2 rounded-lg
                               text-xs font-bold hover:bg-rose-100 transition
                               disabled:opacity-40 disabled:cursor-not-allowed">
-                            💳 Cerrar esta silla
+                            💳 Cobrar esta silla
                           </button>
                           <button
                             onClick={() => handleEliminarPedido(pedido, idx + 1)}
@@ -434,21 +493,23 @@ export default function ModalPedido({ mesa, productos, onClose, onMesaUpdate, ad
                             🗑
                           </button>
                         </div>
+                        <AccionesSilla mesa={mesa} pedido={pedido} sillas={cuentaData.pedidos} disabled={submitting} addToast={addToast}
+                          onCambio={async () => { await fetchPedidosActivos(); onMesaUpdate() }} />
                       </div>
                     ))}
                   </div>
 
-                  <button onClick={handleNuevoPedido} disabled={submitting}
+                  {!mesa.virtual && <button onClick={handleNuevoPedido} disabled={submitting}
                     className="w-full mb-3 border-2 border-dashed border-arena-300 text-cafe-800
                       py-2.5 rounded-xl font-semibold text-sm hover:bg-marca-50 transition disabled:opacity-50">
                     + Agregar otra silla a esta mesa
-                  </button>
+                  </button>}
 
                   <button onClick={handleImprimirComanda} disabled={comandaBusy || !hayItems}
                     className="w-full mb-4 border-2 border-amber-300 text-amber-700 bg-amber-50
                       py-2.5 rounded-xl font-semibold text-sm hover:bg-amber-100 transition
                       disabled:opacity-40 disabled:cursor-not-allowed">
-                    {comandaBusy ? '⏳ Generando…' : '🧾 Imprimir comanda (cocina/barra)'}
+                    {comandaBusy ? '⏳ Generando…' : '🧾 Enviar a cocina e imprimir comanda'}
                   </button>
 
                   {/* Total */}
@@ -460,7 +521,7 @@ export default function ModalPedido({ mesa, productos, onClose, onMesaUpdate, ad
                   </div>
 
                   {/* Close account */}
-                  <button onClick={handleCerrarCuenta}
+                  <button onClick={() => setCobro({ pedido: null })}
                     disabled={submitting || !hayItems}
                     className="w-full bg-rose-600 text-white py-3.5 rounded-xl font-bold text-lg
                       hover:bg-rose-700 active:scale-[.99] transition-all
@@ -474,11 +535,15 @@ export default function ModalPedido({ mesa, productos, onClose, onMesaUpdate, ad
         </div>
       </div>
 
-      {showCierreCuenta && (
+      {cobro && (
         <CierreCuentaModal
+          mesaId={mesa.id}
+          pedidoId={cobro.pedido?.id}
+          titulo={cobro.pedido ? `Cobrar silla ${cobro.silla}` : 'Cerrar cuenta'}
+          clienteInicial={(() => { const p = cobro.pedido ?? cuentaData.pedidos.find(x => x.cliente_id); return p?.cliente_id ? { id: p.cliente_id, razon_social: p.cliente } : null })()}
           submitting={submitting}
-          onCancel={() => setShowCierreCuenta(false)}
-          onConfirm={handleConfirmarCierreCuenta}
+          onCancel={() => setCobro(null)}
+          onConfirm={handleConfirmarCierre}
         />
       )}
 

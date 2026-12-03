@@ -22,17 +22,26 @@ const manejar = (fn) => async (req, res, next) => {
 const noEncontrada = (res) => res.status(404).json({ error: 'Toma no encontrada.' });
 const id = (req) => Number(req.params.id);
 
+const { delRequest, exigirDepositos } = require('../middleware/requiereAlcance');
+
 // ---- Tomas ----
 router.post('/tomas', CONTAR, manejar(async (req, res) => {
   const t = await Toma.crear({ alcance: req.body.alcance ?? {}, congelar_manual: req.body.congelar_manual === true }, { userId: req.usuario?.sub });
   await auditar(req, { modulo: 'stock', accion: 'toma_creada', entidad: 'toma', entidad_id: t.id_global });
   res.status(201).json(t);
 }));
-router.get('/tomas', VER, manejar(async (req, res) => res.json(await Toma.listar(req.query.estado))));
-router.get('/tomas/:id', VER, manejar(async (req, res) => { const t = await Toma.obtener(id(req)); return t ? res.json(t) : noEncontrada(res); }));
+// Alcance de depósito: se ven las tomas de sus depósitos y las generales (sin depósito), estas solo con las líneas permitidas.
+const tomaVisible = (t, depositos) => !depositos || !t.alcance.deposito_id || depositos.includes(Number(t.alcance.deposito_id));
+router.get('/tomas', VER, manejar(async (req, res) => { const { depositos } = await delRequest(req); res.json((await Toma.listar(req.query.estado)).filter((t) => tomaVisible(t, depositos))); }));
+router.get('/tomas/:id', VER, manejar(async (req, res) => {
+  const { depositos } = await delRequest(req);
+  const t = await Toma.obtener(id(req));
+  if (!t || !tomaVisible(t, depositos)) return noEncontrada(res);
+  res.json(depositos ? { ...t, lineas: t.lineas.filter((l) => depositos.includes(l.deposito_id)) } : t);
+}));
 
 // Carga o recarga (recontar) lo contado de un ítem en un depósito: { item: { tipo, id }, deposito_id, cantidad }.
-router.post('/tomas/:id/lineas', CONTAR, manejar(async (req, res) => res.status(201).json(await Toma.cargarLinea(id(req), req.body))));
+router.post('/tomas/:id/lineas', CONTAR, exigirDepositos((req) => [req.body.deposito_id]), manejar(async (req, res) => res.status(201).json(await Toma.cargarLinea(id(req), req.body))));
 router.post('/tomas/:id/cancelar', CONTAR, manejar(async (req, res) => (await Toma.cancelar(id(req))) ? res.json({ message: 'Toma cancelada.' }) : res.status(409).json({ error: 'Solo se cancela una toma en curso.' })));
 
 // Aprueba la toma, una sola vez, y genera los ajustes. Cuerpo: confirmaciones { [linea_id]: motivo }, aceptar_pendientes (motivo).
@@ -52,7 +61,8 @@ router.post('/diferencias/ejecutar', CONTAR, manejar(async (req, res) => res.jso
 // ---- Alertas y reposición sugerida ----
 router.post('/alertas/evaluar', CONTAR, manejar(async (req, res) => res.json({ abiertas: await Alertas.evaluar() })));
 router.get('/reposicion', VER, manejar(async (req, res) => {
-  const filas = await Alertas.reposicionSugerida({ deposito_id: req.query.deposito_id });
+  const { depositos } = await delRequest(req);
+  const filas = (await Alertas.reposicionSugerida({ deposito_id: req.query.deposito_id })).filter((f) => !depositos || depositos.includes(f.deposito_id));
   if (!req.query.formato) return res.json(filas);
   if (!FORMATOS_VALIDOS.includes(req.query.formato)) return res.status(400).json({ error: `"formato" debe ser uno de: ${FORMATOS_VALIDOS.join(', ')}.` });
   await enviarReporte(res, {

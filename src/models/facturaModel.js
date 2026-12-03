@@ -1,4 +1,6 @@
 const pool = require('../config/db');
+const { cuentaEnAlcance } = require('./pedidoModel');
+const filtro = (alcance) => (alcance ? cuentaEnAlcance('f', alcance) : { sql: '1 = 1', params: [] });
 const { idGlobal } = require('../utils/idGlobal');
 
 const create = async (data, conn = pool) => {
@@ -48,23 +50,25 @@ const getById = async (id, conn = pool) => {
 };
 
 // Paginado, mismo patrón que Pedido.getHistorial: con más uso la tabla crece indefinidamente.
-const getHistorial = async (page, limit) => {
+const getHistorial = async (page, limit, alcance = null) => {
+  const a = filtro(alcance);
   const offset = (page - 1) * limit;
   const [rows] = await pool.query(
     `SELECT f.*, m.numero_mesa
      FROM facturas f
      JOIN mesas m ON f.mesa_id = m.id
+     WHERE ${a.sql}
      ORDER BY f.fecha_emision DESC
      LIMIT ? OFFSET ?`,
-    [limit, offset]
+    [...a.params, limit, offset]
   );
-  const [[{ total }]] = await pool.query('SELECT COUNT(*) AS total FROM facturas');
+  const [[{ total }]] = await pool.query(`SELECT COUNT(*) AS total FROM facturas f WHERE ${a.sql}`, a.params);
   return { rows, total };
 };
 
 // Ventas ya facturadas (con CAE aprobado) para el reporte contable. `desde`/`hasta` son fechas
 // 'YYYY-MM-DD' opcionales; sin ellas trae todo el historial aprobado.
-const getVentasFacturadas = async (desde, hasta) => {
+const getVentasFacturadas = async (desde, hasta, alcance = null) => {
   const condiciones = ["f.estado = 'aprobada'"]; // las notas de crédito entran con `signo` -1: restan
   const params = [];
   if (desde) {
@@ -75,6 +79,8 @@ const getVentasFacturadas = async (desde, hasta) => {
     condiciones.push('f.fecha_emision <= ?');
     params.push(`${hasta} 23:59:59`);
   }
+
+  if (alcance) { const a = filtro(alcance); condiciones.push(a.sql); params.push(...a.params); }
 
   const [rows] = await pool.query(
     `SELECT f.*, m.numero_mesa, IF(f.devolucion_id IS NULL, 1, -1) AS signo
@@ -87,4 +93,6 @@ const getVentasFacturadas = async (desde, hasta) => {
   return rows;
 };
 
-module.exports = { create, updateResultado, getBySesion, getById, getHistorial, getVentasFacturadas };
+const facturaEnAlcance = async (facturaId, alcance) => { const a = filtro(alcance); return (await pool.query(`SELECT 1 FROM facturas f WHERE f.id = ? AND ${a.sql}`, [facturaId, ...a.params]))[0].length > 0; };
+
+module.exports = { facturaEnAlcance, create, updateResultado, getBySesion, getById, getHistorial, getVentasFacturadas };

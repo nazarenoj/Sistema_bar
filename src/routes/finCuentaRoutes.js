@@ -3,6 +3,7 @@ const Cuentas = require('../financiero/cuentaService');
 const { manejar, puede } = require('../financiero/comun');
 const requiereModulo = require('../middleware/requiereModulo');
 const { requierePermiso } = require('../middleware/requierePermiso');
+const { delRequest, fueraDeAlcance } = require('../middleware/requiereAlcance');
 const { auditar } = require('../utils/auditar');
 
 // Cajas, cuentas, categorías y configuración de Financiero (RF01, RF11). Los saldos solo los ve quien tiene permiso (RN17).
@@ -11,8 +12,15 @@ router.use(requiereModulo('financiero'));
 const VER = requierePermiso('financiero.cajas.ver');
 const CONFIGURAR = requierePermiso('financiero.cajas.configurar');
 
-router.get('/cuentas', VER, manejar(async (req, res) => res.json(await Cuentas.listar({ conSaldo: await puede(req, 'financiero.saldos.ver'), soloActivas: req.query.activas === '1' }))));
-router.get('/cuentas/:id', VER, manejar(async (req, res) => res.json(await Cuentas.obtener(Number(req.params.id), { conSaldo: await puede(req, 'financiero.saldos.ver') }))));
+router.get('/cuentas', VER, manejar(async (req, res) => {
+  const { cajas } = await delRequest(req);
+  const todas = await Cuentas.listar({ conSaldo: await puede(req, 'financiero.saldos.ver'), soloActivas: req.query.activas === '1' });
+  res.json(cajas ? todas.filter((c) => cajas.includes(c.id)) : todas);
+}));
+const EN_LA_CAJA = async (req, res, next) => {
+  try { const { cajas } = await delRequest(req); return !cajas || cajas.includes(Number(req.params.id)) ? next() : fueraDeAlcance(res, 'Esa caja'); } catch (err) { next(err); }
+};
+router.get('/cuentas/:id', VER, EN_LA_CAJA, manejar(async (req, res) => res.json(await Cuentas.obtener(Number(req.params.id), { conSaldo: await puede(req, 'financiero.saldos.ver') }))));
 router.post('/cuentas', CONFIGURAR, manejar(async (req, res) => {
   const c = await Cuentas.crear(req.body);
   await auditar(req, { modulo: 'financiero', accion: 'alta_cuenta', entidad: 'fin_cuenta', entidad_id: String(c.id), detalle: `${c.tipo} ${c.nombre} (${c.moneda})` });

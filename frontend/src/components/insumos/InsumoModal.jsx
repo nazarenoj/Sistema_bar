@@ -1,10 +1,12 @@
 import { useState, useEffect } from 'react'
+import useEscape from '../../hooks/useEscape'
 import * as api from '../../api'
 import Spinner from '../Spinner'
 
 const EMPTY = { nombre: '', unidad: '', costo_unitario: '', stock: '', disponible: true }
 
 export default function InsumoModal({ insumo, onClose, onSaved, addToast }) {
+  useEscape(onClose)
   const editing = !!insumo
   const [form, setForm] = useState(EMPTY)
   const [error, setError] = useState('')

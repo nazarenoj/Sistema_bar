@@ -75,6 +75,26 @@ test('Ventas RN23: con el alcance «propias» el registro de ventas solo muestra
   const ajena = (await api('GET', '/api/ventas', { token })).json.ventas.find((v) => v.id_global !== c.json.venta_id_global);
   assert.equal((await api('GET', `/api/ventas/${ajena.id_global}`, { token: tokenPropias })).status, 404);
   assert.equal((await api('GET', '/api/ventas', { token })).json.ventas.length, todas);
+
+  // Usuarios RF03: el mismo alcance rige en el historial de pedidos, las facturas, los totales y los informes fiscales.
+  const propio = async (url, t = tokenPropias) => (await api('GET', url, { token: t })).json;
+  assert.deepEqual((await propio('/api/pedidos/historial')).pedidos.map((p) => p.id), [mia.pedido.id]);
+  assert.ok((await propio('/api/pedidos/historial', token)).total > 1);
+  const hoy = new Date().toISOString().slice(0, 10);
+  assert.equal((await propio(`/api/pedidos/estadisticas?tipo=mes&fecha=${hoy}`)).total_periodo, 1000);
+  assert.equal(Number((await propio('/api/ventas/por-forma-pago'))[0].total), 1000);
+  assert.equal((await propio('/api/ventas/margen'))[0].unidades, 1);
+  assert.deepEqual(await propio('/api/ventas/por-moneda'), []);
+  assert.deepEqual(await propio('/api/ventas/no-fiscales-pendientes'), []);
+  assert.deepEqual(await propio('/api/remitos'), []);
+  assert.equal((await propio('/api/facturas')).total, 0);
+  const [[otroPedido]] = await pool.query("SELECT id FROM pedidos WHERE estado = 'finalizado' AND id <> ? LIMIT 1", [mia.pedido.id]);
+  assert.equal((await api('GET', `/api/pedidos/${otroPedido.id}`, { token: tokenPropias })).status, 404);
+  assert.equal((await api('GET', `/api/pedidos/${mia.pedido.id}`, { token: tokenPropias })).status, 200);
+  assert.equal((await api('GET', `/api/devoluciones?venta=${ajena.id_global}`, { token: tokenPropias })).status, 404);
+  assert.equal((await api('GET', '/api/facturas/libro-iva?periodo=202601', { token: tokenPropias })).status, 403);
+  for (const url of ['/api/pedidos/reporte?formato=csv', '/api/facturas/reporte?formato=csv'])
+    assert.equal((await api('GET', url, { token: tokenPropias })).status, 200, url);
 });
 
 test('Ventas B2/B3: quitar un ítem ya enviado pide un permiso propio y anular la comanda devuelve los ítems a «sin enviar»', async () => {

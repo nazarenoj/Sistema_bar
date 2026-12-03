@@ -9,6 +9,7 @@ const afipService = require('../services/afipService');
 const afipConfig = require('../config/afipConfig');
 const { generarFacturaPDF } = require('../services/facturaPdfService');
 const logger = require('../utils/logger');
+const { alcanceVentas } = require('../middleware/requiereAlcance');
 const { enviarReporte, desglose, FORMATOS_VALIDOS, FORMATO_POR_DEFECTO } = require('../servicios/reporteService');
 const { TIPO_COMPROBANTE_LABEL, METODO_PAGO_LABEL, etiqueta } = require('../utils/etiquetas');
 const { esFechaISO } = require('../utils/validaciones');
@@ -36,7 +37,7 @@ const getHistorial = async (req, res) => {
   const limit = Math.min(100, Math.max(1, parseInt(req.query.limit, 10) || 20));
 
   try {
-    const { rows, total } = await Factura.getHistorial(page, limit);
+    const { rows, total } = await Factura.getHistorial(page, limit, await alcanceVentas(req));
     res.json({
       facturas: rows,
       total,
@@ -247,7 +248,7 @@ const getReporte = async (req, res) => {
     return res.status(400).json({ error: `"formato" debe ser uno de: ${FORMATOS_VALIDOS.join(', ')}.` });
 
   try {
-    const facturas = (await Factura.getVentasFacturadas(desde || null, hasta || null)).map((f) => ({ ...f, importe_neto: f.signo * f.importe_neto, importe_iva: f.signo * f.importe_iva, importe_total: f.signo * f.importe_total }));
+    const facturas = (await Factura.getVentasFacturadas(desde || null, hasta || null, await alcanceVentas(req))).map((f) => ({ ...f, importe_neto: f.signo * f.importe_neto, importe_iva: f.signo * f.importe_iva, importe_total: f.signo * f.importe_total }));
 
     const filas = facturas.map((f) => ({
       fecha: f.fecha_emision,

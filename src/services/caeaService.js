@@ -118,15 +118,16 @@ const alertarInformes = async () => {
 };
 
 // Ventas no fiscales sin factura aprobada de su cuenta (RN84): "pendientes de facturación".
-const noFiscalesPendientes = async (diasMinimos = 0) => {
+const noFiscalesPendientes = async (diasMinimos = 0, alcance = null) => {
+  const a = alcance?.('v') ?? { sql: '1 = 1', params: [] };
   const [rows] = await pool.query(
     `SELECT v.id_global, v.mesa_id, v.total, v.tipo_no_fiscal, v.numero_no_fiscal, v.created_at,
             DATEDIFF(NOW(), v.created_at) AS dias
      FROM ventas v
      WHERE v.condicion_fiscal = 'no_fiscal'
        AND NOT EXISTS (SELECT 1 FROM facturas f WHERE f.mesa_id = v.mesa_id AND f.sesion_apertura = v.sesion_apertura AND f.estado = 'aprobada')
-       AND DATEDIFF(NOW(), v.created_at) >= ?
-     ORDER BY v.created_at`, [diasMinimos]);
+       AND DATEDIFF(NOW(), v.created_at) >= ? AND ${a.sql}
+     ORDER BY v.created_at`, [diasMinimos, ...a.params]);
   return rows;
 };
 

@@ -1,6 +1,6 @@
 {
   "name": "sistema-chepola",
-  "version": "106.2.4",
+  "version": "110.12.0",
   "description": "Sistema Chepola - API REST con Express",
   "main": "src/server.js",
   "scripts": {
@@ -9,6 +9,7 @@
     "dev": "nodemon src/server.js",
     "migrar": "node scripts/migrar.js",
     "alta": "node scripts/alta-instancia.js",
+    "modulo": "node scripts/modulo.js",
     "test": "node --test --test-concurrency=4 \"test/**/*.test.js\"",
     "dev:all": "concurrently -n API,WEB -c cyan,magenta \"npm run dev\" \"npm run dev --prefix frontend\""
   },

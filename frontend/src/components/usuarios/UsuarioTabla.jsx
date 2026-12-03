@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from 'react'
+import useEscape from '../../hooks/useEscape'
 import * as api from '../../api'
 import Spinner from '../Spinner'
 import UsuarioModal from './UsuarioModal'
@@ -20,6 +21,7 @@ export default function UsuarioTabla({ addToast, confirm, usuario }) {
   const [loading, setLoading] = useState(true)
   const [modal, setModal] = useState(undefined) // undefined=cerrado, null=nuevo, obj=editar
   const [reset, setReset] = useState(null) // { usuario, password, error }
+  useEscape(() => setReset(null), !!reset)
 
   const cargar = useCallback(async () => {
     try {

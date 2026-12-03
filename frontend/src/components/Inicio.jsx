@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react'
 import * as api from '../api'
 import Spinner from './Spinner'
+import { Formulario } from './layout/Modulo'
 import { dinero } from '../utils/formato'
 
 const PERIODOS = [['dia', 'Hoy'], ['semana', 'Semana'], ['mes', 'Mes']]
@@ -14,20 +15,39 @@ const valor = (i) => {
 
 // Pantalla de inicio: los indicadores que el usuario puede ver (los resuelve el servidor según sus permisos).
 export default function Inicio({ addToast }) {
-  const [periodo, setPeriodo] = useState('dia')
+  const [periodo, setPeriodo] = useState(null) // null = el guardado por el usuario
+  const [version, setVersion] = useState(0)
+  const [personalizar, setPersonalizar] = useState(null)
   const [datos, setDatos] = useState(null)
   useEffect(() => {
     setDatos(null)
-    api.llamar(`/tablero${api.qs({ periodo })}`).then(setDatos).catch(e => { addToast(e.message, 'error'); setDatos({ indicadores: [] }) })
-  }, [periodo, addToast])
+    api.llamar(`/tablero${periodo ? api.qs({ periodo }) : ''}`).then(setDatos).catch(e => { addToast(e.message, 'error'); setDatos({ indicadores: [] }) })
+  }, [periodo, version, addToast])
+  const abrir = async () => {
+    try {
+      const todos = await api.llamar('/tablero/indicadores')
+      setPersonalizar({ campos: [
+        { k: 'indicadores', etiqueta: 'Indicadores (se muestran en el orden en que los marcás; ninguno = todos)', tipo: 'multi', opciones: todos.map(i => [i.id, i.nombre]) },
+        { k: 'periodo', etiqueta: 'Período al abrir', tipo: 'select', opciones: PERIODOS },
+      ], inicial: { indicadores: datos?.indicadores.map(i => i.id) ?? [], periodo: datos?.periodo ?? 'dia' } })
+    } catch (err) { addToast(err.message, 'error') }
+  }
+  const guardar = async (v) => {
+    try {
+      await api.llamar('/tablero', { method: 'PUT', body: { indicadores: v.indicadores ?? [], ...(v.periodo && { periodo: v.periodo }) } })
+      setPersonalizar(null); setPeriodo(null); setVersion(x => x + 1)
+    } catch (err) { addToast(err.message, 'error') }
+  }
 
   return (
     <div>
       <div className="flex gap-1 mb-4">
         {PERIODOS.map(([id, t]) => (
-          <button key={id} onClick={() => setPeriodo(id)} className={`px-4 py-1.5 text-sm rounded-full border ${periodo === id ? 'bg-cafe-800 text-white border-cafe-800' : 'bg-white text-stone-600 border-stone-300 hover:bg-stone-50'}`}>{t}</button>
+          <button key={id} onClick={() => setPeriodo(id)} className={`px-4 py-1.5 text-sm rounded-full border ${(periodo ?? datos?.periodo) === id ? 'bg-cafe-800 text-white border-cafe-800' : 'bg-white text-stone-600 border-stone-300 hover:bg-stone-50'}`}>{t}</button>
         ))}
+        <button onClick={abrir} className="ml-auto btn bg-marca-600 hover:bg-marca-700 btn-chico">Personalizar</button>
       </div>
+      {personalizar && <Formulario titulo="Personalizar el inicio" campos={personalizar.campos} inicial={personalizar.inicial} onClose={() => setPersonalizar(null)} onEnviar={guardar} />}
       {!datos ? <div className="flex justify-center py-12"><Spinner size="lg" /></div> : datos.indicadores.length === 0 ? (
         <p className="text-stone-500 text-sm">No hay indicadores para mostrar con tus permisos.</p>
       ) : (

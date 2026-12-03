@@ -7,6 +7,7 @@ const Movimientos = require('../financiero/movimientoService');
 const { manejar } = require('../financiero/comun');
 const requiereModulo = require('../middleware/requiereModulo');
 const { requierePermiso, validarAutorizacion } = require('../middleware/requierePermiso');
+const { sinAlcanceVentas } = require('../middleware/requiereAlcance');
 const { auditar } = require('../utils/auditar');
 const { enviarReporte, FORMATOS_VALIDOS, FORMATO_POR_DEFECTO } = require('../servicios/reporteService');
 
@@ -14,7 +15,7 @@ const { enviarReporte, FORMATOS_VALIDOS, FORMATO_POR_DEFECTO } = require('../ser
 // operaciones de divisas (RF05, RF15) y la ratificación de una devolución que dejó la caja en negativo (RN42, EX31).
 const router = Router();
 router.use(requiereModulo('financiero'));
-const INFORMES = requierePermiso('financiero.informes.ver');
+const INFORMES = [requierePermiso('financiero.informes.ver'), sinAlcanceVentas];
 const col = (key, label, tipo = 'texto', ancho = 16) => ({ key, label, tipo, ancho });
 const exportar = async (req, res, datos, { titulo, subtitulo = '', resumen = [], hojas }) => {
   const formato = req.query.formato || 'json';
@@ -45,16 +46,16 @@ router.get('/informes/turnos', INFORMES, manejar(async (req, res) => {
     { nombre: 'Turnos', columnas: [col('turno_id', 'Turno'), col('caja', 'Caja', 'texto', 22), col('cajero', 'Cajero'), col('estado', 'Estado'), col('reaperturas', 'Reaperturas'), col('diferencia', 'Diferencia', 'moneda')], filas: t.filas },
     { nombre: 'Por cajero', columnas: [col('cajero', 'Cajero'), col('turnos', 'Turnos'), col('faltantes', 'Faltantes', 'moneda'), col('sobrantes', 'Sobrantes', 'moneda'), col('neto', 'Neto', 'moneda')], filas: t.por_cajero }] });
 }));
-router.get('/informes/saldos', requierePermiso('financiero.saldos.ver'), manejar(async (req, res) => {
+router.get('/informes/saldos', requierePermiso('financiero.saldos.ver'), sinAlcanceVentas, manejar(async (req, res) => {
   const filas = await Cuentas.listar({ conSaldo: true, soloActivas: true });
   await exportar(req, res, filas, { titulo: 'Saldos por caja y cuenta', hojas: [{ nombre: 'Saldos', columnas: [col('nombre', 'Caja o cuenta', 'texto', 30), col('tipo', 'Tipo'), col('moneda', 'Moneda'), col('saldo', 'Saldo', 'moneda')], filas }] });
 }));
-router.get('/informes/movimientos', requierePermiso('financiero.movimientos.ver'), manejar(async (req, res) => {
+router.get('/informes/movimientos', requierePermiso('financiero.movimientos.ver'), sinAlcanceVentas, manejar(async (req, res) => {
   const q = req.query;
   const filas = await Movimientos.listar({ cuentaId: q.cuenta_id, tipo: q.tipo, desde: q.desde, hasta: q.hasta, turnoId: q.turno_id, docIdGlobal: q.venta, limite: q.limite ?? 500 });
   await exportar(req, res, filas, { titulo: 'Movimientos de fondos', hojas: [{ nombre: 'Movimientos', columnas: [col('id', 'N.º'), col('cuenta', 'Caja o cuenta', 'texto', 24), col('tipo', 'Tipo', 'texto', 22), col('importe', 'Importe', 'moneda'), col('moneda', 'Moneda'), col('forma_pago', 'Forma de pago', 'texto', 18), col('motivo', 'Motivo', 'texto', 34)], filas }] });
 }));
-router.get('/informes/valuacion', requierePermiso('financiero.saldos.ver'), manejar(async (req, res) => {
+router.get('/informes/valuacion', requierePermiso('financiero.saldos.ver'), sinAlcanceVentas, manejar(async (req, res) => {
   const v = await Informes.valuacion();
   await exportar(req, res, v, { titulo: 'Valuación de moneda extranjera', resumen: [{ label: 'Total en pesos', valor: v.total_pesos, tipo: 'moneda' }, { label: 'Diferencia de cambio', valor: v.diferencia_cambio, tipo: 'moneda' }],
     hojas: [{ nombre: 'Valuación', columnas: [col('cuenta', 'Caja o cuenta', 'texto', 26), col('moneda', 'Moneda'), col('saldo', 'Saldo', 'moneda'), col('cotizacion', 'Cotización', 'moneda'), col('valor_pesos', 'Valor en pesos', 'moneda'), col('diferencia_cambio', 'Diferencia de cambio', 'moneda')], filas: v.filas }] });

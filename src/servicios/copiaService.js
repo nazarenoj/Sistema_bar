@@ -35,6 +35,17 @@ const verificadorDe = (clave, saltHex) => crypto.createHash('sha256').update(kdf
 const parametro = async (clave, def) => Number((await pool.query('SELECT valor FROM parametros WHERE clave = ?', [clave]))[0][0]?.valor ?? def);
 const fijar = (clave, valor) => pool.query('INSERT INTO parametros (clave, valor) VALUES (?, ?) ON DUPLICATE KEY UPDATE valor = VALUES(valor)', [clave, String(valor)]);
 
+// RF11: cada cuánto y a qué hora se hacen las copias automáticas, y cuántas se conservan.
+const PROGRAMACION = { frecuencia_horas: ['copia_frecuencia_horas', 24, 1, 168], hora: ['copia_hora', 2, 0, 23], alerta_horas: ['copia_alerta_horas', 24, 1, 720],
+  retener_diarias: ['copia_retener_diarias', 7, 1, 90], retener_semanales: ['copia_retener_semanales', 4, 0, 52], retener_mensuales: ['copia_retener_mensuales', 12, 0, 120] };
+const programacion = async () => Object.fromEntries(await Promise.all(Object.entries(PROGRAMACION).map(async ([k, [clave, def]]) => [k, await parametro(clave, def)])));
+const configurarProgramacion = async (d) => {
+  const cambios = Object.entries(PROGRAMACION).filter(([k]) => d[k] !== undefined);
+  for (const [k, [, , min, max]] of cambios) if (!Number.isInteger(d[k]) || d[k] < min || d[k] > max) throw invalida(`${k} es un entero entre ${min} y ${max}.`);
+  for (const [k, [clave]] of cambios) await fijar(clave, d[k]);
+  return programacion();
+};
+
 // RN13: la clave se define al configurar; solo se guarda un verificador, nunca la clave. Sin ella no se restaura.
 const configurarClave = async (clave) => {
   if (typeof clave !== 'string' || clave.length < 12) throw invalida('La clave de cifrado tiene que tener al menos 12 caracteres.');
@@ -313,4 +324,4 @@ const restaurar = async ({ id, clave, confirmacion, actor = {} }) => {
   return { restaurada: c.nombre, fecha_copia: cabecera.fecha, version_copia: cabecera.version_sistema, copia_previa: previa.nombre, operaciones_posteriores_perdidas: perdidas, reingresar: true, emision_fiscal_bloqueada: true };
 };
 
-module.exports = { usarTransporteExterno, configurarDestino, destinoExterno, enviarExterna, enviarExternas, CopiaInvalida, configurarClave, claveConfigurada, generar, verificar, listar, detalle, archivo, retener, aplicarRetencion, mantenimiento, restaurar };
+module.exports = { programacion, configurarProgramacion, usarTransporteExterno, configurarDestino, destinoExterno, enviarExterna, enviarExternas, CopiaInvalida, configurarClave, claveConfigurada, generar, verificar, listar, detalle, archivo, retener, aplicarRetencion, mantenimiento, restaurar };

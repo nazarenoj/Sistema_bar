@@ -3,6 +3,7 @@ const Mesa = require('../models/mesaModel');
 const Pedido = require('../models/pedidoModel');
 const Venta = require('../services/ventaService');
 const { validarAutorizacion, permisosDe } = require('../middleware/requierePermiso');
+const { alcanceVentas } = require('../middleware/requiereAlcance');
 const Cocina = require('../services/cocinaService');
 const Franjas = require('../services/franjaService');
 const SerieVenta = require('../services/serieVentaService');
@@ -10,6 +11,8 @@ const Mensajeria = require('../mensajeria/servicio');
 const Producto = require('../models/productoModel');
 const puertos = require('../modulos/puertos');
 const logger = require('../utils/logger');
+const { cerrar: cerrarCobro } = require('./mesaController');
+const { auditar } = require('../utils/auditar');
 const Funciones = require('../funciones/servicio');
 const Modificadores = require('../services/modificadorService');
 const AlergenosVenta = require('../services/alergenoVentaService');
@@ -83,6 +86,54 @@ const create = async (req, res) => {
 };
 
 // Mueve un pedido de salón a otra mesa (RF06). Toma la cuenta de la mesa destino si ya está ocupada.
+// Cambia la cantidad o la observación de un ítem todavía no enviado (RF06). Lo enviado solo se anula, con permiso y motivo (RN11).
+// El precio queda como se fijó al agregarlo (RN17). Bajar la cantidad es anular unidades: queda registrado.
+const modificarItem = async (req, res) => {
+  const pedidoId = parseInt(req.params.id, 10), itemId = parseInt(req.params.itemId, 10);
+  const { cantidad, observaciones, motivo } = req.body;
+  if (isNaN(pedidoId) || isNaN(itemId)) return res.status(400).json({ error: 'Los parámetros "id" e "itemId" deben ser enteros válidos.' });
+  if (cantidad === undefined && observaciones === undefined) return res.status(400).json({ error: 'Indicá la "cantidad" o las "observaciones" nuevas.' });
+  if (cantidad !== undefined && (!Number.isInteger(cantidad) || cantidad <= 0)) return res.status(400).json({ error: 'La cantidad debe ser un entero mayor a cero.' });
+  if (observaciones !== undefined && observaciones !== null && (typeof observaciones !== 'string' || observaciones.length > 255)) return res.status(400).json({ error: 'Las observaciones son un texto de hasta 255 caracteres.' });
+
+  const conn = await pool.getConnection();
+  try {
+    await conn.beginTransaction();
+    const falla = async (status, error, codigo) => { await conn.rollback(); return res.status(status).json({ error, ...(codigo && { codigo }) }); };
+    const pedido = await Pedido.getById(pedidoId, conn);
+    if (!pedido || pedido.estado !== 'activo') return await falla(409, 'El pedido no está abierto.');
+    const [[bloqueo]] = await conn.query('SELECT id FROM pedido_productos WHERE id = ? AND pedido_id = ? FOR UPDATE', [itemId, pedidoId]);
+    if (!bloqueo) return await falla(404, 'Ese ítem no está en el pedido.');
+    const items = await Pedido.getItems(pedidoId, conn);
+    const item = items.find((i) => i.id === itemId);
+    if (item.enviado_at) return await falla(409, 'El ítem ya se envió a producción: solo puede anularse.', 'ITEM_ENVIADO');
+    const delta = (cantidad ?? item.cantidad) - item.cantidad;
+    if (delta && item.serie) return await falla(400, 'Un artículo con número de serie va de a una unidad.');
+    if (delta > 0) {
+      const [[p]] = await conn.query('SELECT agotado FROM productos WHERE id = ?', [item.producto_id]);
+      if (p?.agotado) return await falla(409, `"${item.nombre}" está agotado.`, 'PRODUCTO_AGOTADO');
+      if (await Funciones.estaActiva('VEN-FRANJA', conn)) {
+        const fr = await Franjas.disponible(conn, item.producto_id);
+        if (!fr.disponible) return await falla(409, `"${item.nombre}" no se ofrece en este horario (${fr.franjas.join(', ')}).`, 'FUERA_DE_FRANJA');
+      }
+      const v = await (await puertos.obtener('stock')).verificar([...items, { ...item, cantidad: delta }]).catch(() => ({ ok: true }));
+      if (!v.ok) return await falla(409, `Sin disponible: ${v.sin_disponible.map((x) => `${x.nombre}: quedan ${x.disponible}, hacen falta ${x.requerido}`).join('; ')}.`, 'SIN_DISPONIBLE');
+    }
+    if (delta < 0) await registrarAnulacion(conn, pedidoId, { ...item, cantidad: -delta }, typeof motivo === 'string' ? motivo.trim().slice(0, 255) : null, req.usuario?.sub ?? null);
+    const nota = observaciones === undefined ? undefined : observaciones?.trim() || null;
+    await conn.query(`UPDATE pedido_productos SET cantidad = ?${nota === undefined ? '' : ', observaciones = ?'} WHERE id = ?`,
+      [item.cantidad + delta, ...(nota === undefined ? [] : [nota]), itemId]);
+    await conn.commit();
+    res.json({ item_id: itemId, cantidad: item.cantidad + delta });
+  } catch (err) {
+    await conn.rollback();
+    logger.error(`${req.method} ${req.originalUrl} - ${err.message}`, { stack: err.stack });
+    res.status(500).json({ error: 'Error interno del servidor', detail: err.message });
+  } finally {
+    conn.release();
+  }
+};
+
 const moverMesa = async (req, res) => {
   const id = parseInt(req.params.id, 10);
   const { mesa_id } = req.body;
@@ -103,6 +154,9 @@ const moverMesa = async (req, res) => {
     const [[sesion]] = await conn.query("SELECT sesion_apertura FROM pedidos WHERE mesa_id = ? AND estado = 'activo' ORDER BY id LIMIT 1", [mesa_id]);
     await conn.query('UPDATE pedidos SET mesa_id = ?, sesion_apertura = COALESCE(?, NOW()), silla_id = NULL WHERE id = ?', [mesa_id, sesion?.sesion_apertura ?? null, id]);
     await Mesa.updateEstado(mesa_id, 'ocupado', conn);
+    await conn.query(
+      `UPDATE comandas c SET c.mesa_id = ? WHERE c.mesa_id = ? AND EXISTS (SELECT 1 FROM comanda_items i WHERE i.comanda_id = c.id AND i.pedido_id = ?)
+       AND NOT EXISTS (SELECT 1 FROM comanda_items i WHERE i.comanda_id = c.id AND i.pedido_id <> ?)`, [mesa_id, pedido.mesa_id, id, id]);
     const [[quedan]] = await conn.query("SELECT COUNT(*) n FROM pedidos WHERE mesa_id = ? AND estado = 'activo'", [pedido.mesa_id]);
     if (!quedan.n) await Mesa.updateEstado(pedido.mesa_id, 'libre', conn);
     await conn.commit();
@@ -146,9 +200,11 @@ const dividir = async (req, res) => {
           await conn.query('UPDATE pedido_productos SET pedido_id = ? WHERE id = ?', [destinoId, item_id]);
         } else {
           await conn.query('UPDATE pedido_productos SET cantidad = cantidad - ? WHERE id = ?', [cantidad, item_id]);
-          await conn.query(
-            'INSERT INTO pedido_productos (pedido_id, producto_id, cantidad, nombre, descripcion, precio_unitario, entregado, observaciones) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-            [destinoId, item.producto_id, cantidad, item.nombre, item.descripcion, item.precio_unitario, item.entregado, item.observaciones ?? null]);
+          const [nuevo] = await conn.query(
+            `INSERT INTO pedido_productos (pedido_id, producto_id, cantidad, nombre, descripcion, precio_unitario, entregado, observaciones, enviado_at, lote_indicado, alergenos_linea, alergenos_pendientes, lista_precio_id)
+             SELECT ?, producto_id, ?, nombre, descripcion, precio_unitario, entregado, observaciones, enviado_at, lote_indicado, alergenos_linea, alergenos_pendientes, lista_precio_id FROM pedido_productos WHERE id = ?`,
+            [destinoId, cantidad, item_id]);
+          await conn.query('INSERT INTO pedido_item_modificadores (item_id, opcion_id, grupo_id, nombre, ajuste_precio_aplicado) SELECT ?, opcion_id, grupo_id, nombre, ajuste_precio_aplicado FROM pedido_item_modificadores WHERE item_id = ?', [nuevo.insertId, item_id]);
         }
       }
       await conn.commit();
@@ -394,69 +450,50 @@ const addProductosPorNombre = async (req, res) => {
   await _resolverYAgregarProductos(pedido_id, productosConDatos, res);
 };
 
-// Cierra un único pedido (no toda la mesa). Si era el último pedido activo, libera la mesa.
+// Cobra una sola silla: el mismo cierre que la mesa (pagos, comprobante, venta y caja), limitado a ese pedido.
 const cerrarPedido = async (req, res) => {
   const id = parseInt(req.params.id, 10);
   if (isNaN(id))
     return res.status(400).json({ error: 'El parámetro "id" debe ser un entero válido.' });
-
-  let idCompromiso = null;
-  const conn = await pool.getConnection();
   try {
-    await conn.beginTransaction();
-
-    const pedido = await Pedido.getById(id, conn);
-    if (!pedido) {
-      await conn.rollback();
-      return res.status(404).json({ error: `Pedido con id ${id} no encontrado.` });
-    }
-    if (pedido.estado === 'finalizado') {
-      await conn.rollback();
-      return res.status(400).json({ error: 'Este pedido ya está cerrado.' });
-    }
-
-    await Promociones.aplicar(conn, [id], { clave: `pedido:${id}` });
-    const items = await Pedido.getItems(id, conn);
-    if (!items.length) {
-      await conn.rollback();
-      return res.status(400).json({ error: 'No se puede cerrar un pedido sin productos. Eliminalo en su lugar.' });
-    }
-
-    idCompromiso = await Venta.comprometerStock(items, { idSolicitud: req.get('X-ID-Solicitud'), userId: req.usuario?.sub ?? null, autorizar: () => validarAutorizacion(req, 'ventas.cuenta.cobrar') });
-    // El descuento de stock viaja como mensaje en la misma transacción que el cierre de la silla.
-    await Venta.publicarDescuento(conn, { docTipo: 'pedido', docIdGlobal: pedido.id_global, items, userId: req.usuario?.sub ?? null, idCompromiso, modalidad: pedido.modalidad ?? null });
-    await Pedido.cerrarPedidoIndividual(id, conn);
-
-    // Si era la última silla activa de la mesa, la cuenta quedó completa: la mesa sigue "ocupada"
-    // hasta que se imprima/descargue el ticket consolidado (ver Mesa.setTicketPendiente).
-    const pedidosActivosRestantes = await Pedido.getActivosByMesa(pedido.mesa_id, conn);
-    let ticketPendiente = false;
-    if (!pedidosActivosRestantes.length) {
-      await Mesa.setTicketPendiente(pedido.mesa_id, true, conn);
-      ticketPendiente = true;
-    }
-
-    await conn.commit();
-    Mensajeria.despertar();
-
-    const total = items.reduce((sum, item) => sum + Number(item.subtotal), 0);
-    res.json({
-      message: `Pedido ${id} cerrado.`,
-      pedido_id: id,
-      total: Math.round(total * 100) / 100,
-      ticket_pendiente: ticketPendiente,
-    });
+    const pedido = await Pedido.getById(id);
+    if (!pedido) return res.status(404).json({ error: `Pedido con id ${id} no encontrado.` });
+    if (pedido.estado === 'finalizado') return res.status(400).json({ error: 'Este pedido ya está cerrado.' });
+    await cerrarCobro(req, res, pedido.mesa_id, id);
   } catch (err) {
-    await conn.rollback();
-    await Venta.liberarCompromiso(idCompromiso);
-    await Venta.liberarSeries(req.get('X-ID-Solicitud'));
-    if (['SIN_DISPONIBLE', 'STOCK_NO_RESPONDE', 'LOTE_NO_DISPONIBLE', 'SERIE_NO_DISPONIBLE'].includes(err.codigo)) return res.status(409).json({ error: err.message, codigo: err.codigo, detalle: err.detalle });
     logger.error(`${req.method} ${req.originalUrl} - ${err.message}`, { stack: err.stack });
-    res.status(500).json({ error: 'Error interno del servidor', detail: err.message });
-  } finally {
-    conn.release();
+    if (!res.headersSent) res.status(500).json({ error: 'Error interno del servidor', detail: err.message });
   }
 };
+
+// Pedidos sin salón (mostrador, para llevar, delivery, retiro) abiertos o con el ticket sin entregar.
+const abiertos = async (req, res, next) => {
+  try {
+    const [filas] = await pool.query(
+      `SELECT m.id AS mesa_id, m.ticket_pendiente, MIN(p.modalidad) AS modalidad, MIN(p.referencia) AS referencia, MIN(p.fecha_creacion) AS fecha_creacion,
+              COALESCE(SUM((SELECT SUM(i.cantidad * i.precio_unitario - i.importe_descuento) FROM pedido_productos i WHERE i.pedido_id = p.id AND p.estado = 'activo')), 0) AS total
+       FROM mesas m JOIN pedidos p ON p.mesa_id = m.id
+       WHERE m.es_virtual = 1 AND m.activa = 1 AND m.estado = 'ocupado' AND p.origen = 'local'
+       GROUP BY m.id, m.ticket_pendiente ORDER BY m.id`);
+    res.json(filas.map((f) => ({ ...f, ticket_pendiente: !!f.ticket_pendiente, total: Number(f.total) })));
+  } catch (err) { next(err); }
+};
+
+// Aviso a cocina de lo que se quita después de enviado: la línea queda marcada y una comanda sin nada vigente se anula.
+const anularEnCocina = async (conn, itemIds, motivo, userId) => {
+  if (!itemIds.length) return;
+  const [comandas] = await conn.query('SELECT DISTINCT comanda_id FROM comanda_items WHERE pedido_producto_id IN (?)', [itemIds]);
+  if (!comandas.length) return;
+  await conn.query("UPDATE comanda_items SET nombre = LEFT(CONCAT('ANULADO · ', nombre), 255) WHERE pedido_producto_id IN (?)", [itemIds]);
+  await conn.query(
+    `UPDATE comandas c SET c.estado = 'anulada', c.motivo_anulacion = ?, c.anulada_por = ?, c.anulada_at = NOW()
+     WHERE c.id IN (?) AND c.estado = 'emitida' AND NOT EXISTS (SELECT 1 FROM comanda_items i WHERE i.comanda_id = c.id AND i.nombre NOT LIKE 'ANULADO · %')`,
+    [motivo, userId, comandas.map((c) => c.comanda_id)]);
+};
+
+const registrarAnulacion = (conn, pedidoId, item, motivo, userId) => conn.query(
+  'INSERT INTO item_anulaciones (pedido_id, producto_id, nombre, cantidad, precio_unitario, motivo, user_id) VALUES (?, ?, ?, ?, ?, ?, ?)',
+  [pedidoId, item.producto_id, item.nombre, item.cantidad, item.precio_unitario, motivo || null, userId]);
 
 // Elimina un pedido activo (cancelación). No se puede eliminar un pedido ya finalizado.
 const removePedido = async (req, res) => {
@@ -478,6 +515,17 @@ const removePedido = async (req, res) => {
       return res.status(400).json({ error: 'No se puede eliminar un pedido ya cerrado.' });
     }
 
+    // Queda registrado qué se borró, quién y por qué (RN11); con algo ya enviado a cocina el motivo es obligatorio.
+    const items = await Pedido.getItems(id, conn);
+    const motivo = typeof req.body?.motivo === 'string' ? req.body.motivo.trim().slice(0, 255) : '';
+    if (items.some((i) => i.enviado_at) && !motivo) {
+      await conn.rollback();
+      return res.status(400).json({ error: 'Hay ítems ya enviados a producción: indicá el motivo para eliminar la silla.', codigo: 'MOTIVO_OBLIGATORIO' });
+    }
+    const userId = req.usuario?.sub ?? null;
+    for (const item of items) await registrarAnulacion(conn, id, item, motivo, userId);
+    await anularEnCocina(conn, items.filter((i) => i.enviado_at).map((i) => i.id), motivo, userId);
+
     await Pedido.remove(id, conn);
 
     const pedidosActivosRestantes = await Pedido.getActivosByMesa(pedido.mesa_id, conn);
@@ -488,6 +536,8 @@ const removePedido = async (req, res) => {
     }
 
     await conn.commit();
+    await auditar(req, { modulo: 'ventas', accion: 'pedido_eliminado', entidad: 'pedido', entidad_id: pedido.id_global,
+      detalle: `${items.length} ítem(s): ${items.map((i) => `${i.cantidad}x ${i.nombre}`).join(', ') || 'sin productos'}${motivo ? ` — ${motivo}` : ''}`.slice(0, 500) });
 
     res.json({ message: `Pedido ${id} eliminado.`, pedido_id: id, mesa_liberada: mesaLiberada });
   } catch (err) {
@@ -531,9 +581,8 @@ const removeItem = async (req, res) => {
       await conn.rollback();
       return res.status(400).json({ error: 'El ítem ya se envió a producción: indicá el motivo para quitarlo.', codigo: 'MOTIVO_OBLIGATORIO' });
     }
-    await conn.query(
-      'INSERT INTO item_anulaciones (pedido_id, producto_id, nombre, cantidad, precio_unitario, motivo, user_id) VALUES (?, ?, ?, ?, ?, ?, ?)',
-      [pedido_id, item.producto_id, item.nombre, item.cantidad, item.precio_unitario, motivo || null, req.usuario?.sub ?? null]);
+    await registrarAnulacion(conn, pedido_id, item, motivo, req.usuario?.sub ?? null);
+    if (item.enviado_at) await anularEnCocina(conn, [item_id], motivo, req.usuario?.sub ?? null);
     await Pedido.removeItem(item_id, conn);
     await conn.commit();
 
@@ -632,7 +681,7 @@ const getHistorial = async (req, res) => {
   if (error) return res.status(400).json({ error });
 
   try {
-    const { rows, total } = await Pedido.getHistorial(page, limit, filtros);
+    const { rows, total } = await Pedido.getHistorial(page, limit, { ...filtros, alcance: await alcanceVentas(req) });
     res.json({
       pedidos: rows,
       total,
@@ -750,7 +799,7 @@ const getReporte = async (req, res) => {
   const incluirItems = req.query.incluir_items !== '0';
 
   try {
-    const pedidos = await Pedido.getHistorialCompleto(filtros, MAX_FILAS_REPORTE);
+    const pedidos = await Pedido.getHistorialCompleto({ ...filtros, alcance: await alcanceVentas(req) }, MAX_FILAS_REPORTE);
     if (pedidos.length > MAX_FILAS_REPORTE) {
       return res.status(400).json({
         error: `El reporte supera las ${MAX_FILAS_REPORTE} filas. Acotá el rango de fechas u otro filtro.`,
@@ -816,7 +865,7 @@ const getEstadisticas = async (req, res) => {
     return res.status(400).json({ error: '"fecha" debe tener formato YYYY-MM-DD.' });
 
   try {
-    const { desde, hasta, rows } = await Pedido.getEstadisticas(tipo, fecha);
+    const { desde, hasta, rows } = await Pedido.getEstadisticas(tipo, fecha, await alcanceVentas(req));
     const porClave = new Map(rows.map((r) => [String(r.clave), { cantidad: r.cantidad, total: Number(r.total) }]));
 
     let datos;
@@ -876,6 +925,8 @@ module.exports = {
   addProductos,
   addProductosPorNombre,
   cerrarPedido,
+  abiertos,
+  modificarItem,
   removePedido,
   removeItem,
   marcarItemEntregado,

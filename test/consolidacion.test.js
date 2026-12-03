@@ -35,7 +35,8 @@ const copiarAyer = async () => {
 };
 // Un paquete publicado, rehecho como si fuera de otra sucursal: mismo contenido, firmado con la clave de esta instancia.
 const comoSucursal = async (sobre, codigo, cambios = {}) => {
-  const [[{ clave_privada: priv }]] = await pool.query('SELECT clave_privada FROM consolidacion_config WHERE id = 1');
+  const [[{ clave_privada: cifrada }]] = await pool.query('SELECT clave_privada FROM consolidacion_config WHERE id = 1');
+  const priv = require('../src/utils/secretos').descifrar(cifrada);
   const s = { ...sobre, sucursal: codigo, ...cambios };
   s.firma = crypto.sign(null, Buffer.from(C.firmado(s)), priv).toString('base64');
   return s;
@@ -49,6 +50,13 @@ test('Usuarios.RN38/RF20: USU-CONSOL, marca de la instancia y publicación de pa
   assert.equal(cfg.status, 200);
   assert.match(cfg.json.clave_publica, /BEGIN PUBLIC KEY/);
   assert.equal(cfg.json.clave_privada, undefined);
+  const guardada = async () => (await pool.query('SELECT clave_privada AS k FROM consolidacion_config WHERE id = 1'))[0][0].k;
+  assert.doesNotMatch(await guardada(), /PRIVATE KEY/); // cifrada en la base
+  // Una guardada sin cifrar por una versión anterior se cifra al leer la configuración.
+  const plana = require('../src/utils/secretos').descifrar(await guardada());
+  await pool.query('UPDATE consolidacion_config SET clave_privada = ? WHERE id = 1', [plana]);
+  assert.equal((await api('GET', '/api/consolidacion/configuracion', { token })).status, 200);
+  assert.doesNotMatch(await guardada(), /PRIVATE KEY/);
 
   await vender(1500, 'Medialuna');
   await copiarAyer();
@@ -78,6 +86,9 @@ test('Usuarios.RN39/RN40/EX20/EX21: la Casa Central importa solo con firma váli
   assert.equal(suc.status, 201, JSON.stringify(suc.json));
   assert.equal((await post('/sucursales', { codigo: 'SUC02', nombre: 'x', clave_publica, modulos: ['ventas'] })).status, 409);
   assert.equal((await post('/sucursales', { codigo: 'SUC03', nombre: 'x', clave_publica: 'no-es-clave', modulos: ['ventas'] })).status, 400);
+  const pegada = clave_publica.trim().replace(/\n/g, ' '); // como queda al copiarla de la pantalla
+  assert.equal((await post('/sucursales', { codigo: 'SUC04', nombre: 'x', clave_publica: pegada, modulos: ['ventas'], desde: AYER })).status, 201);
+  assert.equal((await api('PUT', '/api/consolidacion/sucursales/SUC04/activa', { token, body: { activa: false } })).status, 200);
 
   const lista = (await api('GET', '/api/consolidacion/publicados', { token })).json;
   const original = (await api('GET', `/api/consolidacion/publicados/${lista.find((x) => x.modulo === 'ventas').id}/archivo`, { token })).json;
@@ -90,7 +101,9 @@ test('Usuarios.RN39/RN40/EX20/EX21: la Casa Central importa solo con firma váli
 
   // EX20: alterado, firma de otro, sucursal desconocida.
   const alterado = { ...paquete, version: 2, contenido: { ...paquete.contenido, importe: 999999 } };
-  assert.equal((await post('/importar', alterado)).status, 422);
+  const rechazo = await post('/importar', alterado);
+  assert.equal(rechazo.status, 422);
+  assert.match(rechazo.json.error, /rechazado: .*huella|rechazado: .*firma/);
   const sinFirma = { ...(await comoSucursal(original, 'SUC02', { version: 3 })), firma: Buffer.from('falsa').toString('base64') };
   assert.match((await post('/importar', sinFirma)).json.motivo, /firma/);
   assert.match((await post('/importar', await comoSucursal(original, 'DESCONOCIDA'))).json.motivo, /no está registrada/);
@@ -168,4 +181,51 @@ test('Usuarios.EX24/EX25: el envío sin conexión queda en cola con reintento; s
   await pool.query("DELETE FROM modulos_instalados WHERE codigo = 'stock'");
   require('../src/modulos/registro').invalidar();
   assert.equal((await api('GET', `/api/consolidacion/informes/stock?desde=${AYER}&hasta=${AYER}&formato=json`, { token })).status, 404);
+});
+
+test('Usuarios.RF20: se reciben paquetes de hasta 300 KB y el informe de fondos suma por sucursal', async () => {
+  const pesado = (kb) => post('/importar', { sucursal: 'NADIE', relleno: 'x'.repeat(kb * 1024) });
+  assert.equal((await pesado(200)).status, 422); // llega y se evalúa
+  assert.equal((await pesado(400)).status, 413);
+
+  assert.equal((await api('POST', '/api/modulos/financiero/instalar', { token })).status, 200);
+  const [[{ clave_publica }]] = await pool.query('SELECT clave_publica FROM consolidacion_config WHERE id = 1');
+  assert.equal((await post('/sucursales', { codigo: 'SUC09', nombre: 'Sur', clave_publica, modulos: ['financiero'], desde: AYER })).status, 201);
+  const mov = { cuenta: 'Caja', tipo: 'cobro', categoria: '', moneda: 'ARS', importe: 100.5, cantidad: 2 };
+  const contenido = { movimientos: [mov], saldos_cierre: [{ cuenta: 'Caja', moneda: 'ARS', saldo: 900 }], diferencias_de_caja: [{ turno: 1, caja: 'Caja', diferencia: -5 }] };
+  const sobre = await comoSucursal({ periodo: AYER, version: 1, version_sistema: '1.0.0', contenido, huella: C.huellaDe(contenido) }, 'SUC09', { modulo: 'financiero' });
+  const r = await post('/importar', sobre);
+  assert.equal(r.json.importado, true, JSON.stringify(r.json));
+  const inf = await api('GET', `/api/consolidacion/informes/financiero?desde=${AYER}&hasta=${AYER}&sucursal=SUC09&formato=json`, { token });
+  assert.equal(inf.status, 200, JSON.stringify(inf.json));
+  assert.deepEqual([inf.json.movimientos[0].importe, inf.json.saldos[0].saldo, inf.json.diferencias[0].diferencia, inf.json.incompleto], [100.5, 900, -5, []]);
+  assert.equal((await api('GET', `/api/consolidacion/informes/financiero?desde=${AYER}&hasta=${AYER}&formato=xlsx`, { token })).status, 200);
+});
+
+test('Usuarios.RF20: con la clave de firma ilegible se genera otra, se carga en la Casa Central y se vuelve a importar', async () => {
+  const cfg = async () => (await api('GET', '/api/consolidacion/configuracion', { token })).json;
+  const anterior = (await cfg()).clave_publica;
+  assert.equal((await post('/sucursales', { codigo: 'SUC10', nombre: 'Oeste', clave_publica: anterior, modulos: ['ventas'], desde: AYER })).status, 201);
+  await pool.query("UPDATE consolidacion_config SET clave_privada = 'cifrada-con-otra-clave-del-servidor' WHERE id = 1");
+  assert.equal((await cfg()).clave_legible, false);
+  assert.equal((await post('/publicar', { periodo: AYER })).json.codigo, 'CLAVE_ILEGIBLE');
+  await C.vigilarClave();
+  const abiertas = async () => (await pool.query("SELECT COUNT(*) AS n FROM notificaciones WHERE clave = 'consol-clave-ilegible' AND estado <> 'resuelta'"))[0][0].n;
+  assert.equal(Number(await abiertas()), 1);
+
+  assert.equal((await post('/clave', {})).status, 400); // sin confirmar no cambia
+  const nueva = await post('/clave', { confirmar: true });
+  assert.equal(nueva.status, 200, JSON.stringify(nueva.json));
+  assert.deepEqual([nueva.json.clave_legible, nueva.json.clave_publica !== anterior, Number(await abiertas())], [true, true, 0]);
+  // Lo ya publicado quedó firmado con la clave nueva.
+  const publicado = (await api('GET', '/api/consolidacion/publicados', { token })).json.find((p) => p.modulo === 'ventas');
+  const sobre = (await api('GET', `/api/consolidacion/publicados/${publicado.id}/archivo`, { token })).json;
+  assert.ok(crypto.verify(null, Buffer.from(C.firmado(sobre)), nueva.json.clave_publica, Buffer.from(sobre.firma, 'base64')));
+
+  const paquete = await comoSucursal(sobre, 'SUC10');
+  assert.equal((await post('/importar', paquete)).status, 422); // la Casa Central todavía tiene la anterior
+  const cambio = (codigo) => api('PUT', `/api/consolidacion/sucursales/${codigo}/clave`, { token, body: { clave_publica: nueva.json.clave_publica.trim().replace(/\n/g, ' ') } });
+  assert.equal((await cambio('NADIE')).status, 404);
+  assert.equal((await cambio('SUC10')).status, 200);
+  assert.equal((await post('/importar', paquete)).json.importado, true);
 });

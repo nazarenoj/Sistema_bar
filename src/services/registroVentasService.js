@@ -51,7 +51,7 @@ const construir = (q = {}) => {
   if (q.mesa) { donde.push('m.numero_mesa = ?'); params.push(q.mesa); }
   if (q.usuario) { donde.push('u.username = ?'); params.push(q.usuario); }
   if (q.cliente_id) { donde.push('v.cliente_id = ?'); params.push(Number(q.cliente_id)); }
-  if (q.solo_usuario_id) { donde.push('v.creado_por = ?'); params.push(Number(q.solo_usuario_id)); } // alcance «propias» (RN23): lo fija la ruta, no el cliente
+  if (q.alcance) { const a = q.alcance('v'); donde.push(a.sql); params.push(...a.params); } // alcance de datos (RN23): lo fija la ruta, no el cliente
   for (const [c, op] of [['importe_min', '>='], ['importe_max', '<=']]) {
     if (q[c] === undefined || q[c] === '') continue;
     if (!Number.isFinite(Number(q[c]))) falla(`"${c}" debe ser un número.`);
@@ -59,6 +59,48 @@ const construir = (q = {}) => {
   }
   if (q.pendiente_facturacion === '1') donde.push("v.condicion_fiscal = 'no_fiscal' AND (f.id IS NULL OR f.estado <> 'aprobada')");
   if (q.integracion_pendiente === '1') donde.push("EXISTS (SELECT 1 FROM mensajes_integracion mi WHERE mi.doc_id_global = v.id_global AND (mi.estado <> 'confirmado' OR mi.descartado = 1))");
+  // Filtros sobre los pedidos de la cuenta (venta y pedidos comparten mesa y sesión).
+  const enCuenta = (sql, ...valores) => { donde.push(`EXISTS (SELECT 1 FROM pedidos p ${sql} AND p.mesa_id = v.mesa_id AND p.sesion_apertura = v.sesion_apertura)`); params.push(...valores); };
+  if (q.origen) enCuenta('WHERE p.origen = ?', q.origen);
+  if (q.silla_id) enCuenta('WHERE p.silla_id = ?', Number(q.silla_id));
+  if (q.producto) enCuenta('JOIN pedido_productos pp ON pp.pedido_id = p.id WHERE pp.nombre LIKE ?', `%${q.producto}%`);
+  if (q.categoria_id) enCuenta('JOIN pedido_productos pp ON pp.pedido_id = p.id JOIN productos pr ON pr.id = pp.producto_id WHERE pr.categoria_id = ?', Number(q.categoria_id));
+  if (q.promocion_id) enCuenta('JOIN promociones_aplicadas pa ON pa.pedido_id = p.id WHERE pa.promocion_id = ?', Number(q.promocion_id));
+  if (q.silla) { // número de silla de la cuenta
+    if (!/^[1-9]\d{0,2}$/.test(q.silla)) falla('"silla" debe ser un número de silla.');
+    donde.push("JSON_CONTAINS(COALESCE(JSON_EXTRACT(v.detalle, '$[*].silla'), '[]'), ?)"); params.push(String(q.silla));
+  }
+  // Caja (con Financiero): las ventas cobradas desde su terminal, según lo que Ventas le informó con cada cobro.
+  // shortcut: si a la caja se le cambia la terminal, el filtro sigue a la terminal nueva; guardar la caja en la venta si eso pasa a ser habitual.
+  if (q.caja_terminal) {
+    donde.push("EXISTS (SELECT 1 FROM mensajes_integracion mc WHERE mc.doc_id_global = v.id_global AND mc.tipo = 'cobro_registrado' AND JSON_UNQUOTE(JSON_EXTRACT(mc.contenido, '$.terminal_id')) = ?)");
+    params.push(String(Number(q.caja_terminal)));
+  }
+  if (q.salon_id) { donde.push('m.salon_id = ?'); params.push(Number(q.salon_id)); }
+  if (q.mozo) { donde.push('EXISTS (SELECT 1 FROM users mz WHERE mz.id = v.mozo_id AND mz.username = ?)'); params.push(q.mozo); }
+  if (q.receptor) {
+    donde.push('(f.receptor_nombre LIKE ? OR f.doc_nro = ? OR EXISTS (SELECT 1 FROM ventas_clientes_copia vc WHERE vc.cliente_id = v.cliente_id AND vc.razon_social LIKE ?))');
+    params.push(`%${q.receptor}%`, q.receptor, `%${q.receptor}%`);
+  }
+  if (q.numero) { // «12», «0001-00000012» o «NF 12»
+    const n = Number(String(q.numero).split('-').pop().replace(/\D/g, ''));
+    if (!n) falla('"numero" debe ser un número de comprobante.');
+    donde.push('(f.numero = ? OR v.numero_no_fiscal = ?)'); params.push(n, n);
+  }
+  if (q.tipo_comprobante) {
+    if (/^\d+$/.test(q.tipo_comprobante)) { donde.push('f.tipo_comprobante = ?'); params.push(Number(q.tipo_comprobante)); }
+    else { donde.push('v.tipo_no_fiscal = ?'); params.push(q.tipo_comprobante); }
+  }
+  for (const [c, op] of [['hora_desde', '>='], ['hora_hasta', '<=']]) {
+    if (!q[c]) continue;
+    if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(q[c])) falla(`"${c}" debe tener formato HH:MM.`);
+    donde.push(`TIME_FORMAT(v.created_at, '%H:%i') ${op} ?`); params.push(q[c]);
+  }
+  if (q.turno) {
+    if (!['manana', 'tarde'].includes(q.turno)) falla('"turno" debe ser manana o tarde.');
+    donde.push(`HOUR(v.created_at) ${q.turno === 'manana' ? '<' : '>='} 15`); // mismo corte que el indicador «ventas por turno»
+  }
+  if (q.pendiente_caea === '1') donde.push("f.modalidad = 'CAEA' AND f.informado_ms IS NULL");
   const orden = `ORDER BY ${ORDEN[q.sort] ?? ORDEN.fecha} ${q.order === 'asc' ? 'ASC' : 'DESC'}, v.id DESC`;
   return { where: donde.length ? `WHERE ${donde.join(' AND ')}` : '', params, orden };
 };

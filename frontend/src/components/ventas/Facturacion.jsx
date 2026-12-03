@@ -100,11 +100,18 @@ function EstadoArca({ addToast }) {
   const [estado, setEstado] = useState(null)
   const [config, setConfig] = useState(null)
   const [caea, setCaea] = useState(null)
+  const [version, setVersion] = useState(0)
+  const [enviando, setEnviando] = useState(false)
+  const operar = async (ruta, body, ok) => {
+    setEnviando(true)
+    try { const r = await api.llamar(ruta, { method: 'POST', body }); addToast(ok(r)); setVersion(v => v + 1) }
+    catch (err) { addToast(err.message, 'error') } finally { setEnviando(false) }
+  }
   useEffect(() => {
     api.getFacturaConfig().then(setConfig).catch(err => addToast(err.message, 'error'))
     api.getEstadoAfip().then(setEstado).catch(err => setEstado({ error: err.message }))
     api.llamar('/facturas/caea/vigente').then(setCaea).catch(() => setCaea(null))
-  }, [addToast])
+  }, [addToast, version])
   return (
     <div className="space-y-4 max-w-2xl">
       {config && (
@@ -123,6 +130,12 @@ function EstadoArca({ addToast }) {
       <div>
         <p className="font-semibold text-stone-700 mb-1">CAEA vigente</p>
         <pre className="text-xs bg-crema border border-stone-200 rounded-xl p-3 overflow-auto">{caea ? JSON.stringify(caea, null, 2) : 'Sin CAEA vigente.'}</pre>
+        {api.can(api.getUsuario(), 'facturacion.reintentar') && (
+          <div className="flex gap-2 mt-2">
+            <button disabled={enviando} onClick={() => operar('/facturas/caea/solicitar', {}, () => 'CAEA solicitado.')} className="btn btn-azul">Pedir el CAEA de la quincena</button>
+            <button disabled={enviando} onClick={() => operar('/facturas/caea/informar', {}, r => `Informado a ARCA: ${JSON.stringify(r.informados)}`)} className="btn bg-marca-600 hover:bg-marca-700">Informar lo pendiente</button>
+          </div>
+        )}
       </div>
     </div>
   )

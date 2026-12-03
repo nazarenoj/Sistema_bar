@@ -6,31 +6,31 @@ const Tablero = require('../servicios/tableroService');
 const NETA = 'v.total - COALESCE(dv.devuelto, 0)';
 const BASE = `FROM ventas v LEFT JOIN (SELECT venta_id, SUM(total) AS devuelto FROM devoluciones GROUP BY venta_id) dv ON dv.venta_id = v.id
   WHERE v.created_at >= ? AND v.created_at <= ? AND COALESCE(dv.devuelto, 0) < v.total`;
-const suyas = (u) => (u ? ' AND v.mozo_id = ?' : '');
-const args = (d, h, u) => (u ? [d, h, u] : [d, h]);
+const suyas = ({ usuarioId, alcance }) => `${usuarioId ? ' AND v.mozo_id = ?' : ''}${alcance ? ` AND ${alcance('v').sql}` : ''}`;
+const args = ({ desde, hasta, usuarioId, alcance }) => [desde, hasta, ...(usuarioId ? [usuarioId] : []), ...(alcance?.('v').params ?? [])];
 const n = (x) => Math.round(Number(x ?? 0) * 100) / 100;
 
-const ventasTotal = async ({ desde, hasta, usuarioId }) => {
-  const [[r]] = await pool.query(`SELECT COALESCE(SUM(${NETA}), 0) AS total, COUNT(*) AS cantidad ${BASE}${suyas(usuarioId)}`, args(desde, hasta, usuarioId));
+const ventasTotal = async (c) => {
+  const [[r]] = await pool.query(`SELECT COALESCE(SUM(${NETA}), 0) AS total, COUNT(*) AS cantidad ${BASE}${suyas(c)}`, args(c));
   return { valor: n(r.total), detalle: { ventas: Number(r.cantidad) } };
 };
 const ticketPromedio = async (c) => {
   const t = await ventasTotal(c);
   return { valor: t.detalle.ventas ? n(t.valor / t.detalle.ventas) : 0, detalle: t.detalle };
 };
-const porClave = async ({ desde, hasta, usuarioId }, expr) => {
-  const [rows] = await pool.query(`SELECT ${expr} AS clave, COALESCE(SUM(${NETA}), 0) AS total ${BASE}${suyas(usuarioId)} GROUP BY clave ORDER BY clave`, args(desde, hasta, usuarioId));
+const porClave = async (c, expr) => {
+  const [rows] = await pool.query(`SELECT ${expr} AS clave, COALESCE(SUM(${NETA}), 0) AS total ${BASE}${suyas(c)} GROUP BY clave ORDER BY clave`, args(c));
   return { valor: n(rows.reduce((s, r) => s + Number(r.total), 0)), serie: rows.map((r) => ({ clave: String(r.clave), valor: n(r.total) })) };
 };
-const masVendidos = async ({ desde, hasta, usuarioId }) => {
-  const [rows] = await pool.query(`SELECT v.detalle ${BASE}${suyas(usuarioId)}`, args(desde, hasta, usuarioId));
+const masVendidos = async (c) => {
+  const [rows] = await pool.query(`SELECT v.detalle ${BASE}${suyas(c)}`, args(c));
   const cant = new Map();
   for (const r of rows) for (const l of JSON.parse(r.detalle)) cant.set(l.nombre, (cant.get(l.nombre) ?? 0) + Number(l.cantidad));
   const serie = [...cant].sort((a, b) => b[1] - a[1]).slice(0, 5).map(([clave, valor]) => ({ clave, valor }));
   return { valor: serie.reduce((s, x) => s + x.valor, 0), serie };
 };
 const porMozo = async (c) => {
-  const [rows] = await pool.query(`SELECT COALESCE(u.username, 'sin asignar') AS clave, SUM(${NETA}) AS total ${BASE}${suyas(c.usuarioId)} GROUP BY clave ORDER BY total DESC`.replace('FROM ventas v', 'FROM ventas v LEFT JOIN users u ON u.id = v.mozo_id'), args(c.desde, c.hasta, c.usuarioId));
+  const [rows] = await pool.query(`SELECT COALESCE(u.username, 'sin asignar') AS clave, SUM(${NETA}) AS total ${BASE}${suyas(c)} GROUP BY clave ORDER BY total DESC`.replace('FROM ventas v', 'FROM ventas v LEFT JOIN users u ON u.id = v.mozo_id'), args(c));
   return { valor: n(rows.reduce((s, r) => s + Number(r.total), 0)), serie: rows.map((r) => ({ clave: r.clave, valor: n(r.total) })) };
 };
 const promos = async ({ desde, hasta }) => {
@@ -51,8 +51,8 @@ const preparacion = async ({ desde, hasta }) => {
   return { valor: n(r.minutos), detalle: { comandas: Number(r.comandas) } };
 };
 // Margen realizado (neto de IVA menos costo de la venta). "Parcial" si hay líneas sin costo o con costo provisorio.
-const margen = async ({ desde, hasta, usuarioId }) => {
-  const [ventas] = await pool.query(`SELECT v.id_global, v.detalle ${BASE}${suyas(usuarioId)}`, args(desde, hasta, usuarioId));
+const margen = async (c0) => {
+  const [ventas] = await pool.query(`SELECT v.id_global, v.detalle ${BASE}${suyas(c0)}`, args(c0));
   const alic = new Map((await pool.query('SELECT id, alicuota_iva FROM productos'))[0].map((p) => [p.id, Number(p.alicuota_iva)]));
   let margen = 0, parcial = false;
   for (const v of ventas) {

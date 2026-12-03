@@ -1,10 +1,12 @@
 import { useState } from 'react'
+import useEscape from '../hooks/useEscape'
 import * as api from '../api'
 import Spinner from './Spinner'
 
 // Cambio rápido de usuario en la terminal: se escribe el PIN o se pasa la tarjeta/llave (el lector
 // "escribe" el código como un teclado). Cierra la sesión actual y abre la del otro usuario.
 export default function CambiarUsuarioModal({ onCambiado, onClose }) {
+  useEscape(onClose)
   const [codigo, setCodigo] = useState('')
   const [error, setError] = useState('')
   const [submitting, setSubmitting] = useState(false)

@@ -10,6 +10,12 @@ const router = Router({ mergeParams: true });
 
 const { general, pedidos, limitePedidos } = require('../ventas_online/limites');
 
+// El navegador que entra a la dirección de la tienda (o al enlace de un correo) recibe su pantalla; los pedidos de datos no aceptan HTML.
+const PANTALLA = require('path').join(__dirname, '..', '..', 'frontend', 'dist', 'index.html');
+router.use((req, res, next) => (req.method === 'GET' && String(req.headers.accept ?? '').includes('text/html')
+  ? res.sendFile(PANTALLA, (err) => { if (err && !res.headersSent) next(); })
+  : next()));
+
 router.use(general.middleware());
 router.use(async (req, res, next) => {
   try {

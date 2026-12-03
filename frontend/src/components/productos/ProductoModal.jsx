@@ -1,18 +1,37 @@
 import { useState, useEffect, useCallback } from 'react'
+import useEscape from '../../hooks/useEscape'
 import * as api from '../../api'
 import Spinner from '../Spinner'
 import BuscadorInsumo from './BuscadorInsumo'
 
 const EMPTY = { nombre: '', precio: '', descripcion: '', stock: '', tipo: 'estandar', alicuota_iva: '21' }
-const TIPOS = [['estandar', 'Estándar (se vende tal cual, con su propio stock)'], ['elaborado', 'Elaborado (descuenta los insumos de su receta)'], ['servicio', 'Servicio (sin stock)']]
+const TIPOS = [['estandar', 'Estándar (se vende tal cual, con su propio stock)'], ['serializado', 'Con número de serie (cada unidad lleva su serie)'],['elaborado', 'Elaborado (descuenta los insumos de su receta)'], ['servicio', 'Servicio (sin stock)'], ['variante', 'Variante de otro artículo'], ['pesable', 'Pesable (se vende por peso)'], ['fraccionable', 'Fraccionable'], ['combo', 'Combo o kit'], ['gift_card', 'Gift card (al venderla emite un código)']]
 const IVA = ['0', '2.5', '5', '10.5', '21', '27']
 
 export default function ProductoModal({ producto, insumos, onClose, onSaved, addToast, confirm }) {
+  useEscape(onClose)
   const editing = !!producto
   const [form, setForm] = useState(EMPTY)
   const [error, setError] = useState('')
   const [submitting, setSubmitting] = useState(false)
   const [recetaInsumos, setRecetaInsumos] = useState([])
+  const [cat, setCat] = useState({ categorias: [], sectores: [], productos: [] })
+  useEffect(() => {
+    const o = (p) => p.catch(() => [])
+    Promise.all([o(api.llamar('/categorias')), o(api.llamar('/sectores')), o(api.getProductos())]).then(([categorias, sectores, productos]) => setCat({ categorias, sectores, productos }))
+  }, [])
+  // Control de número de serie: solo si la función está activa y el usuario puede gestionarlo.
+  const [serieDisponible, setSerieDisponible] = useState(false)
+  // Ventas pide la serie según el tipo "serializado" y Stock controla las series según controla_serie: el interruptor mantiene las dos cosas juntas.
+  const [serie, setSerie] = useState(!!producto?.controla_serie || producto?.tipo === 'serializado')
+  const yaSerializado = !!producto?.controla_serie && producto?.tipo === 'serializado'
+
+  useEffect(() => {
+    if (!api.can(api.getUsuario(), 'stock.series.gestionar')) return
+    api.getFunciones()
+      .then(r => setSerieDisponible(r.funciones.some(f => f.id === 'STK-SERIE' && f.activa)))
+      .catch(() => {})
+  }, [])
 
   useEffect(() => {
     if (producto) {
@@ -23,6 +42,7 @@ export default function ProductoModal({ producto, insumos, onClose, onSaved, add
         stock:       producto.stock       ?? '',
         tipo:        producto.tipo        ?? 'estandar',
         alicuota_iva: String(Number(producto.alicuota_iva ?? 21)),
+        ...Object.fromEntries(['sku', 'codigo_barras', 'categoria_id', 'sector_id', 'producto_base_id', 'tara', 'peso_minimo', 'peso_maximo'].map(k => [k, producto[k] ?? ''])),
       })
     }
   }, [producto])
@@ -94,18 +114,26 @@ export default function ProductoModal({ producto, insumos, onClose, onSaved, add
       nombre:      form.nombre.trim(),
       precio:      parseFloat(form.precio),
       descripcion: form.descripcion.trim() || null,
-      tipo:        form.tipo,
+      tipo:        serie && (serieDisponible || yaSerializado || form.tipo === 'serializado') ? 'serializado' : form.tipo,
       alicuota_iva: Number(form.alicuota_iva),
+      ...Object.fromEntries(['sku', 'codigo_barras'].map(k => [k, String(form[k] ?? '').trim() || null])),
+      ...Object.fromEntries(['categoria_id', 'sector_id', 'producto_base_id'].map(k => [k, form[k] ? Number(form[k]) : null])),
+      ...(form.tipo === 'pesable' && Object.fromEntries(['tara', 'peso_minimo', 'peso_maximo'].filter(k => form[k] !== '' && form[k] !== undefined).map(k => [k, Number(form[k])]))),
       // El stock solo se define al crear el producto; luego solo se descuenta
       // automáticamente al cerrar cuentas, no se edita a mano.
       ...(!editing && { stock: form.stock !== '' ? parseInt(form.stock) : 0 }),
     }
+    const serializar = serieDisponible && serie && !producto?.controla_serie
     try {
       if (editing) {
+        if (serializar) await api.activarSerie(producto.id) // primero: si el servidor lo rechaza (hay existencias), no se guarda nada
         await api.updateProducto(producto.id, payload)
         addToast('Producto actualizado.')
       } else {
         const nuevo = await api.createProducto(payload)
+        if (serializar) {
+          try { await api.activarSerie(nuevo.id) } catch (err) { addToast(`Producto creado, pero no se pudo activar el número de serie: ${err.message}`, 'error') }
+        }
         for (const linea of recetaInsumos) {
           try {
             await api.addInsumoAProducto(nuevo.id, linea.insumo_id, linea.cantidad_consumida)
@@ -129,7 +157,7 @@ export default function ProductoModal({ producto, insumos, onClose, onSaved, add
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm"
       onClick={(e) => e.target === e.currentTarget && onClose()}
     >
-      <div className="animate-fade-in bg-white rounded-2xl shadow-2xl w-full max-w-lg mx-4 overflow-hidden">
+      <div className="animate-fade-in bg-white rounded-2xl shadow-2xl w-full max-w-lg mx-4 max-h-[90vh] overflow-y-auto">
         <div className="bg-cafe-800 px-6 py-5 text-white flex justify-between items-center">
           <h2 className="font-bold text-lg">{editing ? 'Editar Producto' : 'Nuevo Producto'}</h2>
           <button onClick={onClose} className="p-1 rounded-full hover:bg-white/20 transition text-xl leading-none">✕</button>
@@ -170,7 +198,7 @@ export default function ProductoModal({ producto, insumos, onClose, onSaved, add
           <div className="grid grid-cols-2 gap-4">
             <div>
               <label className="block text-sm font-medium text-stone-700 mb-1">Tipo</label>
-              <select value={form.tipo} onChange={set('tipo')} className="w-full border rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-marca-500">
+              <select value={serie && serieDisponible ? 'serializado' : form.tipo} onChange={set('tipo')} disabled={serie && serieDisponible} className="w-full border rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-marca-500">
                 {[...TIPOS, ...(TIPOS.some(([v]) => v === form.tipo) ? [] : [[form.tipo, form.tipo]])].map(([v, t]) => <option key={v} value={v}>{t}</option>)}
               </select>
             </div>
@@ -182,11 +210,38 @@ export default function ProductoModal({ producto, insumos, onClose, onSaved, add
             </div>
           </div>
 
+          <div className="grid grid-cols-2 gap-4">
+            {[['codigo_barras', 'Código de barras'], ['sku', 'Código interno']].map(([k, t]) => (
+              <label key={k} className="text-sm text-stone-700">{t}<input value={form[k] ?? ''} onChange={set(k)} className="campo w-full mt-1" /></label>
+            ))}
+            {[['categoria_id', 'Categoría', cat.categorias], ['sector_id', 'Sector de comanda', cat.sectores], ...(form.tipo === 'variante' ? [['producto_base_id', 'Es variante de', cat.productos.filter(p => p.id !== producto?.id)]] : [])].map(([k, t, lista]) => (
+              <label key={k} className="text-sm text-stone-700">{t}<select value={form[k] ?? ''} onChange={set(k)} className="campo w-full mt-1"><option value="">—</option>{lista.map(x => <option key={x.id} value={x.id}>{x.nombre}</option>)}</select></label>
+            ))}
+            {form.tipo === 'pesable' && [['tara', 'Tara'], ['peso_minimo', 'Peso mínimo'], ['peso_maximo', 'Peso máximo']].map(([k, t]) => (
+              <label key={k} className="text-sm text-stone-700">{t}<input type="number" step="any" min="0" value={form[k] ?? ''} onChange={set(k)} className="campo w-full mt-1" /></label>
+            ))}
+          </div>
+
           <div>
             <label className="block text-sm font-medium text-stone-700 mb-1">Descripción</label>
             <textarea value={form.descripcion} onChange={set('descripcion')} rows={2}
               className="w-full border rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-marca-500 resize-none" />
           </div>
+
+          {(serieDisponible || yaSerializado) && (
+            <div>
+              <label className="flex items-center gap-2 text-sm font-medium text-stone-700">
+                <input type="checkbox" checked={serie} disabled={yaSerializado}
+                  onChange={(e) => setSerie(e.target.checked)} />
+                Controla número de serie
+              </label>
+              <p className="text-xs text-stone-400 mt-1">
+                {yaSerializado
+                  ? 'Ya está serializado. Para volver a manejarlo por cantidad, convertilo desde Stock → Series.'
+                  : 'Cada unidad tiene su número de serie; se cargan en Stock → Series. Solo si el producto no tiene existencias por cantidad.'}
+              </p>
+            </div>
+          )}
 
           <div className="flex gap-3 pt-2">
             <button type="button" onClick={onClose}

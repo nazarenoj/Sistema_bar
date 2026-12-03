@@ -11,12 +11,7 @@ require('dotenv').config();
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
-const bcrypt = require('bcryptjs');
-const mysql = require('mysql2/promise');
-const { migrar } = require('../src/db/migrador');
-const Funciones = require('../src/funciones/servicio');
-
-const PERFILES = ['cafeteria', 'produccion_alimentos', 'cafeteria_produccion_propia', 'personalizado'];
+const { crearInstancia, PERFILES } = require('../src/instancias/alta');
 
 const args = Object.fromEntries(
   process.argv.slice(2).reduce((acc, a, i, all) => (a.startsWith('--') ? [...acc, [a.slice(2), all[i + 1]]] : acc), [])
@@ -58,47 +53,14 @@ const registrar = () => {
     host: process.env.DB_HOST, user: process.env.DB_USER,
     password: process.env.DB_PASSWORD, port: process.env.DB_PORT, database,
   };
-  const nuevas = await migrar(conexion);
-
-  const conn = await mysql.createConnection({ ...conexion, port: Number(conexion.port) || 3306 });
-  try {
-    const [filas] = await conn.query('SELECT codigo_instancia, version_configuracion FROM configuracion_instancia WHERE id = 1');
-    if (filas.length) {
-      if (filas[0].codigo_instancia !== codigo)
-        falla(`la base "${database}" ya es la instancia ${filas[0].codigo_instancia}; el código no se puede cambiar.`);
-      // Una alta que se cortó antes de cargar las funciones se completa; si no, no se toca nada.
-      if (filas[0].version_configuracion === 0) {
-        const r = await Funciones.aplicarPerfil(conn, perfil, { username: 'alta' }, 'alta');
-        if (!r.ok) throw new Error(r.error);
-        console.log(`Se cargaron las funciones del perfil ${perfil}.`);
-      }
-      console.log(`La instancia ${codigo} ya estaba dada de alta en "${database}". No se modificó nada más.`);
-      return;
-    }
-    // Una sola transacción: si falla el administrador no queda la instancia a medio dar de alta.
-    await conn.beginTransaction();
-    await conn.query(
-      `INSERT INTO configuracion_instancia (id, codigo_instancia, razon_social, cuit, sucursal, perfil_rubro)
-       VALUES (1, ?, ?, ?, ?, ?)`,
-      [codigo, razonSocial, cuit, sucursal, perfil]
-    );
-    const [admin] = await conn.query(
-      `INSERT INTO users (username, password_hash, rol, nombre, debe_cambiar_password)
-       VALUES (?, ?, 'admin', 'Administrador', 1)`,
-      [adminUsuario, await bcrypt.hash(adminPassword, 10)]
-    );
-    await conn.query("INSERT INTO usuario_roles (user_id, rol_id) SELECT ?, id FROM roles WHERE codigo = 'administrador'", [admin.insertId]);
-    await conn.commit();
-    // El perfil de rubro pre-carga las funciones activables (Usuarios RN29): versión 1 de la configuración.
-    // Va aparte porque abre su propia transacción; si se corta, volver a correr el alta lo completa.
-    const r = await Funciones.aplicarPerfil(conn, perfil, { username: 'alta' }, 'alta');
-    if (!r.ok) throw new Error(r.error);
-  } finally {
-    await conn.end();
+  const r = await crearInstancia(conexion, { codigo, razonSocial, cuit, sucursal, perfil, adminUsuario, adminPassword });
+  if (r.existia) {
+    if (r.completada) console.log(`Se cargaron las funciones del perfil ${perfil}.`);
+    return console.log(`La instancia ${codigo} ya estaba dada de alta en "${database}". No se modificó nada más.`);
   }
 
   if (args.registrar !== undefined) registrar();
-  console.log(`Instancia ${codigo} creada en la base "${database}" (migraciones aplicadas: ${nuevas.join(', ') || 'ninguna nueva'}).`);
+  console.log(`Instancia ${codigo} creada en la base "${database}" (migraciones aplicadas: ${r.nuevas.join(', ') || 'ninguna nueva'}).`);
   console.log(`Administrador: ${adminUsuario}`);
   if (generada) console.log(`Contraseña inicial (se muestra una sola vez): ${adminPassword}`);
   console.log('Debe cambiarla en el primer ingreso. Perfil de rubro aplicado: ' + perfil + '.');

@@ -103,9 +103,10 @@ const costoArticulo = async (productoId, conn = pool) => {
 
 // Inventario valorizado a una fecha (RF18): suma cantidad x costo congelado de cada movimiento hasta esa fecha. Los movimientos
 // sin costo (saldo inicial, ajustes) no valorizan: se informan aparte como "sin costo".
-const valorizado = async ({ fecha, deposito_id } = {}) => {
+const valorizado = async ({ fecha, deposito_id } = {}, depositos = null) => {
   const donde = [];
   const params = [];
+  if (depositos) { donde.push('m.deposito_id IN (?)'); params.push(depositos.length ? depositos : [0]); } // alcance de depósito
   if (fecha) { donde.push('m.created_at <= ?'); params.push(`${fecha} 23:59:59`); }
   if (deposito_id) { donde.push('m.deposito_id = ?'); params.push(deposito_id); }
   const where = donde.length ? `WHERE ${donde.join(' AND ')}` : '';

@@ -1,15 +1,11 @@
 // Ventana modal común: cierra con Escape o al tocar fuera.
-import { useEffect } from 'react'
+import useEscape from '../../hooks/useEscape'
 
 export default function Modal({ titulo, onClose, ancho = 'max-w-2xl', children, pie }) {
-  useEffect(() => {
-    const f = (e) => e.key === 'Escape' && onClose()
-    window.addEventListener('keydown', f)
-    return () => window.removeEventListener('keydown', f)
-  }, [onClose])
+  useEscape(onClose)
   return (
     <div className="fixed inset-0 z-40 bg-cafe-900/40 flex items-start justify-center p-4 overflow-y-auto" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className={`animate-fade-in w-full ${ancho} bg-white rounded-2xl shadow-xl border border-stone-200 mt-10`}>
+      <div className={`animate-fade-in w-full ${ancho} bg-white rounded-2xl shadow-xl border border-stone-200 mt-4 sm:mt-10 min-w-0`}>
         <div className="flex items-center justify-between px-5 py-3 border-b border-stone-200">
           <h2 className="font-semibold text-stone-800">{titulo}</h2>
           <button onClick={onClose} className="text-stone-400 hover:text-stone-700 text-xl leading-none" aria-label="Cerrar">×</button>

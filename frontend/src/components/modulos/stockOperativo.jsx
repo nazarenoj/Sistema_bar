@@ -1,4 +1,5 @@
-import Modulo from '../layout/Modulo'
+import Modulo, { aItem } from '../layout/Modulo'
+import { InventarioMovil } from './stockExtra'
 import { dinero } from '../../utils/formato'
 
 const PRODUCTOS = { ruta: '/productos', valor: 'id', texto: 'nombre' }
@@ -32,8 +33,13 @@ export const Produccion = (p) => (
       acciones: [
         {
           titulo: 'Confirmar', ruta: (f) => `/produccion/ordenes/${f.id}/confirmar`, mostrar: (f) => f.estado === 'borrador', mensaje: 'Orden confirmada.',
-          campos: [{ k: 'cantidad_real', etiqueta: 'Cantidad producida', tipo: 'number', requerido: true }, { k: 'lote_codigo', etiqueta: 'Código de lote' }],
+          campos: [{ k: 'cantidad_real', etiqueta: 'Cantidad producida', tipo: 'number', requerido: true }, { k: 'lote_codigo', etiqueta: 'Código de lote' },
+            { k: 'peso_crudo', etiqueta: 'Peso crudo de la tanda', tipo: 'number' }, { k: 'peso_final', etiqueta: 'Peso final', tipo: 'number' }],
         },
+        { titulo: 'Consumos reales', metodo: 'PUT', ruta: (f) => `/produccion/ordenes/${f.id}/consumos`, mostrar: (f) => f.estado === 'borrador', detalle: (f) => `/produccion/ordenes/${f.id}`,
+          campos: [{ k: 'consumos', etiqueta: 'Consumo real por insumo', tipo: 'filas', requerido: true, columnas: [{ k: 'item', etiqueta: 'Ítem', tipo: 'item' }, { k: 'cantidad_real', etiqueta: 'Cantidad real', tipo: 'number' }] }],
+          inicial: (f, d) => ({ consumos: (d?.consumos ?? []).map(c => ({ item: `${c.item_tipo}:${c.item_id}`, cantidad_real: c.cantidad_real ?? c.cantidad_teorica })) }),
+          body: (f, v) => ({ consumos: v.consumos.filter(c => c.item).map(c => { const i = aItem(c.item); return { item_tipo: i.tipo, item_id: i.id, cantidad_real: Number(c.cantidad_real) } }) }) },
         { titulo: 'Cancelar', estilo: 'rojo', ruta: (f) => `/produccion/ordenes/${f.id}/cancelar`, mostrar: (f) => f.estado === 'borrador', confirmar: '¿Cancelar la orden?', mensaje: 'Orden cancelada.' },
       ],
     },
@@ -48,15 +54,21 @@ export const Inventario = (p) => (
       ayuda: 'Una toma congela las existencias, se cargan los conteos y, al aprobarla, las diferencias ajustan el stock.',
       crear: {
         titulo: 'Nueva toma general', mensaje: 'Toma creada.', ruta: '/inventario/tomas', permiso: 'stock.movimientos.registrar',
-        campos: [{ k: 'congelar_manual', tipo: 'checkbox', etiqueta: 'Congelar las existencias a mano' }],
-        armar: (v) => ({ alcance: {}, congelar_manual: !!v.congelar_manual }),
+        campos: [{ k: 'deposito_id', etiqueta: 'Solo un depósito (vacío = todos)', tipo: 'select', fuente: DEPOSITOS },
+          { k: 'categoria_id', etiqueta: 'Solo una categoría de artículos', tipo: 'select', fuente: { ruta: '/categorias', valor: 'id', texto: 'nombre' } },
+          { k: 'items', etiqueta: 'Solo estos ítems', tipo: 'filas', columnas: [{ k: 'item', etiqueta: 'Ítem', tipo: 'item' }] },
+          { k: 'congelar_manual', tipo: 'checkbox', etiqueta: 'Congelar los movimientos manuales durante el conteo' }],
+        armar: (v) => {
+          const items = (v.items ?? []).map(x => aItem(x.item)).filter(Boolean)
+          return { alcance: { ...(v.deposito_id && { deposito_id: Number(v.deposito_id) }), ...(v.categoria_id && { categoria_id: Number(v.categoria_id) }), ...(items.length && { items }) }, congelar_manual: !!v.congelar_manual }
+        },
       },
       ver: { titulo: 'Toma de inventario', ruta: (f) => `/inventario/tomas/${f.id}` },
       acciones: [
         {
           titulo: 'Cargar conteo', ruta: (f) => `/inventario/tomas/${f.id}/lineas`, permiso: 'stock.movimientos.registrar', mostrar: abierta, mensaje: 'Conteo cargado.',
           campos: [
-            { k: 'item', etiqueta: 'Ítem (tipo:id)', ayuda: 'Ej.: insumo:3 o producto:12', requerido: true },
+            { k: 'item', etiqueta: 'Ítem', tipo: 'item', requerido: true },
             { k: 'deposito_id', etiqueta: 'Depósito', tipo: 'select', fuente: DEPOSITOS, requerido: true },
             { k: 'cantidad', etiqueta: 'Cantidad contada', tipo: 'number', requerido: true },
           ],
@@ -67,6 +79,21 @@ export const Inventario = (p) => (
       ],
     },
     { id: 'diferencias', titulo: 'Diferencias', ruta: '/inventario/diferencias', ayuda: 'Diferencias entre lo contado y lo que indica el sistema.' },
+    {
+      id: 'transferencias', titulo: 'Transferencias', permiso: 'stock.movimientos.registrar', ayuda: 'Pasa mercadería de un depósito a otro, con su lote y costo.',
+      crear: {
+        titulo: 'Transferir', ruta: '/stock/transferencias', mensaje: 'Transferencia registrada.',
+        campos: [
+          { k: 'origen_id', etiqueta: 'Desde', tipo: 'select', fuente: DEPOSITOS, requerido: true }, { k: 'destino_id', etiqueta: 'Hacia', tipo: 'select', fuente: DEPOSITOS, requerido: true },
+          { k: 'lineas', etiqueta: 'Mercadería', tipo: 'filas', requerido: true, columnas: [{ k: 'item', etiqueta: 'Ítem', tipo: 'item' }, { k: 'cantidad', etiqueta: 'Cantidad', tipo: 'number' }, { k: 'lote', etiqueta: 'Código de lote (opcional)' }] },
+          { k: 'observacion', etiqueta: 'Observación' },
+        ],
+        armar: (v) => ({ origen_id: Number(v.origen_id), destino_id: Number(v.destino_id), ...(v.observacion && { observacion: v.observacion }),
+          lineas: v.lineas.filter(l => l.item).map(l => ({ item: aItem(l.item), cantidad: Number(l.cantidad), ...(l.lote && { lote: { codigo: l.lote } }) })) }),
+      },
+    },
+    { id: 'mermas', titulo: 'Mermas', ruta: '/stock/mermas', filtros: [{ k: 'desde', etiqueta: 'Desde', tipo: 'date' }, { k: 'hasta', etiqueta: 'Hasta', tipo: 'date' }] },
+    { id: 'celular', titulo: 'Desde el celular', permiso: 'stock.movimientos.registrar', componente: InventarioMovil },
   ]} />
 )
 
@@ -90,7 +117,48 @@ export const Calidad = (p) => (
       },
       acciones: [{ titulo: 'Registrar', permiso: 'stock.temperaturas.registrar', ruta: (f) => `/temperaturas/puntos/${f.id}/registros`, mensaje: 'Temperatura registrada.', campos: [{ k: 'valor', etiqueta: 'Temperatura (°C)', tipo: 'number', requerido: true }] }],
     },
-    { id: 'registros', titulo: 'Registros de temperatura', ruta: '/temperaturas/registros', permiso: 'stock.trazabilidad.ver' },
+    { id: 'registros', titulo: 'Registros de temperatura', ruta: '/temperaturas/registros', permiso: 'stock.trazabilidad.ver',
+      acciones: [{ titulo: 'Acción correctiva', permiso: 'stock.temperaturas.registrar', ruta: (f) => `/temperaturas/registros/${f.id}/accion`, mostrar: (f) => f.accion_estado === 'pendiente',
+        campos: [{ k: 'tipo', etiqueta: 'Qué se hizo', tipo: 'select', requerido: true, opciones: [['mover_mercaderia', 'Mover la mercadería'], ['egreso_vencimiento', 'Dar de baja'], ['retiro_lote', 'Retirar el lote'], ['otra', 'Otra']] }, { k: 'detalle', etiqueta: 'Detalle', tipo: 'textarea', requerido: true }] }] },
+    {
+      id: 'listas', titulo: 'Listas de control', ruta: '/temperaturas/listas', permiso: 'stock.trazabilidad.ver', ocultar: ['items'],
+      crear: { titulo: 'Lista', permiso: 'stock.temperaturas.configurar', ruta: '/temperaturas/listas',
+        campos: [{ k: 'nombre', etiqueta: 'Nombre', requerido: true }, { k: 'tipo', etiqueta: 'Tipo', tipo: 'select', defecto: 'limpieza', opciones: [['limpieza', 'Limpieza'], ['recepcion', 'Recepción'], ['otra', 'Otra']] }, { k: 'items', etiqueta: 'Ítems a controlar (uno por línea)', tipo: 'textarea', requerido: true }],
+        armar: (v) => ({ nombre: v.nombre, tipo: v.tipo, items: String(v.items).split('\n').map(s => s.trim()).filter(Boolean) }) },
+      acciones: [{ titulo: 'Completar', permiso: 'stock.temperaturas.registrar', ruta: (f) => `/temperaturas/listas/${f.id}/verificaciones`,
+        campos: [{ k: 'respuestas', etiqueta: 'Controles (un «no» pide observación)', tipo: 'filas', requerido: true, columnas: [{ k: 'item', etiqueta: 'Control' }, { k: 'ok', etiqueta: 'Cumple', tipo: 'checkbox' }, { k: 'observacion', etiqueta: 'Observación' }] }],
+        inicial: (f) => ({ respuestas: [].concat(typeof f.items === 'string' ? JSON.parse(f.items) : f.items ?? []).map(i => ({ item: i, ok: true })) }),
+        body: (f, v) => ({ respuestas: v.respuestas.map(r => ({ ok: !!r.ok, ...(r.observacion && { observacion: r.observacion }) })) }) }],
+    },
+    {
+      id: 'buscar-lote', titulo: 'Buscar lote', permiso: 'stock.trazabilidad.ver',
+      filtros: [{ k: 'item', etiqueta: 'Ítem', tipo: 'item', requerido: true }],
+      ruta: (f) => { const i = aItem(f.item); return `/lotes?item_tipo=${i.tipo}&item_id=${i.id}` },
+      acciones: [
+        { titulo: 'De dónde viene', metodo: 'GET', ruta: (f) => `/trazabilidad/lotes/${f.id}/ascendente` },
+        { titulo: 'Dónde se usó', metodo: 'GET', ruta: (f) => `/trazabilidad/lotes/${f.id}/descendente` },
+        { titulo: 'Retirar', estilo: 'rojo', permiso: 'stock.trazabilidad.retirar', ruta: (f) => `/trazabilidad/lotes/${f.id}/retirar`, resultado: true, mensaje: 'Retiro abierto.',
+          campos: [{ k: 'motivo', etiqueta: 'Motivo', requerido: true }, { k: 'incluir_derivados', etiqueta: 'Incluir lo producido con este lote', tipo: 'checkbox' }] },
+      ],
+    },
+    {
+      id: 'retiros', titulo: 'Retiros', ruta: '/trazabilidad/retiros', permiso: 'stock.trazabilidad.ver', ocultar: ['id_global'],
+      ver: { titulo: 'Retiro de lote', ruta: (f) => `/trazabilidad/retiros/${f.id}` },
+      acciones: [
+        { titulo: 'Avisado', permiso: 'stock.movimientos.registrar', ruta: (f, v) => `/trazabilidad/retiros/lineas/${v.linea}/avisar`, mostrar: (f) => f.estado === 'activo',
+          campos: [{ k: 'linea', etiqueta: 'N.º de línea (ver «Ver»)', tipo: 'entero', requerido: true }, { k: 'medio', etiqueta: 'Cómo se avisó' }], body: (f, v) => ({ medio: v.medio }) },
+        { titulo: 'Recuperado', permiso: 'stock.movimientos.registrar', ruta: (f, v) => `/trazabilidad/retiros/lineas/${v.linea}/recuperar`, mostrar: (f) => f.estado === 'activo',
+          campos: [{ k: 'linea', etiqueta: 'N.º de línea', tipo: 'entero', requerido: true }, { k: 'cantidad', etiqueta: 'Cantidad recuperada', tipo: 'number', requerido: true }], body: (f, v) => ({ cantidad: Number(v.cantidad) }) },
+        { titulo: 'Liberar', permiso: 'stock.trazabilidad.retirar', ruta: (f) => `/trazabilidad/retiros/${f.id}/liberar`, mostrar: (f) => f.estado === 'activo', campos: [{ k: 'motivo', etiqueta: 'Motivo', requerido: true }] },
+        { titulo: 'PDF', descarga: (f) => ({ ruta: `/api/trazabilidad/retiros/${f.id}?formato=pdf`, nombre: `retiro-${f.id}.pdf` }) },
+      ],
+    },
+    {
+      id: 'historial-serie', titulo: 'Historial de series', permiso: 'stock.series.gestionar',
+      filtros: [{ k: 'producto_id', etiqueta: 'Producto', tipo: 'select', fuente: PRODUCTOS, requerido: true }],
+      ruta: (f) => `/series/${f.producto_id}`,
+      acciones: [{ titulo: 'Historial', metodo: 'GET', ruta: (f) => `/series/${f.producto_id}/${encodeURIComponent(f.numero_serie ?? f.numero)}/historial` }],
+    },
     {
       id: 'series', titulo: 'Series', ruta: '/series/vigentes', permiso: 'stock.series.gestionar',
       ayuda: 'Números de serie en stock. Para ver una sola mercadería, usá el buscador de la tabla.',
@@ -143,7 +211,12 @@ export const Calidad = (p) => (
 
 export const Proveedores = (p) => (
   <Modulo {...p} tabs={[
-    { id: 'devoluciones', titulo: 'Devoluciones a proveedor', ruta: '/stock-ingresos/devoluciones-proveedor', ver: { titulo: 'Devolución a proveedor', ruta: (f) => `/stock-ingresos/devoluciones-proveedor/${f.id}` } },
+    { id: 'devoluciones', titulo: 'Devoluciones a proveedor', ruta: '/stock-ingresos/devoluciones-proveedor', ver: { titulo: 'Devolución a proveedor', ruta: (f) => `/stock-ingresos/devoluciones-proveedor/${f.id}` },
+      crear: { titulo: 'Devolución', permiso: 'stock.movimientos.registrar', ruta: '/stock-ingresos/devoluciones-proveedor', resultado: true, mensaje: 'Devolución registrada.',
+        campos: [{ k: 'movimiento_id', etiqueta: 'N.º del movimiento de ingreso (ver Kardex en Stock)', tipo: 'entero', requerido: true }, { k: 'cantidad', etiqueta: 'Cantidad que se devuelve', tipo: 'number', requerido: true }, { k: 'motivo', etiqueta: 'Motivo', requerido: true }] },
+      acciones: [{ titulo: 'Nota de crédito', permiso: 'stock.movimientos.registrar', ruta: (f) => `/stock-ingresos/devoluciones-proveedor/${f.id}/nota-credito`,
+        campos: [{ k: 'cuit', etiqueta: 'CUIT del proveedor', requerido: true }, { k: 'tipo', etiqueta: 'Letra', defecto: 'A', requerido: true }, { k: 'punto_venta', etiqueta: 'Punto de venta', tipo: 'entero', requerido: true }, { k: 'numero', etiqueta: 'Número', tipo: 'entero', requerido: true }, { k: 'importe', etiqueta: 'Importe', tipo: 'number', requerido: true }],
+        body: (f, v) => ({ comprobante: { cuit: v.cuit, clase: 'NOTA_CREDITO', tipo: v.tipo, punto_venta: Number(v.punto_venta), numero: Number(v.numero) }, importe: Number(v.importe) }) }] },
     {
       id: 'claves', titulo: 'Comprobantes de terceros', ruta: '/comprobantes-terceros',
       crear: {

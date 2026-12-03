@@ -36,6 +36,17 @@ test('Usuarios.RF13: instalar y desinstalar módulos es del Administrador, valid
   assert.deepEqual(aud.map((a) => a.resultado), ['denegado', 'denegado', 'denegado', 'ok', 'ok']);
 });
 
+test('sin MODULOS_POR_API, el Administrador del cliente consulta módulos pero no los instala ni desinstala', async () => {
+  delete process.env.MODULOS_POR_API;
+  try {
+    for (const ruta of ['clientes/instalar', 'stock/desinstalar', 'stock/desinstalacion/completar', 'stock/desinstalacion/cancelar'])
+      assert.equal((await api('POST', `/api/modulos/${ruta}`, { token })).status, 403);
+    assert.equal((await api('GET', '/api/modulos', { token })).status, 200);
+  } finally {
+    process.env.MODULOS_POR_API = '1';
+  }
+});
+
 test('Índice B.5: llamar() aplica el tiempo y la política de falla de cada llamada, y rechaza las que no figuran', async () => {
   const llamar = require('../src/modulos/llamar');
   // Dentro de una instancia (la única por defecto), como en una request.

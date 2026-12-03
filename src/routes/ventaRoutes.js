@@ -7,17 +7,17 @@ const pool = require('../config/db');
 const { auditar } = require('../utils/auditar');
 const { enviarReporte, FORMATOS_VALIDOS, FORMATO_POR_DEFECTO } = require('../servicios/reporteService');
 const { TIPO_COMPROBANTE_LABEL, METODO_PAGO_LABEL, etiqueta } = require('../utils/etiquetas');
-const { requierePermiso, permisosDe } = require('../middleware/requierePermiso');
-const Permiso = require('../models/permisoModel');
+const Factura = require('../models/facturaModel');
+const { generarFacturaPDF } = require('../services/facturaPdfService');
+const { generarTicketVenta } = require('../services/ticketService');
+const { recuperarDesdeArca } = require('../services/recuperarComprobanteService');
+const { requierePermiso } = require('../middleware/requierePermiso');
+const { alcanceVentas, ventaVisible } = require('../middleware/requiereAlcance');
 
 const router = Router();
 
-// Alcance «propias» (RN23): un usuario con ese alcance solo ve las ventas que registró él. El Administrador ve todo.
-const soloPropias = async (req) => {
-  if ((await permisosDe(req)).esAdmin) return null;
-  return (await Permiso.alcancesDe(req.usuario.sub)).some((a) => a.tipo === 'propias') ? req.usuario.sub : null;
-};
-const consulta = async (req) => ({ ...req.query, solo_usuario_id: await soloPropias(req) });
+// Alcance de ventas (RN23): lo fija la ruta, no el cliente.
+const consulta = async (req) => ({ ...req.query, alcance: await alcanceVentas(req) });
 
 // Registro de ventas (RF19 a RF21): filtros combinables, orden, paginación (50 por página) y totales que
 // excluyen las anuladas y restan las devoluciones (RN24). Un filtro sin resultados no es un error (EX18).
@@ -90,25 +90,63 @@ router.post('/:idGlobal/reimpresiones', requierePermiso('ventas.reimprimir'), as
   } catch (err) { next(err); }
 });
 
+// La venta y su comprobante fiscal, respetando el alcance (RN23). `incompleta`: aprobada pero sin los datos de emisión (EX16).
+const paraReimprimir = async (req) => {
+  const venta = await Venta.obtener(req.params.idGlobal);
+  if (!venta || !(await ventaVisible(req, req.params.idGlobal))) return null;
+  const factura = venta.condicion_fiscal === 'no_fiscal' ? null : await Factura.getBySesion(venta.mesa_id, venta.sesion_apertura);
+  return { venta, factura, incompleta: factura?.estado === 'aprobada' && (!factura.cae || !factura.numero) };
+};
+
+// Documento a reimprimir (RF22, ?formato=ticket|a4): sale de los datos congelados de la venta; el fiscal, con su número, CAE y QR.
+router.get('/:idGlobal/comprobante', requierePermiso('ventas.reimprimir'), async (req, res, next) => {
+  const formato = req.query.formato ?? 'ticket';
+  if (!['ticket', 'a4'].includes(formato)) return res.status(400).json({ error: '"formato" debe ser ticket o a4.' });
+  try {
+    const r = await paraReimprimir(req);
+    if (!r) return res.status(404).json({ error: 'Venta no encontrada.' });
+    const { venta, factura, incompleta } = r;
+    // Un comprobante fiscal incompleto no se reimprime (EX16).
+    if (incompleta) return res.status(409).json({ error: 'El comprobante fiscal no tiene los datos de emisión completos.', codigo: 'COMPROBANTE_INCOMPLETO' });
+    if (factura && factura.estado !== 'aprobada') return res.status(409).json({ error: 'El comprobante fiscal todavía no está autorizado: revisalo en Facturación.', codigo: 'COMPROBANTE_SIN_AUTORIZAR' });
+    const items = venta.detalle.map((l) => ({ ...l, subtotal: l.cantidad * l.precio_unitario - (l.importe_descuento ?? 0) }));
+    if (factura) return await generarFacturaPDF(res, factura, { items, copia: 'DUPLICADO', formato });
+    const [[m]] = await pool.query('SELECT numero_mesa FROM mesas WHERE id = ?', [venta.mesa_id]);
+    generarTicketVenta(res, { venta, numeroMesa: m?.numero_mesa ?? '—', formato });
+  } catch (err) { next(err); }
+});
+
+router.post('/:idGlobal/comprobante/recuperar', requierePermiso('ventas.reimprimir'), async (req, res, next) => {
+  try {
+    const r = await paraReimprimir(req);
+    if (!r) return res.status(404).json({ error: 'Venta no encontrada.' });
+    if (!r.incompleta) return res.status(409).json({ error: 'El comprobante no necesita recuperarse.' });
+    const x = await recuperarDesdeArca(r.factura);
+    if (!x.ok) return res.status(x.status).json({ error: `${x.motivo} Se avisó al administrador.`, codigo: 'NO_RECUPERADO' });
+    await auditar(req, { modulo: 'ventas', accion: 'comprobante_recuperado', entidad: 'venta', entidad_id: req.params.idGlobal, detalle: `factura ${r.factura.id}, CAE ${x.cae}` });
+    res.json({ message: 'Datos recuperados desde ARCA.' });
+  } catch (err) { next(err); }
+});
+
 // Margen realizado por producto (?desde&hasta), con la marca "parcial" y su motivo.
 router.get('/margen', requierePermiso('ventas.historial.ver'), async (req, res, next) => {
-  try { res.json(await Venta.margen(req.query)); } catch (err) { next(err); }
+  try { res.json(await Venta.margen({ ...req.query, alcance: await alcanceVentas(req) })); } catch (err) { next(err); }
 });
 
 // Total cobrado por forma de pago (?desde=YYYY-MM-DD&hasta=YYYY-MM-DD); va antes de /:idGlobal.
 router.get('/por-moneda', requierePermiso('ventas.historial.ver'), async (req, res, next) => {
-  try { res.json(await Venta.porMoneda(req.query)); } catch (err) { next(err); }
+  try { res.json(await Venta.porMoneda({ ...req.query, alcance: await alcanceVentas(req) })); } catch (err) { next(err); }
 });
 router.get('/por-forma-pago', requierePermiso('ventas.historial.ver'), async (req, res, next) => {
   try {
-    res.json(await Venta.porFormaPago(req.query));
+    res.json(await Venta.porFormaPago({ ...req.query, alcance: await alcanceVentas(req) }));
   } catch (err) { next(err); }
 });
 
 // Ventas no fiscales sin factura aprobada (?dias=N: solo las de más de N días), RN84.
 router.get('/no-fiscales-pendientes', requierePermiso('ventas.historial.ver'), async (req, res, next) => {
   try {
-    res.json(await require('../services/caeaService').noFiscalesPendientes(Number(req.query.dias) || 0));
+    res.json(await require('../services/caeaService').noFiscalesPendientes(Number(req.query.dias) || 0, await alcanceVentas(req)));
   } catch (err) { next(err); }
 });
 
@@ -130,8 +168,7 @@ router.post('/:idGlobal/regularizar', requierePermiso('ventas.cuenta.cobrar'), a
 router.get('/:idGlobal', requierePermiso('ventas.historial.ver'), async (req, res, next) => {
   try {
     const venta = await Venta.obtener(req.params.idGlobal);
-    const propias = await soloPropias(req);
-    if (!venta || (propias && venta.creado_por !== propias)) return res.status(404).json({ error: 'Venta no encontrada.' });
+    if (!venta || !(await ventaVisible(req, req.params.idGlobal))) return res.status(404).json({ error: 'Venta no encontrada.' });
     res.json(venta);
   } catch (err) { next(err); }
 });

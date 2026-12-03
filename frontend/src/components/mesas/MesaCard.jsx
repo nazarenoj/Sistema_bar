@@ -16,7 +16,7 @@ const MAX_TAMANO = 240
 // En modo edición: arrastrable, seleccionable (para combinar), redimensionable y con accesos a color/eliminar/separar.
 export default function MesaCard({
   mesa, size, editMode, selected, isGrupo, onClick, onDelete, onMove, onColorEdit, onSeparar, onResize,
-  onAgregarSilla, onMoverSilla, onEliminarSilla,
+  onAgregarSilla, onMoverSilla, onEliminarSilla, reserva,
 }) {
   const libre = mesa.estado === 'libre'
   const [pos, setPos] = useState({ x: mesa.pos_x, y: mesa.pos_y })
@@ -154,6 +154,12 @@ export default function MesaCard({
             </button>
           )}
         </div>
+      )}
+
+      {reserva && !editMode && (
+        <span title={`${reserva.cliente_nombre} · ${reserva.personas} personas`} className="absolute -top-3 left-1/2 -translate-x-1/2 whitespace-nowrap text-[11px] font-bold bg-amber-500 text-white px-2 rounded-full">
+          Reservada {String(reserva.fecha_hora).includes('T') ? new Date(reserva.fecha_hora).toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' }) : String(reserva.fecha_hora).slice(11, 16)}
+        </span>
       )}
 
       {sillas.map((s, i) => (

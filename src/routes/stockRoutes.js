@@ -8,6 +8,8 @@ const Compromiso = require('../stock/compromisoService');
 const Parametro = require('../models/parametroModel');
 const soloAdministrador = require('../middleware/soloAdministrador');
 const { requierePermiso, validarAutorizacion, permisosDe } = require('../middleware/requierePermiso');
+const { delRequest, exigirDepositos } = require('../middleware/requiereAlcance');
+const Deposito = require('../models/depositoModel');
 const { auditar } = require('../utils/auditar');
 const { enviarReporte, FORMATOS_VALIDOS, FORMATO_POR_DEFECTO } = require('../servicios/reporteService');
 
@@ -25,18 +27,23 @@ const manejar = (fn) => async (req, res, next) => {
   }
 };
 const usuario = (req) => req.usuario?.sub ?? null;
+const depositosDe = async (req) => (await delRequest(req)).depositos;
+// Alcance de depósito en los movimientos: sin indicarlo se usa el predeterminado, que también tiene que estar permitido.
+const EN_DEPOSITO = exigirDepositos(async (req) => [req.body.deposito_id || (await Deposito.getPredeterminado()).id]);
+const EN_AMBOS = exigirDepositos((req) => [req.body.origen_id, req.body.destino_id]);
+const EN_EL_DEL_MOVIMIENTO = exigirDepositos(async (req) => [(await pool.query('SELECT deposito_id FROM stock_movimientos WHERE id = ?', [req.params.id]))[0][0]?.deposito_id]);
 
 // ---- Consultas ----
 
 router.get('/existencias', VER, manejar(async (req, res) => {
-  const filas = await Mov.existencias({ deposito_id: req.query.deposito_id, tipo: req.query.tipo });
+  const filas = await Mov.existencias({ deposito_id: req.query.deposito_id, tipo: req.query.tipo }, await depositosDe(req));
   res.json(filas);
 }));
 
 // ?item_tipo=insumo|producto&item_id=N[&deposito_id][&desde][&hasta][&formato=csv|xlsx|pdf|json]
 router.get('/kardex', VER, manejar(async (req, res) => {
   const item = { tipo: req.query.item_tipo, id: Number(req.query.item_id) };
-  const filas = await Mov.kardex({ item, deposito_id: req.query.deposito_id, desde: req.query.desde, hasta: req.query.hasta });
+  const filas = await Mov.kardex({ item, deposito_id: req.query.deposito_id, desde: req.query.desde, hasta: req.query.hasta }, await depositosDe(req));
   if (!req.query.formato) return res.json(filas);
   if (!FORMATOS_VALIDOS.includes(req.query.formato)) return res.status(400).json({ error: `"formato" debe ser uno de: ${FORMATOS_VALIDOS.join(', ')}.` });
   await enviarReporte(res, {
@@ -49,7 +56,7 @@ router.get('/kardex', VER, manejar(async (req, res) => {
 }));
 
 // Inventario valorizado a una fecha (RF18): cantidad y valor con el costo congelado de cada movimiento.
-router.get('/valorizado', VER, manejar(async (req, res) => res.json(await Costos.valorizado({ fecha: req.query.fecha, deposito_id: req.query.deposito_id }))));
+router.get('/valorizado', VER, manejar(async (req, res) => res.json(await Costos.valorizado({ fecha: req.query.fecha, deposito_id: req.query.deposito_id }, await depositosDe(req)))));
 
 // Costo vigente de un ítem (insumo o producto) con su origen; para un artículo, CI o CP según cómo se descuenta (RN62).
 router.get('/costos/:tipo/:id', VER, manejar(async (req, res) => {
@@ -103,11 +110,11 @@ router.post('/compromisos/:id/renovar', requierePermiso('ventas.pedidos.operar')
 });
 router.delete('/compromisos/:id', requierePermiso('ventas.pedidos.operar'), manejar(async (req, res) => res.json({ liberados: await Compromiso.liberar(req.params.id) })));
 
-router.get('/mermas', VER, manejar(async (req, res) => res.json(await Mov.mermas(req.query))));
+router.get('/mermas', VER, manejar(async (req, res) => res.json(await Mov.mermas(req.query, await depositosDe(req)))));
 
 // ---- Movimientos ----
 
-router.post('/ingresos', REGISTRAR, manejar(async (req, res) => {
+router.post('/ingresos', REGISTRAR, EN_DEPOSITO, manejar(async (req, res) => {
   // Seguir con un casi duplicado exige el permiso de confirmarlo (Usuarios RN65); si solo requiere autorización, la da un supervisor.
   let autorizanteId = null;
   if (req.body.comprobante?.confirmar_casi_duplicado) {
@@ -125,7 +132,7 @@ router.post('/ingresos', REGISTRAR, manejar(async (req, res) => {
 }));
 
 // El motivo define si exige la autorización de un supervisor (RF12).
-router.post('/egresos', REGISTRAR, manejar(async (req, res) => {
+router.post('/egresos', REGISTRAR, EN_DEPOSITO, manejar(async (req, res) => {
   const m = await Mov.motivoDeEgreso(req.body.motivo);
   let autorizo = null;
   if (m.requiere_autorizacion) {
@@ -138,13 +145,13 @@ router.post('/egresos', REGISTRAR, manejar(async (req, res) => {
   res.status(201).json(r);
 }));
 
-router.post('/transferencias', REGISTRAR, manejar(async (req, res) => {
+router.post('/transferencias', REGISTRAR, EN_AMBOS, manejar(async (req, res) => {
   const r = await Mov.transferir(req.body, { userId: usuario(req) });
   await auditar(req, { modulo: 'stock', accion: 'transferencia', entidad: 'transferencia', entidad_id: r.documento, detalle: `${r.origen_id} -> ${r.destino_id}` });
   res.status(201).json(r);
 }));
 
-router.post('/movimientos/:id/corregir', REGISTRAR, manejar(async (req, res) => {
+router.post('/movimientos/:id/corregir', REGISTRAR, EN_EL_DEL_MOVIMIENTO, manejar(async (req, res) => {
   const r = await Mov.corregir(Number(req.params.id), req.body.observacion, { userId: usuario(req) });
   await auditar(req, { modulo: 'stock', accion: 'correccion', entidad: 'movimiento', entidad_id: String(req.params.id), detalle: req.body.observacion });
   res.status(201).json(r);

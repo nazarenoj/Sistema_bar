@@ -1,12 +1,13 @@
 import { useState, useEffect, useCallback } from 'react'
 import * as api from '../../api'
 import Spinner from '../Spinner'
+import { imprimirTicket } from '../../utils/ticket'
 
 const COLUMNAS = [['pendiente', 'Pendientes', 'border-amber-400'], ['en_preparacion', 'En preparación', 'border-marca-500'], ['listo', 'Listas', 'border-cafe-700']]
 const SIGUIENTE = { pendiente: 'Empezar', en_preparacion: 'Listo', listo: 'Entregado' }
 
 // Tablero de cocina (VEN-KDS): se renueva solo cada 10 segundos.
-export default function Cocina({ addToast, usuario }) {
+export default function Cocina({ addToast, usuario, confirm }) {
   const [comandas, setComandas] = useState(null)
   const [sectores, setSectores] = useState([])
   const [sector, setSector] = useState('')
@@ -27,10 +28,21 @@ export default function Cocina({ addToast, usuario }) {
     try {
       if (dir === 'avanzar') await api.llamar(`/cocina/comandas/${c.id}/avanzar`, { method: 'POST' })
       else {
-        const motivo = window.prompt('Motivo para volver atrás:')
+        const motivo = await confirm('Motivo para volver atrás', { title: 'Volver la comanda', confirmLabel: 'Volver atrás', danger: false, input: {} })
         if (!motivo) return
         await api.llamar(`/cocina/comandas/${c.id}/retroceder`, { method: 'POST', body: { motivo } })
       }
+      cargar()
+    } catch (err) { addToast(err.message, 'error') }
+  }
+
+  const comanda = async (c, accion, pregunta) => {
+    const anular = accion === 'anular'
+    const motivo = await confirm(pregunta, { title: anular ? 'Anular comanda' : 'Reimprimir comanda', confirmLabel: anular ? 'Anular' : 'Reimprimir', danger: anular, input: {} })
+    if (!motivo) return
+    try {
+      await api.llamar(`/comandas/${c.id}/${accion}`, { method: 'POST', body: { motivo } })
+      if (accion === 'reimprimir') await imprimirTicket(`/api/comandas/${c.id}/pdf`)
       cargar()
     } catch (err) { addToast(err.message, 'error') }
   }
@@ -69,9 +81,11 @@ export default function Cocina({ addToast, usuario }) {
                       </li>
                     ))}
                   </ul>
-                  <div className="flex gap-2 mt-3">
+                  <div className="flex flex-wrap gap-2 mt-3">
                     <button onClick={() => mover(c, 'avanzar')} className="btn btn-azul btn-chico">{SIGUIENTE[estado]}</button>
                     {puedeRetroceder && estado !== 'pendiente' && <button onClick={() => mover(c, 'retroceder')} className="btn bg-stone-400 hover:bg-stone-500 btn-chico">Volver</button>}
+                    <button onClick={() => comanda(c, 'reimprimir', 'Motivo de la reimpresión:')} className="btn bg-marca-600 hover:bg-marca-700 btn-chico">Reimprimir</button>
+                    {api.can(usuario, 'ventas.pedidos.anular') && <button onClick={() => comanda(c, 'anular', 'Motivo para anular la comanda:')} className="btn btn-rojo btn-chico">Anular</button>}
                   </div>
                 </div>
               ))}

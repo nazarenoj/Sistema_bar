@@ -6,7 +6,7 @@ const wsaaClient = require('./wsaaClient');
 // Evita que dos requests casi simultáneos disparen dos logins a la vez: WSAA rechaza pedir un TA
 // nuevo mientras el anterior siga vigente (fault "ya posee un TA valido"). A este volumen (2
 // usuarios, sillas cerrándose de a una) alcanza con una promesa en curso a nivel de módulo.
-const loginsEnCurso = new Map(); // codigo de instancia -> promesa
+const loginsEnCurso = new Map(); // "instancia:servicio" -> promesa
 
 const MARGEN_MINUTOS = 10;
 
@@ -37,9 +37,9 @@ const getTA = async (servicio = 'wsfe') => {
     return { token: cacheado.token, sign: cacheado.sign };
   }
 
-  const { codigo } = registro.actual();
-  if (!loginsEnCurso.has(codigo)) {
-    loginsEnCurso.set(codigo, wsaaClient
+  const enCurso = `${registro.actual().codigo}:${servicio}`;
+  if (!loginsEnCurso.has(enCurso)) {
+    loginsEnCurso.set(enCurso, wsaaClient
       .login(servicio)
       .then(async (resultado) => {
         await guardarCache(servicio, {
@@ -50,11 +50,11 @@ const getTA = async (servicio = 'wsfe') => {
         return resultado;
       })
       .finally(() => {
-        loginsEnCurso.delete(codigo);
+        loginsEnCurso.delete(enCurso);
       }));
   }
 
-  const { token, sign } = await loginsEnCurso.get(codigo);
+  const { token, sign } = await loginsEnCurso.get(enCurso);
   return { token, sign };
 };
 

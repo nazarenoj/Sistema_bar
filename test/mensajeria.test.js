@@ -125,7 +125,7 @@ test('Usuarios.RN51/EX34: un duplicado se aplica una sola vez y responde el resu
 });
 
 test('Usuarios.RN52/EX32: un rechazo de negocio no se reintenta, va a la bandeja y no revierte el documento', async () => {
-  const d = doc();
+  const d = doc().padEnd(40, 'X'); // largo como un ID_Global real: la ID_Operacion pasa los 64 caracteres
   await emitir(d, { contenido: { rechazar: 'Artículo dado de baja' } });
   await entregar();
   const m = await msg(d);
@@ -144,6 +144,8 @@ test('Usuarios.RN52/EX32: un rechazo de negocio no se reintenta, va a la bandeja
   // Los rechazos abiertos se resumen en una alerta media (RN60).
   const [alertas] = await pool.query("SELECT severidad, estado FROM notificaciones WHERE clave = 'rechazos-abiertos'");
   assert.deepEqual(alertas.map((a) => [a.severidad, a.estado]), [['media', 'nueva']]);
+  const [aud] = await pool.query("SELECT entidad_id FROM auditoria WHERE accion = 'rechazado' ORDER BY id DESC LIMIT 1");
+  assert.equal(aud[0]?.entidad_id, m.id_operacion);
 });
 
 test('Usuarios.RN52/EX31/EX33: los errores técnicos se reintentan con espera creciente y a las 24 h pasa a Fallido con alerta crítica', async () => {

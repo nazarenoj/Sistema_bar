@@ -4,8 +4,9 @@ import TablaAuto from '../layout/TablaAuto'
 import Modal, { Campo } from '../layout/Modal'
 import Spinner from '../Spinner'
 import { dinero, dia } from '../../utils/formato'
+import { Lista, Precios, Promocion } from './ListasPromos'
 
-const PESTANAS = [['formas', 'Formas de pago', '/formas-pago'], ['listas', 'Listas de precio', '/listas-precio'], ['promos', 'Promociones', '/promociones'], ['monedas', 'Monedas', '/monedas']]
+const PESTANAS = [['formas', 'Formas de pago', '/formas-pago'], ['listas', 'Listas de precio', '/listas-precio'], ['promos', 'Promociones', '/promociones']]
 const OCULTAR = ['created_at', 'updated_at', 'config_version']
 
 function FormaPago({ forma, onClose, onGuardado, addToast }) {
@@ -41,36 +42,12 @@ function FormaPago({ forma, onClose, onGuardado, addToast }) {
   )
 }
 
-function Cotizacion({ monedas, onClose, onGuardado, addToast }) {
-  const [f, setF] = useState({ moneda: monedas.find(m => !m.es_local)?.codigo ?? '', comprador: '', vendedor: '' })
-  const guardar = async (e) => {
-    e.preventDefault()
-    try {
-      await api.llamar('/monedas/cotizaciones', { method: 'POST', body: { moneda: f.moneda, comprador: Number(f.comprador), vendedor: Number(f.vendedor) } })
-      addToast('Cotización cargada.')
-      onGuardado()
-    } catch (err) { addToast(err.message, 'error') }
-  }
-  return (
-    <Modal titulo="Cargar cotización" onClose={onClose} ancho="max-w-md">
-      <form onSubmit={guardar} className="grid grid-cols-3 gap-3">
-        <Campo etiqueta="Moneda"><select value={f.moneda} onChange={e => setF({ ...f, moneda: e.target.value })} className="campo w-full">{monedas.filter(m => !m.es_local && m.activa).map(m => <option key={m.codigo}>{m.codigo}</option>)}</select></Campo>
-        <Campo etiqueta="Compra"><input required type="number" step="any" min="0" value={f.comprador} onChange={e => setF({ ...f, comprador: e.target.value })} className="campo w-full" /></Campo>
-        <Campo etiqueta="Venta"><input required type="number" step="any" min="0" value={f.vendedor} onChange={e => setF({ ...f, vendedor: e.target.value })} className="campo w-full" /></Campo>
-        <div className="col-span-3 flex justify-end gap-2">
-          <button type="button" onClick={onClose} className="btn bg-stone-400 hover:bg-stone-500">Cancelar</button>
-          <button className="btn btn-azul">Guardar</button>
-        </div>
-      </form>
-    </Modal>
-  )
-}
-
-export default function ConfigVentas({ addToast, usuario }) {
+export default function ConfigVentas({ addToast, usuario, confirm }) {
   const [pestana, setPestana] = useState('formas')
   const [datos, setDatos] = useState(null)
   const [modal, setModal] = useState(null)
   const puedeEditar = api.can(usuario, 'ventas.catalogo.editar')
+  const puedePromos = api.can(usuario, 'ventas.promociones.gestionar')
   const ruta = PESTANAS.find(p => p[0] === pestana)[2]
 
   const cargar = useCallback(async () => {
@@ -94,21 +71,26 @@ export default function ConfigVentas({ addToast, usuario }) {
       </div>
       <div className="flex justify-end gap-2 mb-3">
         {pestana === 'formas' && puedeEditar && <button onClick={() => setModal({ tipo: 'forma', valor: null })} className="btn btn-azul">+ Nueva forma de pago</button>}
-        {pestana === 'monedas' && api.can(usuario, 'usuarios.cotizaciones.cargar') && <button onClick={() => setModal({ tipo: 'cotizacion' })} className="btn btn-azul">+ Cargar cotización</button>}
+        {pestana === 'listas' && puedeEditar && <button onClick={() => setModal({ tipo: 'lista' })} className="btn btn-azul">+ Nueva lista</button>}
+        {pestana === 'promos' && puedePromos && <button onClick={() => setModal({ tipo: 'promo' })} className="btn btn-azul">+ Nueva promoción</button>}
       </div>
       {!datos ? <div className="flex justify-center py-12"><Spinner size="lg" /></div> : (
         <TablaAuto
           filas={filas} ocultar={OCULTAR} vacio="No hay registros."
           formato={{ vigente_desde: f => dia(f.vigente_desde), vigente_hasta: f => dia(f.vigente_hasta), precio: f => dinero(f.precio) }}
           acciones={pestana === 'formas' && puedeEditar ? (f => <button onClick={() => setModal({ tipo: 'forma', valor: f })} className="btn btn-azul btn-chico">Editar</button>)
-            : pestana === 'listas' && puedeEditar ? (f => <button onClick={() => alternar(`/listas-precio/${f.id}/activa`, { activa: !f.activa })} className="btn bg-marca-600 hover:bg-marca-700 btn-chico">{f.activa ? 'Desactivar' : 'Activar'}</button>)
-            : pestana === 'promos' && puedeEditar ? (f => <button onClick={() => alternar(`/promociones/${f.id}/pausa`, { pausada: !f.pausada })} className="btn bg-marca-600 hover:bg-marca-700 btn-chico">{f.pausada ? 'Reanudar' : 'Pausar'}</button>)
-            : pestana === 'monedas' && api.can(usuario, 'usuarios.gestionar') ? (f => <button onClick={() => alternar(`/monedas/${f.codigo}/activa`, { activa: !f.activa })} className="btn bg-marca-600 hover:bg-marca-700 btn-chico">{f.activa ? 'Desactivar' : 'Activar'}</button>)
+            : pestana === 'listas' && puedeEditar ? (f => <>
+              {!f.es_base && <button onClick={() => setModal({ tipo: 'precios', valor: f })} className="btn btn-azul btn-chico mr-1">Precios</button>}
+              <button onClick={() => alternar(`/listas-precio/${f.id}/activa`, { activa: !f.activa })} className="btn bg-marca-600 hover:bg-marca-700 btn-chico">{f.activa ? 'Desactivar' : 'Activar'}</button>
+            </>)
+            : pestana === 'promos' && puedePromos ? (f => <button onClick={() => alternar(`/promociones/${f.id}/pausa`, { pausada: f.estado !== 'pausada' })} className="btn bg-marca-600 hover:bg-marca-700 btn-chico">{f.estado === 'pausada' ? 'Reanudar' : 'Pausar'}</button>)
             : undefined}
         />
       )}
       {modal?.tipo === 'forma' && <FormaPago forma={modal.valor} onClose={() => setModal(null)} addToast={addToast} onGuardado={() => { setModal(null); cargar() }} />}
-      {modal?.tipo === 'cotizacion' && <Cotizacion monedas={filas} onClose={() => setModal(null)} addToast={addToast} onGuardado={() => { setModal(null); cargar() }} />}
+      {modal?.tipo === 'lista' && <Lista onClose={() => setModal(null)} addToast={addToast} onGuardado={() => { setModal(null); cargar() }} />}
+      {modal?.tipo === 'precios' && <Precios lista={modal.valor} onClose={() => setModal(null)} addToast={addToast} />}
+      {modal?.tipo === 'promo' && <Promocion onClose={() => setModal(null)} addToast={addToast} confirm={confirm} onGuardado={() => { setModal(null); cargar() }} />}
     </div>
   )
 }

@@ -111,3 +111,13 @@ test('Usuarios.RF12/RN14/RN15: restaurar vuelve la instancia completa, cierra se
   assert.equal((await api('POST', '/api/facturas/claves/sincronizar', { token })).json.ok, true);
   assert.equal(await Secuenciador.conClave({ puntoVenta: 1, tipo: 11 }, async () => 7), 7);
 });
+
+test('Usuarios.RF11: la programación de las copias automáticas se guarda y valida sus límites', async () => {
+  const [token, tokenBarista] = [await entrar('adm'), await entrar('bea')]; // la restauración anterior cerró las sesiones
+  const ok = await api('PUT', '/api/copias/programacion', { token, body: { hora: 3, frecuencia_horas: 12 } });
+  assert.equal(ok.status, 200);
+  assert.equal(ok.json.hora, 3);
+  assert.equal((await api('GET', '/api/copias/programacion', { token })).json.frecuencia_horas, 12);
+  assert.equal((await api('PUT', '/api/copias/programacion', { token, body: { hora: 24 } })).status, 400);
+  assert.equal((await api('GET', '/api/copias/programacion', { token: tokenBarista })).status, 403);
+});

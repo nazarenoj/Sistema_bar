@@ -6,7 +6,10 @@ const puertos = require('../modulos/puertos');
 const Factura = require('../models/facturaModel');
 const Venta = require('../services/ventaService');
 const Promociones = require('../services/promocionService');
-const { validarAutorizacion } = require('../middleware/requierePermiso');
+const { validarAutorizacion, permisosDe } = require('../middleware/requierePermiso');
+const Descuentos = require('../services/descuentoService');
+const Funciones = require('../funciones/servicio');
+const { auditar } = require('../utils/auditar');
 const Mensajeria = require('../mensajeria/servicio');
 const Caea = require('../services/caeaService');
 const afipService = require('../services/afipService');
@@ -24,6 +27,10 @@ const getAll = async (req, res) => {
     logger.error(`${req.method} ${req.originalUrl} - ${err.message}`, { stack: err.stack });
     res.status(500).json({ error: 'Error interno del servidor', detail: err.message });
   }
+};
+
+const todas = async (req, res, next) => {
+  try { res.json(await Mesa.getTodas()); } catch (err) { next(err); }
 };
 
 const create = async (req, res) => {
@@ -47,8 +54,35 @@ const create = async (req, res) => {
   }
 };
 
-const cerrarCuenta = async (req, res) => {
-  const id = parseInt(req.params.id, 10);
+// Una silla que se cobra mientras quedan otras abiertas es una cuenta propia: se le da una sesión que ninguna otra cuenta de la
+// mesa use (venta y factura son únicas por mesa y sesión). Se busca hacia atrás para no chocar con una cuenta que se abra después.
+const separarSesion = async (conn, mesaId, pedidoId) => {
+  for (let s = 1; ; s++) {
+    const [[usada]] = await conn.query(
+      `SELECT EXISTS(SELECT 1 FROM pedidos x WHERE x.mesa_id = p.mesa_id AND x.sesion_apertura = DATE_SUB(p.sesion_apertura, INTERVAL ? SECOND))
+           OR EXISTS(SELECT 1 FROM ventas v WHERE v.mesa_id = p.mesa_id AND v.sesion_apertura = DATE_SUB(p.sesion_apertura, INTERVAL ? SECOND))
+           OR EXISTS(SELECT 1 FROM facturas f WHERE f.mesa_id = p.mesa_id AND f.sesion_apertura = DATE_SUB(p.sesion_apertura, INTERVAL ? SECOND)) AS si
+       FROM pedidos p WHERE p.id = ? AND p.mesa_id = ?`, [s, s, s, pedidoId, mesaId]);
+    if (!usada.si) {
+      await conn.query('UPDATE pedidos SET sesion_apertura = DATE_SUB(sesion_apertura, INTERVAL ? SECOND) WHERE id = ?', [s, pedidoId]);
+      const [[p]] = await conn.query('SELECT * FROM pedidos WHERE id = ?', [pedidoId]);
+      return p;
+    }
+  }
+};
+
+// El descuento manual pide su permiso: «permitido» pasa y «requiere autorización» necesita un supervisor.
+const autorizarDescuento = async (req) => {
+  const permiso = 'ventas.descuentos.aplicar';
+  const nivel = (await permisosDe(req)).niveles[permiso] ?? 'denegado';
+  if (nivel === 'permitido') return { ok: true, supervisor: null };
+  if (nivel === 'requiere_autorizacion') return { permiso, ...(await validarAutorizacion(req, permiso)) };
+  await auditar(req, { modulo: 'permisos', accion: 'acceso_denegado', resultado: 'denegado', entidad: 'permiso', entidad_id: permiso, detalle: 'descuento manual' });
+  return { ok: false, status: 403, codigo: 'SIN_PERMISO', error: 'No tenés permiso para aplicar descuentos.', permiso };
+};
+
+// Cierra la cuenta de una mesa o, con `pedidoId`, solo la de esa silla: el cobro es el mismo en los dos casos.
+const cerrar = async (req, res, id, pedidoId = null) => {
   if (isNaN(id))
     return res.status(400).json({ error: 'El parámetro "id" debe ser un entero válido.' });
 
@@ -89,7 +123,16 @@ const cerrarCuenta = async (req, res) => {
       return res.status(400).json({ error: '"condicion_iva_receptor_id" es obligatorio y debe ser un entero.' });
   }
 
+  let supervisorDescuento = null;
+  if (req.body.descuento) {
+    try { Descuentos.validar(req.body.descuento); } catch (err) { return res.status(400).json({ error: err.message, codigo: 'DESCUENTO_INVALIDO' }); }
+    const a = await autorizarDescuento(req);
+    if (!a.ok) return res.status(a.status).json({ error: a.error, codigo: a.codigo, permiso: a.permiso });
+    supervisorDescuento = a.supervisor?.id ?? null;
+  }
+
   const conn = await pool.getConnection();
+  let quedanAbiertos = false, descuento = null;
   let mesa, pedidoIds, totalAcumulado, factura, venta, metodoPago, idCompromiso, credito, canjes = [], premioAplicado = null, turnoVerif = { turnoNoVerificado: false };
   try {
     await conn.beginTransaction();
@@ -111,10 +154,26 @@ const cerrarCuenta = async (req, res) => {
       return res.status(400).json({ error: 'La mesa ya está libre. No hay cuenta activa que cerrar.' });
     }
 
-    const pedidosActivos = await Pedido.getActivosConDatosByMesa(id, conn);
+    let pedidosActivos = await Pedido.getActivosConDatosByMesa(id, conn);
     if (!pedidosActivos.length) {
       await conn.rollback();
       return res.status(400).json({ error: 'No hay pedidos activos en esta mesa.' });
+    }
+    // Número de silla tal como se ve en pantalla al cobrar; queda en cada línea de la venta (filtro del registro, RF20).
+    const sillas = new Map(pedidosActivos.map((p, i) => [p.id, i + 1]));
+    if (pedidoId !== null) {
+      const silla = pedidosActivos.find((p) => p.id === pedidoId);
+      if (!silla) {
+        await conn.rollback();
+        return res.status(400).json({ error: 'Este pedido ya está cerrado.' });
+      }
+      if (!(await Pedido.getItems(pedidoId, conn)).length) {
+        await conn.rollback();
+        return res.status(400).json({ error: 'No se puede cerrar un pedido sin productos. Eliminalo en su lugar.' });
+      }
+      quedanAbiertos = pedidosActivos.length > 1;
+      const mismaCuenta = pedidosActivos.some((p) => p.id !== pedidoId && +p.sesion_apertura === +silla.sesion_apertura);
+      pedidosActivos = [mismaCuenta ? await separarSesion(conn, id, pedidoId) : silla];
     }
 
     pedidoIds = pedidosActivos.map(p => p.id);
@@ -125,6 +184,7 @@ const cerrarCuenta = async (req, res) => {
     const formaPromo = Array.isArray(req.body.pagos) ? (req.body.pagos.length === 1 ? req.body.pagos[0].forma : null) : metodo_pago;
     await Promociones.aplicar(conn, pedidoIds, { formaPago: formaPromo, clave: `cuenta:${id}:${pedidosActivos[0].sesion_apertura}`, socio: await Venta.esSocioLocal(clienteId, conn) }); // promociones para socios (Clientes RN30)
     premioAplicado = await Venta.aplicarPremio(conn, pedidoIds, { clienteId: clienteId, premio: req.body.premio_sellos }); // premio de sellos (Clientes RF24)
+    if (req.body.descuento) descuento = await Descuentos.aplicar(conn, pedidoIds, req.body.descuento);
     totalAcumulado = await Pedido.getTotalAcumulado(pedidoIds, conn);
     // Las reglas del receptor (tipo A, tope de consumidor final) se miran antes de cerrar la cuenta, no después.
     if (facturar && modalidad === 'caea' && !(await Caea.vigente(afipConfig.puntoVenta)))
@@ -136,7 +196,8 @@ const cerrarCuenta = async (req, res) => {
     // "Sin disponible" no se cierra (RN63); si Stock no responde en 3 s, solo con la autorización de un supervisor.
     idCompromiso = await Venta.comprometerStock(items, { idSolicitud: req.get('X-ID-Solicitud'), userId: req.usuario?.sub ?? null, autorizar: () => validarAutorizacion(req, 'ventas.cuenta.cobrar') });
 
-    await Pedido.cerrarPedidosMesa(id, conn);
+    if (pedidoId === null) await Pedido.cerrarPedidosMesa(id, conn);
+    else await Pedido.cerrarPedidoIndividual(pedidoId, conn);
     const pagos = await Venta.validarPagos(conn, Array.isArray(req.body.pagos) ? req.body.pagos : [{ forma: metodo_pago, importe: totalAcumulado }], totalAcumulado);
     turnoVerif = await Venta.verificarTurno(pagos, { terminalId: req.usuario?.terminal_id ?? null, autorizar: () => validarAutorizacion(req, 'ventas.cuenta.cobrar') }); // turno de caja para cobrar en efectivo (Financiero RN04)
     // Venta a cuenta corriente: veredicto y reserva de crédito de Clientes antes de cerrar (Ventas RF16, Clientes RF12, RF26); el débito viaja con la venta.
@@ -147,14 +208,16 @@ const cerrarCuenta = async (req, res) => {
     await Pedido.setMetodoPago(id, pedidosActivos[0].sesion_apertura, metodoPago, conn);
     // La venta y los mensajes de sus efectos se graban en esta misma transacción (Ventas RN58).
     venta = await Venta.registrar(conn, {
-      mesa_id: id, sesion_apertura: pedidosActivos[0].sesion_apertura, items, total: totalAcumulado, pagos,
+      mesa_id: id, sesion_apertura: pedidosActivos[0].sesion_apertura, items: items.map((i) => ({ ...i, silla: pedidosActivos[0].modalidad === 'salon' ? sillas.get(i.pedido_id) : undefined })), total: totalAcumulado, pagos,
       idSolicitud: req.get('X-ID-Solicitud'), userId: req.usuario?.sub ?? null, tipoNoFiscal,
       modalidad: pedidosActivos[0].modalidad, mozoId: pedidosActivos[0].mozo_id, idCompromiso, credito,
       fid: clienteId ? { clienteId, premio: premioAplicado } : null, clienteId, terminalId: req.usuario?.terminal_id ?? null, turnoNoVerificado: turnoVerif.turnoNoVerificado,
     });
     // La mesa sigue "ocupada": recién se libera cuando se confirma que se imprimió/descargó el
     // comprobante (ver confirmarTicket), para no dejar la mesa disponible sin haberlo entregado.
-    await Mesa.setTicketPendiente(id, true, conn);
+    if (!quedanAbiertos) await Mesa.setTicketPendiente(id, true, conn);
+    if (descuento) await conn.query('INSERT INTO descuentos_manuales (venta_id_global, tipo, valor, importe, motivo, user_id, autorizado_por) VALUES (?, ?, ?, ?, ?, ?, ?)',
+      [venta.id_global, descuento.tipo, descuento.valor, descuento.importe, descuento.motivo, req.usuario?.sub ?? null, supervisorDescuento]);
 
     // Se crea la fila de facturas ya dentro de la transacción (estado 'pendiente'), aunque ARCA
     // todavía no respondió: así no se pierde el método de pago ni la trazabilidad si el pedido a
@@ -188,6 +251,7 @@ const cerrarCuenta = async (req, res) => {
     await Venta.liberarSeries(req.get('X-ID-Solicitud')); // la venta no se confirmó: lo comprometido se libera
     if (['SIN_DISPONIBLE', 'STOCK_NO_RESPONDE', 'LOTE_NO_DISPONIBLE', 'SERIE_NO_DISPONIBLE'].includes(err.codigo)) return res.status(409).json({ error: err.message, codigo: err.codigo, detalle: err.detalle });
     if (['CREDITO_BLOQUEADO', 'CREDITO_REQUIERE_AUTORIZACION', 'CREDITO_NO_RESPONDE', 'CLIENTE_NO_IDENTIFICADO', 'CUENTA_CORRIENTE_NO_DISPONIBLE', 'CANJE_NO_DISPONIBLE', 'SALDO_INSUFICIENTE', 'INSTRUMENTO_RECHAZADO', 'PREMIO_NO_DISPONIBLE', 'COTIZACION_NO_DISPONIBLE', 'SIN_TURNO_ABIERTO', 'TURNO_NO_VERIFICADO'].includes(err.codigo)) return res.status(err.status ?? 409).json({ error: err.message, codigo: err.codigo, detalle: err.detalle });
+    if (err instanceof Descuentos.DescuentoInvalido) return res.status(400).json({ error: err.message, codigo: 'DESCUENTO_INVALIDO' });
     if (err instanceof Venta.PagoInvalido) return res.status(400).json({ error: err.message, codigo: err.codigo ?? 'PAGO_INVALIDO' });
     if (err.codigo === 'SIN_CAEA') return res.status(409).json({ error: err.message, codigo: 'SIN_CAEA' });
     if (err.status === 400) return res.status(400).json({ error: err.message, codigo: 'RECEPTOR_INVALIDO' });
@@ -228,16 +292,44 @@ const cerrarCuenta = async (req, res) => {
     }
   }
 
+  if (descuento) await auditar(req, { modulo: 'ventas', accion: 'descuento_manual', entidad: 'venta', entidad_id: venta.id_global, detalle: `$${descuento.importe.toFixed(2)}: ${descuento.motivo}` });
+
   res.json({
-    message: `Cuenta cerrada para la mesa ${mesa.numero_mesa}. Imprimí o descargá el comprobante para liberarla.`,
+    message: quedanAbiertos ? 'Silla cobrada.' : `Cuenta cerrada para la mesa ${mesa.numero_mesa}. Imprimí o descargá el comprobante para liberarla.`,
     mesa_id: id,
     pedidos_cerrados: pedidoIds.length,
     total_acumulado: totalAcumulado,
-    ticket_pendiente: true,
+    total: totalAcumulado,
+    ...(pedidoId !== null && { pedido_id: pedidoId }),
+    ...(descuento && { descuento: descuento.importe }),
+    ticket_pendiente: !quedanAbiertos,
     venta_id_global: venta.id_global,
     ...(tipoNoFiscal && { no_fiscal: { tipo: tipoNoFiscal, numero: venta.numero_no_fiscal } }),
     factura: factura ? await Factura.getById(factura.id) : null,
   });
+};
+
+const cerrarCuenta = (req, res) => cerrar(req, res, parseInt(req.params.id, 10));
+
+// Lo que se va a cobrar si se confirma ahora (con las promociones vigentes), para repartir pagos y ver el efecto del descuento.
+const totalCobro = async (req, res) => {
+  const id = parseInt(req.params.id, 10);
+  try {
+    let pedidos = await Pedido.getActivosConDatosByMesa(id);
+    if (req.query.pedido_id) pedidos = pedidos.filter((p) => p.id === Number(req.query.pedido_id));
+    if (!pedidos.length) return res.status(400).json({ error: 'No hay pedidos activos para cobrar.' });
+    const ids = pedidos.map((p) => p.id);
+    const items = await Pedido.getItemsByPedidoIds(ids);
+    const bruto = items.reduce((a, i) => a + Math.round(i.cantidad * i.precio_unitario * 100), 0) / 100;
+    const clienteId = Number(req.query.cliente_id) || pedidos.find((p) => p.cliente_id)?.cliente_id || null;
+    const promos = (await Funciones.estaActiva('VEN-PROMOS'))
+      ? await Promociones.simular(ids, { formaPago: req.query.forma_pago || null, socio: await Venta.esSocioLocal(clienteId) })
+      : { descuento: 0, aplicadas: [] };
+    res.json({ bruto, promociones: promos.aplicadas, descuento_promociones: promos.descuento, total: Math.round((bruto - promos.descuento) * 100) / 100, cliente_id: clienteId });
+  } catch (err) {
+    logger.error(`${req.method} ${req.originalUrl} - ${err.message}`, { stack: err.stack });
+    res.status(500).json({ error: 'Error interno del servidor', detail: err.message });
+  }
 };
 
 // Se llama después de imprimir o descargar el ticket de una cuenta ya cerrada: recién en este
@@ -315,6 +407,10 @@ const getPedidosActivos = async (req, res) => {
       const entregado = itemsPedido.length > 0 && itemsPedido.every(item => item.entregado);
       return { ...p, items: itemsPedido, subtotal: Math.round(subtotal * 100) / 100, entregado };
     });
+    for (const p of pedidos.filter((x) => x.cliente_id)) {
+      const [[c]] = await pool.query('SELECT razon_social FROM ventas_clientes_copia WHERE cliente_id = ?', [p.cliente_id]);
+      p.cliente = c?.razon_social ?? null;
+    }
 
     const total_acumulado = pedidos.reduce((sum, p) => sum + p.subtotal, 0);
 
@@ -441,4 +537,4 @@ const separar = async (req, res) => {
   }
 };
 
-module.exports = { getAll, create, cerrarCuenta, confirmarTicket, remove, getPedidosActivos, updatePosicion, updateColor, updateTamano, combinar, separar };
+module.exports = { getAll, create, cerrar, cerrarCuenta, totalCobro, todas, confirmarTicket, remove, getPedidosActivos, updatePosicion, updateColor, updateTamano, combinar, separar };

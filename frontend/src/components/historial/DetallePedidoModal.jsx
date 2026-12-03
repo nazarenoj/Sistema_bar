@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react'
+import useEscape from '../../hooks/useEscape'
 import * as api from '../../api'
 import Spinner from '../Spinner'
 
@@ -8,6 +9,7 @@ const formatHora = (fecha) =>
 const TIPO_COMPROBANTE_LABEL = { 1: 'Factura A', 6: 'Factura B', 11: 'Factura C' }
 
 export default function DetallePedidoModal({ pedidoId, onClose, addToast }) {
+  useEscape(onClose)
   const [data, setData] = useState(null)
   const [loading, setLoading] = useState(true)
 

@@ -13,11 +13,11 @@ export const logout = () => {
 }
 
 // Código de la terminal (se carga una vez en cada equipo, ver Login). Es solo un identificador del
-// equipo, no un dato del negocio.
-const TERMINAL_KEY = 'chepola_terminal'
-export const getTerminal = () => localStorage.getItem(TERMINAL_KEY) || ''
+// equipo, no un dato del negocio. Cada sucursal tiene sus propias terminales.
+const claveTerminal = () => ['chepola_terminal', getInstancia()].filter(Boolean).join('_')
+export const getTerminal = () => localStorage.getItem(claveTerminal()) || ''
 export const setTerminal = (codigo) =>
-  codigo ? localStorage.setItem(TERMINAL_KEY, codigo) : localStorage.removeItem(TERMINAL_KEY)
+  codigo ? localStorage.setItem(claveTerminal(), codigo) : localStorage.removeItem(claveTerminal())
 
 // Código de la instancia (cliente). Solo hace falta cuando el servidor atiende a varios clientes por
 // la misma dirección; si el servidor la distingue por dirección web, queda vacío.
@@ -57,7 +57,8 @@ export const setAutorizador = (fn) => { autorizador = fn }
 
 export const pedirAutorizacion = (permiso) => (autorizador ? autorizador(permiso) : Promise.resolve(null))
 
-export const can = (usuario, permiso) => usuario?.permisos?.[permiso] === 'permitido' || usuario?.permisos?.[permiso] === 'requiere_autorizacion'
+// Con una lista de permisos alcanza con tener alguno.
+export const can = (usuario, permiso) => [].concat(permiso).some(p => ['permitido', 'requiere_autorizacion'].includes(usuario?.permisos?.[p]))
 
 // Clave de una operación con efecto (Usuarios RN69): se genera ANTES del primer envío y se reutiliza en
 // los reintentos de esa misma operación. Un formulario que se queda abierto la guarda y la renueva
@@ -139,8 +140,9 @@ const request = async (path, options = {}) => {
 }
 
 // Auth
-export const login = (username, password) =>
-  request('/auth/login', { method: 'POST', body: { username, password, terminal: getTerminal() || undefined } })
+export const getSucursalesIngreso = () => request('/sucursales-ingreso')
+export const login = (username, password, codigo) =>
+  request('/auth/login', { method: 'POST', body: { username, password, codigo: codigo || undefined, terminal: getTerminal() || undefined } })
 export const getSesion       = () => request('/auth/sesion')
 export const cerrarSesion    = () => request('/auth/logout', { method: 'POST' })
 export const cambiarPassword = (actual, nueva) => request('/auth/cambiar-password', { method: 'POST', body: { actual, nueva } })
@@ -165,6 +167,7 @@ export const setAccesos       = (id, body) => request(`/roles/usuarios/${id}`, {
 export const getAuditoria     = (filtros)  => request(`/auditoria?${new URLSearchParams(filtros)}`)
 export const verificarAuditoria = ()       => request('/auditoria/verificar')
 export const getFunciones     = ()         => request('/funciones')
+export const activarSerie     = (id)       => request(`/series/${id}/activar`, { method: 'PUT' })
 export const cambiarFunciones = (body)     => request('/funciones/cambiar', { method: 'POST', body })
 export const aplicarPerfil    = (perfil)   => request('/funciones/perfil', { method: 'POST', body: { perfil } })
 export const getNotificaciones = ()        => request('/notificaciones')
@@ -238,13 +241,13 @@ export const updateEstructura = (id, body) => request(`/estructuras/${id}`, { me
 export const deleteEstructura = (id)     => request(`/estructuras/${id}`, { method: 'DELETE' })
 
 // Pedidos
-export const abrirPedido      = (mesa_id)             => request('/pedidos', { method: 'POST', body: { mesa_id } })
+export const abrirPedido      = (mesa_id, mozo_id)    => request('/pedidos', { method: 'POST', body: { mesa_id, ...(mozo_id && { mozo_id: Number(mozo_id) }) } })
 export const addProductosPedido = (pedido_id, productos) =>
   request(`/pedidos/${pedido_id}/productos`, { method: 'POST', body: { productos } })
-export const cerrarPedidoIndividual = (pedido_id) => request(`/pedidos/${pedido_id}/cerrar`, { method: 'POST' })
-export const eliminarPedido         = (pedido_id) => request(`/pedidos/${pedido_id}`, { method: 'DELETE' })
-export const eliminarItemPedido     = (pedido_id, item_id) =>
-  request(`/pedidos/${pedido_id}/productos/${item_id}`, { method: 'DELETE' })
+export const cerrarPedidoIndividual = (pedido_id, body, solicitud) => request(`/pedidos/${pedido_id}/cerrar`, { method: 'POST', body, solicitud })
+export const eliminarPedido         = (pedido_id, motivo) => request(`/pedidos/${pedido_id}`, { method: 'DELETE', ...(motivo && { body: { motivo } }) })
+export const eliminarItemPedido     = (pedido_id, item_id, motivo) =>
+  request(`/pedidos/${pedido_id}/productos/${item_id}`, { method: 'DELETE', ...(motivo && { body: { motivo } }) })
 export const marcarItemEntregado = (pedido_id, item_id, entregado) =>
   request(`/pedidos/${pedido_id}/productos/${item_id}/entregado`, { method: 'PATCH', body: { entregado } })
 export const marcarPedidoEntregado = (pedido_id, entregado) =>

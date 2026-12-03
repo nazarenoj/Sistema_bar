@@ -56,6 +56,7 @@ test('Usuarios.RN17: la cotización se carga con permiso, es de solo agregar y l
   assert.equal((await vigente('USD', `&fecha=${encodeURIComponent(horas(10))}`)).json.id, vieja.json.id); // la vigente a una fecha pasada
   assert.equal((await vigente('ARS')).json.comprador, 1); // la local vale 1
   assert.equal((await api('GET', '/api/monedas/cotizaciones?moneda=USD', { token })).json.length, 2);
+  assert.equal((await api('GET', '/api/monedas/cotizaciones', { token })).json.length, 2); // sin moneda, todas
   await assert.rejects(pool.query('UPDATE cotizaciones SET comprador = 1 WHERE id = ?', [nueva.json.id]), /solo agregar/);
 });
 

@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import useEscape from '../../hooks/useEscape'
 import { descargarArchivo } from '../../utils/ticket'
 import FormatoArchivoSelector from './FormatoArchivoSelector'
 import { formatoPorValue, metodoPagoLabel, estadoFacturaLabel, conFacturaLabel } from './constantes'
@@ -29,6 +30,7 @@ const describirFiltros = (f) => {
 // filtros del historial, así no hay dos lugares distintos donde configurar el mismo recorte y lo
 // que se descarga siempre es lo que se está viendo.
 export default function ReporteHistorialModal({ filtrosAplicados, sort, order, onClose, addToast }) {
+  useEscape(onClose)
   const [formato, setFormato] = useState('xlsx')
   const [incluirItems, setIncluirItems] = useState(true)
   const [generando, setGenerando] = useState(false)

@@ -22,6 +22,10 @@ const FACTURA_COLUMNAS = `
   f.importe_neto, f.importe_iva, f.importe_total AS factura_importe_total,
   f.observaciones AS factura_observaciones`;
 
+// Alcance de ventas (`cond`, de requiereAlcance): la venta de la cuenta (mesa y sesión) de la fila `a` está dentro de él.
+const cuentaEnAlcance = (a, cond) => { const c = cond('vp'); return { sql: `EXISTS (SELECT 1 FROM ventas vp WHERE vp.mesa_id = ${a}.mesa_id AND vp.sesion_apertura = ${a}.sesion_apertura AND ${c.sql})`, params: c.params }; };
+const pedidoEnAlcance = async (pedidoId, cond) => { const c = cuentaEnAlcance('p', cond); return (await pool.query(`SELECT 1 FROM pedidos p WHERE p.id = ? AND (p.estado <> 'finalizado' OR ${c.sql})`, [pedidoId, ...c.params]))[0].length > 0; };
+
 const getById = async (id, conn = pool) => {
   const [rows] = await conn.query(
     `SELECT p.*, (SELECT l.nombre FROM listas_precio l WHERE l.id = p.lista_precio_id) AS lista_precio, m.numero_mesa, m.estado AS mesa_estado, ${HORA_CIERRE_MESA_SUBQUERY}, ${FACTURA_COLUMNAS}
@@ -72,7 +76,7 @@ const getItemsByPedidoIds = async (pedidoIds, conn = pool) => {
   if (!pedidoIds.length) return [];
   const placeholders = pedidoIds.map(() => '?').join(',');
   const [rows] = await conn.query(
-    `SELECT id, pedido_id, producto_id, nombre, descripcion, cantidad, precio_unitario, entregado, lote_indicado, alergenos_linea, alergenos_pendientes, importe_descuento, serie,
+    `SELECT id, pedido_id, producto_id, nombre, descripcion, cantidad, precio_unitario, entregado, enviado_at, observaciones, lote_indicado, alergenos_linea, alergenos_pendientes, importe_descuento, serie,
             (SELECT l.nombre FROM listas_precio l WHERE l.id = pedido_productos.lista_precio_id) AS lista,
             (cantidad * precio_unitario - importe_descuento) AS subtotal
      FROM pedido_productos
@@ -137,7 +141,7 @@ const SORT_COLUMNAS = {
 // estado_factura, con_factura ('si'|'no' — si la cuenta se facturó ante ARCA o se cerró solo con
 // ticket), sort (clave de SORT_COLUMNAS), order ('asc'|'desc').
 const construirConsultaHistorial = (filtros = {}) => {
-  const { desde, hasta, numero_mesa, metodo_pago, estado_factura, con_factura, sort, order } = filtros;
+  const { desde, hasta, numero_mesa, metodo_pago, estado_factura, con_factura, sort, order, alcance } = filtros;
 
   const condiciones = [`p.estado = 'finalizado'`];
   const params = [];
@@ -148,6 +152,7 @@ const construirConsultaHistorial = (filtros = {}) => {
   if (estado_factura) { condiciones.push('f.estado = ?'); params.push(estado_factura); }
   if (con_factura === 'si') condiciones.push('f.id IS NOT NULL');
   if (con_factura === 'no') condiciones.push('f.id IS NULL');
+  if (alcance) { const c = cuentaEnAlcance('p', alcance); condiciones.push(c.sql); params.push(...c.params); }
 
   const ordenDireccion = order === 'asc' ? 'ASC' : 'DESC';
   const ordenSql = SORT_COLUMNAS[sort]
@@ -212,7 +217,8 @@ const getHistorialCompleto = async (filtros = {}, maxFilas = 5000) => {
 // fecha ('YYYY-MM-DD') es la fecha ancla: para 'semana' se usa la semana (lunes a domingo) que la
 // contiene, para 'mes' el mes calendario que la contiene. Se arma con componentes locales de Date
 // (no parseo de ISO string, que interpreta en UTC) para no correr el día por husos horarios.
-const getEstadisticas = async (tipo, fecha) => {
+const getEstadisticas = async (tipo, fecha, alcance = null) => {
+  const c = alcance ? cuentaEnAlcance('p', alcance) : null;
   const [anio, mes, dia] = fecha.split('-').map(Number);
   const fmt = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
@@ -239,9 +245,9 @@ const getEstadisticas = async (tipo, fecha) => {
   const [rows] = await pool.query(
     `SELECT ${agruparPor} AS clave, COUNT(*) AS cantidad, COALESCE(SUM(p.total), 0) AS total
      FROM pedidos p
-     WHERE p.estado = 'finalizado' AND p.fecha_cierre >= ? AND p.fecha_cierre <= ?
+     WHERE p.estado = 'finalizado' AND p.fecha_cierre >= ? AND p.fecha_cierre <= ?${c ? ` AND ${c.sql}` : ''}
      GROUP BY clave`,
-    [`${desde} 00:00:00`, `${hasta} 23:59:59`]
+    [`${desde} 00:00:00`, `${hasta} 23:59:59`, ...(c?.params ?? [])]
   );
 
   return { desde, hasta, rows };
@@ -249,7 +255,7 @@ const getEstadisticas = async (tipo, fecha) => {
 
 const getItems = async (pedido_id, conn = pool) => {
   const [rows] = await conn.query(
-    `SELECT id, pedido_id, producto_id, nombre, descripcion, cantidad, precio_unitario, entregado, lote_indicado, alergenos_linea, alergenos_pendientes, importe_descuento, serie,
+    `SELECT id, pedido_id, producto_id, nombre, descripcion, cantidad, precio_unitario, entregado, enviado_at, observaciones, lote_indicado, alergenos_linea, alergenos_pendientes, importe_descuento, serie,
             (SELECT l.nombre FROM listas_precio l WHERE l.id = pedido_productos.lista_precio_id) AS lista,
             (cantidad * precio_unitario - importe_descuento) AS subtotal
      FROM pedido_productos
@@ -362,6 +368,8 @@ const cerrarPedidosMesa = async (mesa_id, conn) => {
 };
 
 module.exports = {
+  cuentaEnAlcance,
+  pedidoEnAlcance,
   getById,
   create,
   getActivosByMesa,

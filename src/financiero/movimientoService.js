@@ -2,8 +2,9 @@ const pool = require('../config/db');
 const { r2 } = require('./comun');
 
 // Consulta de movimientos de fondos (Financiero RF16): filtros combinables, con paginación por cursor (id descendente).
-const listar = async ({ cuentaId, tipo, desde, hasta, turnoId, docIdGlobal, limite = 100, antesDe } = {}) => {
+const listar = async ({ cuentaId, tipo, desde, hasta, turnoId, docIdGlobal, limite = 100, antesDe, turnos = null } = {}) => {
   const w = [], p = [];
+  if (turnos) { w.push(`m.turno_id IN (SELECT id FROM fin_turnos WHERE ${turnos.sql})`); p.push(...turnos.params); } // alcance de turnos y cajas
   if (cuentaId) { w.push('m.cuenta_id = ?'); p.push(Number(cuentaId)); }
   if (tipo) { w.push('m.tipo = ?'); p.push(String(tipo)); }
   if (turnoId) { w.push('m.turno_id = ?'); p.push(Number(turnoId)); }

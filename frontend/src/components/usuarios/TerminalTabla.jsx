@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from 'react'
+import useEscape from '../../hooks/useEscape'
 import * as api from '../../api'
 import Spinner from '../Spinner'
 
@@ -134,6 +135,7 @@ export default function TerminalTabla({ addToast }) {
 }
 
 function TerminalModal({ terminal, onClose, onSaved, addToast }) {
+  useEscape(onClose)
   const editing = !!terminal
   const [form, setForm] = useState({
     nombre: terminal?.nombre ?? '',

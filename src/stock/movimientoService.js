@@ -271,9 +271,13 @@ const saldo = async (item, deposito_id, conn = pool) => {
 
 // Existencias por ítem y depósito: físico, comprometido por ventas en curso y disponible = físico − comprometido (RF18).
 // El reservado de Ventas Online no existe sin ese módulo.
-const existencias = async ({ deposito_id, tipo } = {}) => {
+// `depositos` (alcance): null = todos.
+const enDepositos = (donde, params, depositos) => { if (depositos) { donde.push('m.deposito_id IN (?)'); params.push(depositos.length ? depositos : [0]); } };
+
+const existencias = async ({ deposito_id, tipo } = {}, depositos = null) => {
   const donde = [];
   const params = [];
+  enDepositos(donde, params, depositos);
   if (deposito_id) { donde.push('m.deposito_id = ?'); params.push(deposito_id); }
   const filtro = donde.length ? `WHERE ${donde.join(' AND ')}` : '';
   const filas = [];
@@ -293,11 +297,12 @@ const existencias = async ({ deposito_id, tipo } = {}) => {
 };
 
 // Kardex de un ítem: sus movimientos con el saldo corrido (RF18).
-const kardex = async ({ item, deposito_id, desde, hasta }) => {
+const kardex = async ({ item, deposito_id, desde, hasta }, depositos = null) => {
   await itemValido(pool, item);
   const donde = [`m.${COL[item.tipo]} = ?`];
   const params = [item.id];
   if (deposito_id) { donde.push('m.deposito_id = ?'); params.push(deposito_id); }
+  enDepositos(donde, params, depositos);
   const [filas] = await pool.query(
     `SELECT m.id, m.id_global, m.created_at, m.tipo, m.motivo, m.cantidad, m.costo_unitario, m.deposito_id, d.nombre AS deposito, m.documento_tipo, m.documento,
             m.movimiento_original_id, m.user_id, m.observacion, SUM(m.cantidad) OVER (ORDER BY m.id) AS saldo
@@ -307,11 +312,12 @@ const kardex = async ({ item, deposito_id, desde, hasta }) => {
 };
 
 // Egresos por motivo de clase "merma" (incluye la merma de fin de día), RF18.
-const mermas = async ({ desde, hasta } = {}) => {
+const mermas = async ({ desde, hasta } = {}, depositos = null) => {
   const donde = ["m.tipo = 'egreso'", "ms.clase_contable = 'merma'"];
   const params = [];
   if (desde) { donde.push('m.created_at >= ?'); params.push(`${desde} 00:00:00`); }
   if (hasta) { donde.push('m.created_at <= ?'); params.push(`${hasta} 23:59:59`); }
+  enDepositos(donde, params, depositos);
   const [rows] = await pool.query(
     `SELECT m.motivo, ms.nombre AS motivo_nombre, COUNT(*) AS movimientos, -SUM(m.cantidad) AS cantidad FROM stock_movimientos m JOIN motivos_stock ms ON ms.codigo = m.motivo
      WHERE ${donde.join(' AND ')} GROUP BY m.motivo, ms.nombre ORDER BY cantidad DESC`, params);

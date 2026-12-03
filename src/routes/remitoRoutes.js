@@ -1,6 +1,9 @@
 const { Router } = require('express');
 const Remitos = require('../services/remitoService');
 const { requierePermiso, validarAutorizacion } = require('../middleware/requierePermiso');
+const { alcanceVentas } = require('../middleware/requiereAlcance');
+// Un remito no pasa por una caja: con cualquier alcance de ventas, cada uno ve los suyos.
+const soloSuyos = async (req) => ((await alcanceVentas(req)) ? req.usuario.sub : null);
 const { auditar } = require('../utils/auditar');
 
 // Remitos de entrega y su facturación (Ventas RF12, RF27). Un remito asignado a la cuenta pide veredicto y reserva de crédito como una venta a cuenta (RN73).
@@ -18,7 +21,7 @@ const manejar = (fn) => async (req, res, next) => {
   }
 };
 
-router.get('/', requierePermiso('ventas.historial.ver'), manejar(async (req, res) => res.json(await Remitos.listar({ cliente_id: req.query.cliente_id ? Number(req.query.cliente_id) : undefined, facturacion: req.query.facturacion, estado: req.query.estado }))));
+router.get('/', requierePermiso('ventas.historial.ver'), manejar(async (req, res) => res.json(await Remitos.listar({ creado_por: await soloSuyos(req), cliente_id: req.query.cliente_id ? Number(req.query.cliente_id) : undefined, facturacion: req.query.facturacion, estado: req.query.estado, cuenta: req.query.cuenta === '1' ? 1 : null, desde: req.query.desde, hasta: req.query.hasta }))));
 router.post('/', EMITIR, manejar(async (req, res) => {
   const r = await Remitos.emitir(req.body, { userId: req.usuario?.sub, idSolicitud: req.get('X-ID-Solicitud') || null, autorizar: () => validarAutorizacion(req, 'ventas.credito.autorizar') });
   if (!r.ya_procesado) await auditar(req, { modulo: 'ventas', accion: 'remito', entidad: 'remito', entidad_id: r.id_global, detalle: `N° ${r.numero} por ${r.total}${r.cuenta_asignada ? ' a cuenta' : ''}` });
@@ -33,7 +36,8 @@ router.post('/facturar', FACTURAR, manejar(async (req, res) => {
 }));
 router.get('/:id', requierePermiso('ventas.historial.ver'), manejar(async (req, res) => {
   const r = await Remitos.obtener(req.params.id);
-  return r ? res.json(r) : res.status(404).json({ error: 'Remito no encontrado.' });
+  const propias = await soloSuyos(req);
+  return r && (!propias || r.creado_por === propias) ? res.json(r) : res.status(404).json({ error: 'Remito no encontrado.' });
 }));
 router.post('/:id/anular', EMITIR, manejar(async (req, res) => {
   const r = await Remitos.anular(req.params.id, { userId: req.usuario?.sub });

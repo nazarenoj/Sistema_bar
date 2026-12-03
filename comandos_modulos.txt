@@ -1,0 +1,10 @@
+npm run modulo -- listar
+npm run modulo -- instalar clientes
+npm run modulo -- desinstalar financiero
+npm run modulo -- instalar contable --instancia CHP01
+- Códigos: ventas, stock, clientes, financiero, compras, contable, ventas_online.
+- Reglas: son las mismas de la API. No deja desinstalar un módulo obligatorio ni uno del que depende otro, y los datos se conservan.
+- Pendientes: si quedan operaciones sin resolver, el módulo queda "en desinstalación". Después usás completar o cancelar.
+- Sin reiniciar: el cambio se ve en unos segundos, al cambiar de pantalla.
+- Auditoría: queda registrado con el usuario servidor.
+- Varias instancias: --instancia es obligatorio.

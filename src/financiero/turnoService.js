@@ -85,8 +85,18 @@ const abiertoDe = async (cuentaId, db = pool) => (await db.query("SELECT * FROM 
 
 const obtener = async (id, opciones) => vista(await fila(id), opciones);
 
-const listar = async ({ estado, cuentaId, terminalId, desde, hasta, limite = 100 } = {}, opciones = {}) => {
+// Alcance de turnos: con «propias» o «turno», los de su usuario; con «caja», los de esas cajas. null = todos.
+const condicionTurnos = (alcances, userId) => {
   const w = [], p = [];
+  if (alcances.propias || alcances.turno) { w.push('user_id = ?'); p.push(userId); }
+  if (alcances.cajas) { w.push('cuenta_id IN (?)'); p.push(alcances.cajas.length ? alcances.cajas : [0]); }
+  return w.length ? { sql: w.join(' AND '), params: p } : null;
+};
+const turnoEnAlcance = async (id, cond) => !cond || (await pool.query(`SELECT 1 FROM fin_turnos WHERE id = ? AND ${cond.sql}`, [id, ...cond.params]))[0].length > 0;
+
+const listar = async ({ estado, cuentaId, terminalId, desde, hasta, limite = 100, alcance = null } = {}, opciones = {}) => {
+  const w = [], p = [];
+  if (alcance) { w.push(alcance.sql); p.push(...alcance.params); }
   if (estado) { w.push('estado = ?'); p.push(estado); }
   if (cuentaId) { w.push('cuenta_id = ?'); p.push(Number(cuentaId)); }
   if (terminalId) { w.push('terminal_id = ?'); p.push(Number(terminalId)); }
@@ -203,5 +213,5 @@ const turnoDeTerminal = async (terminalId) => {
 Cuentas.alDesactivar(async (cuentaId) => (await abiertoDe(cuentaId)) ? { bloquea: 'La caja tiene un turno abierto: cerralo antes de desactivarla.' } : null);
 
 module.exports = {
-  CON_TURNO, servicios, crearServicio, actualizarServicio, servicioDe, vista, fila, abiertoDe, obtener, listar, abrir, movimientoManual, paraCobro, paraContramovimiento, turnoDeTerminal, llevaTurno,
+  condicionTurnos, turnoEnAlcance, CON_TURNO, servicios, crearServicio, actualizarServicio, servicioDe, vista, fila, abiertoDe, obtener, listar, abrir, movimientoManual, paraCobro, paraContramovimiento, turnoDeTerminal, llevaTurno,
 };

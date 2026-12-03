@@ -28,7 +28,7 @@ const formatFecha = (fecha) => (fecha ? new Date(fecha).toLocaleString('es-AR', 
 const formatMoneda = (n) => `$${Number(n).toFixed(2)}`;
 
 const linea = (doc) => {
-  doc.moveTo(MARGEN, doc.y).lineTo(ANCHO - MARGEN, doc.y).stroke();
+  doc.moveTo(doc.page.margins.left, doc.y).lineTo(doc.page.width - doc.page.margins.left, doc.y).stroke();
   doc.moveDown(0.5);
 };
 
@@ -61,11 +61,14 @@ const armarUrlQr = (factura) => {
 // impresora de mostrador que ya usa el local.
 // `copia`: 'ORIGINAL' para la impresión al cerrar la cuenta, 'DUPLICADO' cuando se reimprime desde
 // el historial (ver facturaController.getPdf vs ticketController.ticketCuentaMesa).
-const generarFacturaPDF = async (res, factura, { items = [], copia = 'ORIGINAL' } = {}) => {
+const generarFacturaPDF = async (res, factura, { items = [], copia = 'ORIGINAL', formato = 'ticket' } = {}) => {
   const qrBuffer = await QRCode.toBuffer(armarUrlQr(factura), { margin: 1, width: 130 });
 
   const alto = Math.max(520, 390 + items.length * 26);
-  const doc = new PDFDocument({ size: [ANCHO, alto], margin: MARGEN });
+  const a4 = formato === 'a4';
+  const doc = new PDFDocument(a4 ? { size: 'A4', margin: 48 } : { size: [ANCHO, alto], margin: MARGEN });
+  const izq = doc.page.margins.left;
+  const util = doc.page.width - izq * 2;
 
   res.setHeader('Content-Type', 'application/pdf');
   res.setHeader('Content-Disposition', `inline; filename="factura-${factura.id}.pdf"`);
@@ -107,11 +110,11 @@ const generarFacturaPDF = async (res, factura, { items = [], copia = 'ORIGINAL' 
   if (items.length) {
     doc.fontSize(8);
     for (const item of items) {
-      doc.font('Helvetica-Bold').text(item.nombre, MARGEN, doc.y, { width: ANCHO_UTIL });
+      doc.font('Helvetica-Bold').text(item.nombre, izq, doc.y, { width: util });
       doc.font('Helvetica');
       const y = doc.y;
-      doc.text(`${item.cantidad} x ${formatMoneda(item.precio_unitario)}`, MARGEN, y, { width: ANCHO_UTIL * 0.55 });
-      doc.text(formatMoneda(item.subtotal), MARGEN, y, { width: ANCHO_UTIL, align: 'right' });
+      doc.text(`${item.cantidad} x ${formatMoneda(item.precio_unitario)}`, izq, y, { width: util * 0.55 });
+      doc.text(formatMoneda(item.subtotal), izq, y, { width: util, align: 'right' });
       doc.moveDown(0.4);
     }
     linea(doc);
@@ -139,7 +142,7 @@ const generarFacturaPDF = async (res, factura, { items = [], copia = 'ORIGINAL' 
   // texto siguiente termina superpuesto con la parte inferior del código.
   const qrTamano = 100;
   const qrY = doc.y;
-  doc.image(qrBuffer, (ANCHO - qrTamano) / 2, qrY, { width: qrTamano });
+  doc.image(qrBuffer, (doc.page.width - qrTamano) / 2, qrY, { width: qrTamano });
   doc.y = qrY + qrTamano + 10;
 
   doc.fontSize(8).text('¡Gracias por su visita!', { align: 'center' });

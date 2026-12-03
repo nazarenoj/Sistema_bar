@@ -4,6 +4,7 @@ Solo lo que falta de verdad. Lo resuelto está en el historial de commits y en `
 
 ## Bloqueado por algo externo
 
+- **Servicio de lectura de comprobantes** (Usuarios RF15): se hará más adelante con un paquete ya generado con Claude en otro proyecto. La pantalla para configurarlo se quitó; la API (`/api/lectura-comprobantes`) sigue.
 - **Pantallas (React)**: Financiero, Compras, Ventas Online (panel de administración) y Contable tienen pantallas armadas con la configuración de `Modulo`; no hay pantallas propias para la tienda pública `/tienda/<código>` (la usan los clientes finales), ni cargas guiadas de líneas (asientos manuales, apertura) ni de documentos con foto/archivo. Falta probarlas con datos reales en el navegador.
 - **Cliente de ARCA para constatar comprobantes recibidos** (Compras): el servicio es enchufable (`src/services/constatacionService.js`, `usarTransporte`) pero no hay cliente real; hace falta el certificado y las credenciales de producción. Mientras, todo comprobante queda «pendiente de constatar» (se reintenta solo cada hora cuando haya cliente).
 - **Mercado Pago** (Ventas Online): está implementado detrás de una interfaz y probado con una pasarela simulada; falta probarlo con las credenciales de prueba reales. Las credenciales se guardan en la base de la instancia sin cifrar.
@@ -16,6 +17,7 @@ Solo lo que falta de verdad. Lo resuelto está en el historial de commits y en `
 - **Cupón no acumulable con una promoción**: el ítem conserva su promoción y queda fuera del cupón, en vez de elegir el menor precio final entre ambos.
 - **Pesables**: el ajuste de Stock al peso real parte de que el pesable se descuenta en kilos en la unidad de Stock (la venta lo descuenta como 1 y el pesaje corrige la diferencia).
 - **Transportistas** (ONL-ENVIOS-TRANSPORTISTA): apagada y sin implementación por decisión de proyecto; solo retiro y delivery propio.
+- **Sucursales creadas desde la aplicación**: nacen sin carta ni clientes (no se copian), sin facturación electrónica (el punto de venta y el certificado se cargan en `instancias.json`) y sin copias de seguridad programadas con clave propia; la Casa Central solo ve días terminados; la revisión diaria recalcula hasta un año atrás (cambios más viejos no se toman) y no se midió cuánto tarda con un año de datos reales. Si un alta falla, la base a medio crear queda en el servidor y la borra el proveedor. Los informes aparecen al volver a entrar a la pantalla después de crear la primera. No se probó en el servidor real ni con Contable iniciado en una sucursal.
 - **Devolución sin efecto** (Compras EX24): un egreso anulado en Stock antes del vínculo no existe porque Stock no anula egresos.
 
 ## Contable: lo que no se informa o se aproxima
@@ -35,3 +37,11 @@ Solo lo que falta de verdad. Lo resuelto está en el historial de commits y en `
 - Con la misma zona horaria que la base: sin `TZ=UTC` si MySQL corre en hora local. Después de las 21:00 hora de Argentina conviene volver a correr la suite.
 - El servicio `MySQL80` de esta máquina no arranca sin administrador; se levanta un `mysqld` descartable (`--initialize-insecure`, puerto 3306) en una carpeta temporal.
 - Las pruebas de Ventas Online simulan ARCA (`test/ayudas_online.js`); sin eso cada pedido pagado espera su tiempo máximo.
+
+## Alcances de datos (Usuarios RF03, Ventas RN23)
+
+- RN23 pide que quien no tiene permiso para ver todas las ventas vea solo las propias o las de su turno o caja; hoy es al revés: se ve todo hasta que se asigna el alcance.
+- **Depósito** no filtra: fotos de ingreso y devoluciones a proveedor (Stock), trazabilidad, porciones, diferencias de integración ni los indicadores de Stock; tampoco limita de qué depósito descuenta una venta.
+- **Caja y turno** no filtran: gastos, cheques, transferencias, acreditaciones y conciliación (Financiero). Un remito no pasa por caja: con esos alcances cada uno ve los suyos.
+- El alcance limita consultas; devolver o regularizar una venta ajena sigue dependiendo solo del permiso.
+- El tipo «otro» se guarda por API y no lo usa ningún módulo.

@@ -2,7 +2,7 @@ const pool = require('../config/db');
 const registro = require('../instancias/registro');
 const Funciones = require('../funciones/servicio');
 const Modulos = require('../modulos/registro');
-const Permiso = require('../models/permisoModel');
+const Alcance = require('../middleware/requiereAlcance');
 
 // Tablero de indicadores (Usuarios RF19, RN34 a RN37, EX19). Servicio de plataforma de solo lectura: cada módulo registra sus indicadores
 // con su módulo, función y permiso, y es el dueño de la fórmula (`calcular`). El tablero muestra solo los de módulos instalados, funciones
@@ -47,12 +47,12 @@ const visible = async (def, ctx) => {
 };
 
 const conLimite = (p) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error('tardó demasiado')), LIMITE_MS).unref())]);
-const calcular = async (def, desde, hasta, usuarioId) => {
-  const k = `${registro.actual().codigo}|${def.id}|${desde}|${hasta}|${usuarioId ?? '*'}`;
+const calcular = async (def, desde, hasta, usuarioId, alcance = null, userId = null) => {
+  const k = `${registro.actual().codigo}|${def.id}|${desde}|${hasta}|${usuarioId ?? '*'}|${alcance ? userId : '*'}`;
   const previo = cache.get(k);
   if (previo && Date.now() - previo.t < CACHE_MS) return previo.r;
   try {
-    const r = { ...(await conLimite(def.calcular({ desde, hasta, usuarioId }))), calculado_en: new Date().toISOString() };
+    const r = { ...(await conLimite(def.calcular({ desde, hasta, usuarioId, alcance }))), calculado_en: new Date().toISOString() };
     cache.set(k, { t: Date.now(), r });
     return r;
   } catch (err) {
@@ -73,8 +73,9 @@ const disponibles = async (ctx) => {
   return todos;
 };
 const contexto = async (userId, permisos) => {
-  const alcances = await Permiso.alcancesDe(userId);
-  return { esAdmin: permisos.esAdmin, niveles: permisos.niveles, soloPropias: alcances.some((a) => a.tipo === 'propias') };
+  const alcances = await Alcance.alcancesDe(userId, permisos.esAdmin);
+  // «propias» llega al indicador como usuarioId; turno y caja, como condición sobre las ventas.
+  return { esAdmin: permisos.esAdmin, niveles: permisos.niveles, soloPropias: alcances.propias, alcance: await Alcance.condicionVentas(userId, permisos.esAdmin, { propias: false }) };
 };
 
 const tablero = async (userId, permisos, { periodo } = {}) => {
@@ -88,9 +89,10 @@ const tablero = async (userId, permisos, { periodo } = {}) => {
   const r = rangos(per);
   const items = await Promise.all(lista.map(async (d) => {
     const usuarioId = d.alcance && ctx.soloPropias ? userId : null;
-    const actual = await calcular(d, ...r.actual, usuarioId);
+    const alcance = d.alcance ? ctx.alcance : null;
+    const actual = await calcular(d, ...r.actual, usuarioId, alcance, userId);
     const item = { id: d.id, nombre: d.nombre, modulo: d.modulo, unidad: d.unidad ?? null, alcance_propias: !!usuarioId, ...actual };
-    if (d.comparable) item.comparacion = comparar(actual, await calcular(d, ...r.anterior, usuarioId));
+    if (d.comparable) item.comparacion = comparar(actual, await calcular(d, ...r.anterior, usuarioId, alcance, userId));
     return item;
   }));
   return { periodo: per, desde: r.actual[0], hasta: r.actual[1], indicadores: items };

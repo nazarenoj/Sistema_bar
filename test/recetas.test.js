@@ -184,13 +184,13 @@ test('Stock.RN51/EX35: una devolución nunca se aplica antes que la venta origin
   assert.deepEqual((await movs('producto', p.id)).filter((m) => m.documento === doc).map((m) => m.tipo), ['venta', 'devolucion']);
 });
 
-test('Stock.RF07: el descuento de una silla que se cierra sola y el de la cuenta no se duplican; una venta no fiscal lleva la marca (RN88)', async () => {
+test('Stock.RF07: el descuento de una silla que se cobra sola y el de la cuenta no se duplican; una venta no fiscal lleva la marca (RN88)', async () => {
   const p = await producto('Medialuna común', { stock: 30 });
   const mesa = (await api('POST', '/api/mesas', { token, body: { numero_mesa: ++n, salon_id: 1 } })).json;
   const s1 = (await api('POST', '/api/pedidos', { token, body: { mesa_id: mesa.id } })).json;
   const s2 = (await api('POST', '/api/pedidos', { token, body: { mesa_id: mesa.id } })).json;
   for (const [pedido, cantidad] of [[s1, 2], [s2, 3]]) await api('POST', `/api/pedidos/${pedido.id}/productos`, { token, body: { productos: [{ producto_id: p.id, cantidad }] } });
-  const c1 = await api('POST', `/api/pedidos/${s1.id}/cerrar`, { token, headers: { 'X-ID-Solicitud': `silla-rec-${++k}-abcdef` }, body: {} });
+  const c1 = await api('POST', `/api/pedidos/${s1.id}/cerrar`, { token, headers: { 'X-ID-Solicitud': `silla-rec-${++k}-abcdef` }, body: { metodo_pago: 'efectivo' } });
   assert.equal(c1.status, 200, JSON.stringify(c1.json));
   await esperarMensajes(pool);
   assert.equal(await stockDe('producto', p.id), 28); // solo lo de la silla cerrada
@@ -199,5 +199,5 @@ test('Stock.RF07: el descuento de una silla que se cierra sola y el de la cuenta
   await esperarMensajes(pool);
   assert.equal(await stockDe('producto', p.id), 25); // los 3 de la otra silla; los 2 de la primera no se descuentan de nuevo
   const ventas = (await movs('producto', p.id)).filter((m) => m.tipo === 'venta');
-  assert.deepEqual(ventas.map((m) => [m.documento_tipo, m.venta_no_fiscal]), [['pedido', 0], ['venta', 1]]);
+  assert.deepEqual(ventas.map((m) => [m.documento_tipo, m.venta_no_fiscal]), [['venta', 0], ['venta', 1]]);
 });

@@ -26,7 +26,11 @@ router.put('/:id/activo', ...EDITAR, manejar(async (req, res) => res.json(await 
 router.get('/menu', ...VER, manejar(async (req, res) => res.json(await Alergenos.menu({ excluir: String(req.query.excluir ?? '').split(',').map((s) => s.trim()).filter(Boolean) }))));
 
 // Alérgenos de un artículo (con los derivados de Stock si están) y su declaración manual.
-router.get('/articulos/:productoId', ...VER, manejar(async (req, res) => res.json(await Alergenos.calcularLinea(require('../config/db'), Number(req.params.productoId), []))));
+router.get('/articulos/:productoId', ...VER, manejar(async (req, res) => {
+  const db = require('../config/db');
+  const id = Number(req.params.productoId);
+  res.json({ ...(await Alergenos.calcularLinea(db, id, [])), declarados: await Alergenos.declaradosArticulo(db, id) });
+}));
 router.put('/articulos/:productoId', ...EDITAR, manejar(async (req, res) => {
   const r = await Alergenos.declararArticulo(Number(req.params.productoId), req.body.alergenos);
   await auditar(req, { modulo: 'ventas', accion: 'alergenos_articulo', entidad: 'producto', entidad_id: req.params.productoId, detalle: r.map((a) => a.codigo).join(',') || 'sin alérgenos' });

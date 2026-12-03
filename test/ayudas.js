@@ -5,6 +5,7 @@
 // DB_PASSWORD y DB_PORT del entorno (o del .env). Por seguridad se niegan a correr contra un
 // servidor que no sea local, salvo que se defina TEST_PERMITIR_REMOTO=1.
 process.env.NODE_ENV = 'test';
+process.env.MODULOS_POR_API = '1'; // las pruebas instalan módulos por la API; en producción está cerrada
 process.env.INSTANCIAS_FILE = 'no-existe.json'; // la prueba usa la instancia única por defecto
 process.env.LOG_LEVEL = 'error'; // las pruebas no ensucian logs/ ni la consola
 require('dotenv').config();

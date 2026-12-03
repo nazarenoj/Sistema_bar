@@ -3,13 +3,15 @@ const pool = require('../config/db');
 const Funciones = require('../funciones/servicio');
 const Modulos = require('../modulos/registro');
 const Notificacion = require('../models/notificacionModel');
+const { cifrar, descifrar } = require('../utils/secretos');
 const { version: VERSION } = require('../../package.json');
 
 // Consolidación de sucursales (Usuarios RF20, RN38 a RN44, EX20 a EX25). Cada módulo registra el paquete que publica; la sucursal los
 // firma con Ed25519 y la Casa Central los importa de solo lectura, idempotente y con control de faltantes. No sincroniza usuarios,
 // clientes ni catálogo: los paquetes llevan solo importes y cantidades agregados (RN41).
-// shortcut: la clave privada de la sucursal vive en su base (sin cifrar); guardarla cifrada con la clave de las copias si se endurece. El
-// envío automático es un POST con reintento; sin cola de mensajes aparte.
+// La clave privada de la sucursal se guarda cifrada con la clave del servidor (utils/secretos).
+// Si esa clave cambia, la firma queda ilegible: se genera un par nuevo y se carga la pública en la Casa Central. El envío automático es un
+// POST con reintento; sin cola de mensajes aparte.
 class ConsolidacionInvalida extends Error {}
 const invalida = (m, status = 400, codigo) => Object.assign(new ConsolidacionInvalida(m), { status, codigo });
 const generadores = new Map(); // modulo -> { funcion?, generar(periodo) -> contenido agregado }
@@ -22,7 +24,23 @@ const canonico = (v) => JSON.stringify(v, (k, x) => (x && typeof x === 'object' 
 const huellaDe = (contenido) => crypto.createHash('sha256').update(canonico(contenido)).digest('hex');
 const firmado = (s) => canonico({ sucursal: s.sucursal, modulo: s.modulo, periodo: s.periodo, version: s.version, version_sistema: s.version_sistema, huella: s.huella });
 
-const config = async () => (await pool.query('SELECT * FROM consolidacion_config WHERE id = 1'))[0][0];
+const config = async () => {
+  const c = (await pool.query('SELECT * FROM consolidacion_config WHERE id = 1'))[0][0];
+  if (c.clave_privada?.startsWith('-----')) { // guardada sin cifrar por una versión anterior
+    c.clave_privada = cifrar(c.clave_privada);
+    await pool.query('UPDATE consolidacion_config SET clave_privada = ? WHERE id = 1', [c.clave_privada]);
+  }
+  return c;
+};
+const ILEGIBLE = 'No se puede leer la clave de firma: cambió la clave del servidor (JWT_SECRET o CODIGO_PEPPER). Generá una nueva y cargala en la Casa Central.';
+const clavePrivada = (c) => {
+  try { return descifrar(c.clave_privada); } catch { throw invalida(ILEGIBLE, 409, 'CLAVE_ILEGIBLE'); }
+};
+const legible = (c) => { try { clavePrivada(c); return true; } catch { return false; } };
+const nuevoPar = () => {
+  const par = crypto.generateKeyPairSync('ed25519');
+  return { publica: par.publicKey.export({ type: 'spki', format: 'pem' }), privada: par.privateKey.export({ type: 'pkcs8', format: 'pem' }) };
+};
 const codigoInstancia = async () => (await pool.query('SELECT codigo_instancia AS c FROM configuracion_instancia WHERE id = 1'))[0][0]?.c;
 
 // RN38: marcar la instancia requiere el permiso (lo pide la ruta) y queda auditado allá. Genera el par de claves al ser sucursal.
@@ -33,33 +51,69 @@ const configurar = async ({ sucursal, casa_central, destino_url }) => {
   const c = await config();
   let { clave_publica: pub, clave_privada: priv } = c;
   if (sucursal && !pub) {
-    const par = crypto.generateKeyPairSync('ed25519');
-    pub = par.publicKey.export({ type: 'spki', format: 'pem' });
-    priv = par.privateKey.export({ type: 'pkcs8', format: 'pem' });
+    const par = nuevoPar();
+    pub = par.publica;
+    priv = cifrar(par.privada);
   }
   await pool.query('UPDATE consolidacion_config SET es_sucursal = ?, es_casa_central = ?, clave_publica = ?, clave_privada = ?, destino_url = ? WHERE id = 1', [sucursal ? 1 : 0, casa_central ? 1 : 0, pub, priv, destino_url || null]);
   return estado();
 };
-const estado = async () => { const c = await config(); return { codigo: await codigoInstancia(), sucursal: !!c.es_sucursal, casa_central: !!c.es_casa_central, clave_publica: c.clave_publica, destino_url: c.destino_url }; };
+const estado = async () => { const c = await config(); return { codigo: await codigoInstancia(), sucursal: !!c.es_sucursal, casa_central: !!c.es_casa_central, clave_publica: c.clave_publica, clave_legible: c.clave_privada ? legible(c) : null, destino_url: c.destino_url }; };
+
+// Par de firma nuevo (el anterior se perdió o ya no es confiable). Los paquetes publicados se vuelven a firmar: el contenido no cambia.
+const regenerarClave = async () => {
+  if (!(await config()).es_sucursal) throw invalida('Esta instancia no está marcada como sucursal.', 409);
+  const par = nuevoPar();
+  const conn = await pool.getConnection();
+  let firmados = 0;
+  try {
+    await conn.beginTransaction();
+    await conn.query('UPDATE consolidacion_config SET clave_publica = ?, clave_privada = ? WHERE id = 1', [par.publica, cifrar(par.privada)]);
+    for (const p of (await conn.query('SELECT id, sobre FROM paquetes_publicados FOR UPDATE'))[0]) {
+      const sobre = JSON.parse(p.sobre);
+      sobre.firma = crypto.sign(null, Buffer.from(firmado(sobre)), par.privada).toString('base64');
+      await conn.query('UPDATE paquetes_publicados SET sobre = ? WHERE id = ?', [JSON.stringify(sobre), p.id]);
+      firmados++;
+    }
+    await conn.commit();
+  } catch (err) { await conn.rollback(); throw err; } finally { conn.release(); }
+  await Notificacion.resolverPorClave('consol-clave-ilegible', 'Se generó una clave de firma nueva');
+  return { ...(await estado()), paquetes_vueltos_a_firmar: firmados };
+};
+
+// Avisa sin esperar a que alguien intente publicar.
+const vigilarClave = async () => {
+  const c = await config();
+  if (c.es_sucursal && c.clave_privada && !legible(c))
+    await Notificacion.crear({ modulo: 'usuarios', tipo: 'consolidacion_clave', severidad: 'alta', roles: ['administrador'], clave: 'consol-clave-ilegible', mensaje: ILEGIBLE });
+  else await Notificacion.resolverPorClave('consol-clave-ilegible', 'La clave de firma se lee bien');
+};
 
 // ---------- Sucursal: generar y enviar ----------
+// RN43: no se publica lo que no está instalado o tiene la función apagada.
+const modulosPublicables = async () => {
+  const r = [];
+  for (const [mod, def] of generadores) if ((await Modulos.estaInstalado(mod)) && (!def.funcion || (await Funciones.estaActiva(def.funcion)))) r.push(mod);
+  return r;
+};
 const publicar = async ({ periodo, modulo } = {}) => {
   const c = await config();
   if (!c.es_sucursal) throw invalida('Esta instancia no está marcada como sucursal.', 409);
   if (!esFecha(periodo)) throw invalida('El período va como AAAA-MM-DD.');
   if (new Date(`${periodo}T00:00:00`) >= new Date(new Date().toDateString())) throw invalida('El período tiene que haber terminado: el paquete es del cierre.', 409);
   const codigo = await codigoInstancia();
+  const privada = clavePrivada(c);
   const hechos = [];
-  for (const [mod, def] of generadores) {
+  for (const mod of await modulosPublicables()) {
     if (modulo && mod !== modulo) continue;
-    if (!(await Modulos.estaInstalado(mod)) || (def.funcion && !(await Funciones.estaActiva(def.funcion)))) continue; // RN43: no se publica lo que no está instalado
+    const def = generadores.get(mod);
     const contenido = await def.generar(periodo);
     const huella = huellaDe(contenido);
     const [[ult]] = await pool.query('SELECT version, huella FROM paquetes_publicados WHERE modulo = ? AND periodo = ? ORDER BY version DESC LIMIT 1', [mod, periodo]);
     if (ult?.huella === huella) { hechos.push({ modulo: mod, periodo, version: ult.version, nuevo: false }); continue; } // idempotente: mismo contenido, mismo paquete
     const version = (ult?.version ?? 0) + 1;
     const cuerpo = { sucursal: codigo, modulo: mod, periodo, version, version_sistema: VERSION, huella };
-    const firma = crypto.sign(null, Buffer.from(firmado(cuerpo)), c.clave_privada).toString('base64');
+    const firma = crypto.sign(null, Buffer.from(firmado(cuerpo)), privada).toString('base64');
     const id_paquete = `${codigo}-${mod}-${periodo}-v${version}`;
     await pool.query('INSERT INTO paquetes_publicados (id_paquete, modulo, periodo, version, huella, sobre) VALUES (?, ?, ?, ?, ?, ?)',
       [id_paquete, mod, periodo, version, huella, JSON.stringify({ id_paquete, ...cuerpo, contenido, firma })]);
@@ -95,20 +149,40 @@ const enviarPendientes = async () => {
 };
 
 // ---------- Casa Central: sucursales e importación ----------
+// Pegada desde la pantalla pierde los saltos de línea: se rearma desde el base64.
+const clavePublica = (texto) => {
+  try {
+    const base64 = String(texto).replace(/-----(BEGIN|END) PUBLIC KEY-----|\s/g, '');
+    return crypto.createPublicKey({ key: Buffer.from(base64, 'base64'), format: 'der', type: 'spki' }).export({ type: 'spki', format: 'pem' });
+  } catch { throw invalida('La clave de verificación de firma no es una clave pública válida.'); }
+};
 const registrarSucursal = async ({ codigo, nombre, clave_publica, modulos, desde }) => {
   if (!/^[A-Z0-9]{2,10}$/.test(codigo ?? '')) throw invalida('El código de la sucursal son 2 a 10 letras mayúsculas o números.');
   if (typeof nombre !== 'string' || !nombre.trim()) throw invalida('El nombre es obligatorio.');
-  try { crypto.createPublicKey(clave_publica); } catch { throw invalida('La clave de verificación de firma no es una clave pública válida.'); }
+  const pem = clavePublica(clave_publica);
   if (!Array.isArray(modulos) || !modulos.length) throw invalida('Indicá los módulos que publica la sucursal.');
   if (desde !== undefined && !esFecha(desde)) throw invalida('"desde" va como AAAA-MM-DD.');
   try {
-    await pool.query('INSERT INTO sucursales (codigo, nombre, clave_publica, modulos, desde) VALUES (?, ?, ?, ?, ?)', [codigo, nombre.trim(), clave_publica, modulos.join(','), desde ?? new Date().toISOString().slice(0, 10)]);
+    await pool.query('INSERT INTO sucursales (codigo, nombre, clave_publica, modulos, desde) VALUES (?, ?, ?, ?, ?)', [codigo, nombre.trim(), pem, modulos.join(','), desde ?? new Date().toISOString().slice(0, 10)]);
   } catch (err) { if (err.code === 'ER_DUP_ENTRY') throw invalida('Ya hay una sucursal con ese código.', 409); throw err; }
   return (await sucursales()).find((s) => s.codigo === codigo);
 };
 const sucursales = async () => (await pool.query('SELECT id, codigo, nombre, modulos, activa, desde FROM sucursales ORDER BY codigo'))[0].map((s) => ({ ...s, activa: !!s.activa, modulos: s.modulos.split(',') }));
 const activarSucursal = async (codigo, activa) => {
   const [r] = await pool.query('UPDATE sucursales SET activa = ? WHERE codigo = ?', [activa ? 1 : 0, codigo]);
+  if (!r.affectedRows) throw invalida('Sucursal no encontrada.', 404);
+  return (await sucursales()).find((s) => s.codigo === codigo);
+};
+
+// Sucursal del mismo servidor: su clave y sus módulos se leen de su propia base.
+const actualizarSucursal = async (codigo, { clave_publica, modulos }) => {
+  await pool.query('UPDATE sucursales SET clave_publica = ?, modulos = ? WHERE codigo = ?', [clave_publica, modulos.join(','), codigo]);
+};
+// Antes de entregar un paquete local, el módulo puede dejar lista a la Casa Central (Contable: equivalencias de cuentas iguales).
+const prepararImportacion = async (sobre) => generadores.get(sobre.modulo)?.preparar?.(sobre);
+
+const cambiarClaveSucursal = async (codigo, texto) => {
+  const [r] = await pool.query('UPDATE sucursales SET clave_publica = ? WHERE codigo = ?', [clavePublica(texto), codigo]);
   if (!r.affectedRows) throw invalida('Sucursal no encontrada.', 404);
   return (await sucursales()).find((s) => s.codigo === codigo);
 };
@@ -247,7 +321,31 @@ const informeStock = async ({ desde, hasta, sucursal }) => {
   };
 };
 
+const informeFinanciero = async ({ desde, hasta, sucursal }) => {
+  await rango(desde, hasta);
+  if (!(await Modulos.estaInstalado('financiero'))) throw invalida('Esta instancia no tiene Financiero instalado: el informe no está disponible.', 404); // EX25
+  const filas = await paquetesDe('financiero', desde, hasta, sucursal);
+  const r2 = (x) => Math.round(x * 100) / 100;
+  const mov = new Map(), ultima = new Map(), diferencias = [];
+  for (const f of filas) {
+    for (const m of f.contenido.movimientos) {
+      const k = [f.sucursal, m.cuenta, m.tipo, m.categoria, m.moneda].join('|');
+      const a = mov.get(k) ?? { sucursal: f.sucursal, cuenta: m.cuenta, tipo: m.tipo, categoria: m.categoria, moneda: m.moneda, importe: 0, cantidad: 0 };
+      a.importe = r2(a.importe + m.importe); a.cantidad += m.cantidad; mov.set(k, a);
+    }
+    if (!ultima.has(f.sucursal) || ultima.get(f.sucursal).periodo < f.periodo) ultima.set(f.sucursal, f);
+    diferencias.push(...f.contenido.diferencias_de_caja.map((d) => ({ sucursal: f.sucursal, fecha: f.periodo, ...d })));
+  }
+  return {
+    desde, hasta,
+    movimientos: [...mov.values()],
+    saldos: [...ultima.values()].flatMap((f) => f.contenido.saldos_cierre.map((x) => ({ sucursal: f.sucursal, al: f.periodo, ...x }))),
+    diferencias,
+    incompleto: await incompletos('financiero', desde, hasta, sucursal),
+  };
+};
+
 module.exports = {
-  ConsolidacionInvalida, registrarPaquete, configurar, estado, publicar, publicados, sobreDe, usarEnvio, enviarPendientes,
+  ConsolidacionInvalida, modulosPublicables, actualizarSucursal, prepararImportacion, informeFinanciero, regenerarClave, vigilarClave, cambiarClaveSucursal, registrarPaquete, configurar, estado, publicar, publicados, sobreDe, usarEnvio, enviarPendientes,
   registrarSucursal, sucursales, activarSucursal, importar, reintentarPendientes, recibidos, control, informeVentas, informeStock, canonico, huellaDe, firmado,
 };

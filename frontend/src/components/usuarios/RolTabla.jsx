@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from 'react'
+import useEscape from '../../hooks/useEscape'
 import * as api from '../../api'
 import Spinner from '../Spinner'
 
@@ -68,6 +69,7 @@ export default function RolTabla({ addToast, confirm }) {
 }
 
 function RolModal({ rol, catalogo, onClose, onSaved, addToast }) {
+  useEscape(onClose)
   const [nombre, setNombre] = useState(rol?.nombre ?? '')
   const [permisos, setPermisos] = useState(rol?.permisos ?? {})
   const [error, setError] = useState('')

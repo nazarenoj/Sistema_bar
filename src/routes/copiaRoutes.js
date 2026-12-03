@@ -26,6 +26,12 @@ router.post('/', manejar(async (req, res) => {
   await auditar(req, { modulo: 'copias', accion: 'generar', entidad: 'copia', entidad_id: String(c.id), detalle: c.nombre });
   res.status(201).json(c);
 }));
+router.get('/programacion', manejar(async (req, res) => res.json(await Copias.programacion())));
+router.put('/programacion', manejar(async (req, res) => {
+  const r = await Copias.configurarProgramacion(req.body ?? {});
+  await auditar(req, { modulo: 'copias', accion: 'programacion', entidad: 'copias', entidad_id: '1', detalle: JSON.stringify(r) });
+  res.json(r);
+}));
 // Destino externo (USU-NUBE, RF23): la configuración y el reenvío de lo que quedó en cola.
 router.get('/destino', requiereFuncion('USU-NUBE'), manejar(async (req, res) => res.json(await Copias.destinoExterno())));
 router.put('/destino', requiereFuncion('USU-NUBE'), manejar(async (req, res) => {

@@ -87,9 +87,10 @@ const obtener = async (id) => {
 };
 
 // Cola de una terminal: las que aún no se imprimieron (EX08), por sector. `todas` incluye las ya impresas.
-const listar = async ({ sector_id, estado, pendientes, mesa_id } = {}) => {
+const listar = async ({ sector_id, estado, pendientes, mesa_id } = {}, sectores = null) => {
   const donde = [];
   const params = [];
+  if (sectores) { donde.push('c.sector_id IN (?)'); params.push(sectores.length ? sectores : [0]); } // alcance de sector
   if (sector_id !== undefined) { donde.push(sector_id === 'sin' ? 'c.sector_id IS NULL' : 'c.sector_id = ?'); if (sector_id !== 'sin') params.push(sector_id); }
   if (estado) { donde.push('c.estado = ?'); params.push(estado); }
   if (pendientes === '1') donde.push("c.impresa_at IS NULL AND c.estado = 'emitida'");

@@ -6,6 +6,7 @@ import RolTabla from './RolTabla'
 import AuditoriaTabla from './AuditoriaTabla'
 import FuncionTabla from './FuncionTabla'
 import IntegracionTabla from './IntegracionTabla'
+import Alcances from './Alcances'
 import { can } from '../../api'
 
 const TABS = [
@@ -13,6 +14,7 @@ const TABS = [
   { id: 'terminales', label: 'Terminales' },
   { id: 'sesiones', label: 'Sesiones abiertas' },
   { id: 'roles', label: 'Roles y permisos', permiso: 'usuarios.roles.gestionar' },
+  { id: 'alcances', label: 'Alcances', permiso: 'usuarios.roles.gestionar' },
   { id: 'funciones', label: 'Funciones', soloAdmin: true },
   { id: 'integracion', label: 'Integración', permiso: 'integracion.pendientes.ver' },
   { id: 'auditoria', label: 'Auditoría', permiso: 'auditoria.ver' },
@@ -40,9 +42,10 @@ export default function UsuariosPanel({ addToast, confirm, usuario }) {
       {tab === 'usuarios' && <UsuarioTabla addToast={addToast} confirm={confirm} usuario={usuario} />}
       {tab === 'terminales' && <TerminalTabla addToast={addToast} />}
       {tab === 'roles' && <RolTabla addToast={addToast} confirm={confirm} />}
+      {tab === 'alcances' && <Alcances addToast={addToast} confirm={confirm} usuario={usuario} />}
       {tab === 'funciones' && <FuncionTabla addToast={addToast} confirm={confirm} />}
       {tab === 'integracion' && <IntegracionTabla addToast={addToast} usuario={usuario} />}
-      {tab === 'auditoria' && <AuditoriaTabla addToast={addToast} />}
+      {tab === 'auditoria' && <AuditoriaTabla addToast={addToast} usuario={usuario} />}
       {tab === 'sesiones' && <SesionTabla addToast={addToast} confirm={confirm} />}
     </div>
   )

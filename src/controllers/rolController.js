@@ -156,6 +156,8 @@ const guardarAccesos = async (req, res) => {
     if (alcances !== undefined) {
       if (!Array.isArray(alcances) || alcances.some((a) => !TIPOS_ALCANCE.includes(a?.tipo) || (a.valor != null && String(a.valor).length > 60)))
         return res.status(400).json({ error: `"alcances" debe ser una lista de { tipo, valor } con tipo: ${TIPOS_ALCANCE.join(', ')}.` });
+      if (alcances.some((a) => ['caja', 'deposito', 'sector'].includes(a.tipo) && !/^[1-9]\d*$/.test(String(a.valor ?? ''))))
+        return res.status(400).json({ error: 'En un alcance de caja, depósito o sector, "valor" es su número.' });
       nuevo.alcances = alcances;
     }
 

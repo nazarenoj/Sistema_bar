@@ -105,7 +105,7 @@ test('Ventas.EX50/RN66: sobre un pedido cerrado o movido se rechaza con el estad
   const mv = await op(mozo2, 'mover_mesa', { pedido_id, datos: { mesa_id: destino.id } });
   assert.equal(mv.json.estado, 'aplicada', JSON.stringify(mv.json));
   assert.equal((await op(mozo1, 'cobrar', { pedido_id, datos: { metodo_pago: 'efectivo' } })).json.estado, 'rechazada'); // cobro no habilitado en el dispositivo
-  const cierre = await api('POST', `/api/pedidos/${pedido_id}/cerrar`, { token, headers: { 'X-ID-Solicitud': `cierre-mov-${++k}-abcdef` } });
+  const cierre = await api('POST', `/api/pedidos/${pedido_id}/cerrar`, { token, headers: { 'X-ID-Solicitud': `cierre-mov-${++k}-abcdef` }, body: { metodo_pago: 'efectivo' } });
   assert.equal(cierre.status, 200, JSON.stringify(cierre.json));
   const tarde = await op(mozo1, 'agregar_item', { pedido_id, datos: { productos: [{ producto_id: cafe.id, cantidad: 1 }] } });
   assert.equal(tarde.json.estado, 'rechazada');

@@ -4,6 +4,7 @@ const Movimientos = require('../financiero/movimientoService');
 const { manejar } = require('../financiero/comun');
 const requiereModulo = require('../middleware/requiereModulo');
 const { requierePermiso } = require('../middleware/requierePermiso');
+const { delRequest } = require('../middleware/requiereAlcance');
 const { auditar } = require('../utils/auditar');
 
 // Destino de cada forma de pago (Financiero RF02) y consulta de movimientos (RF16).
@@ -25,7 +26,7 @@ router.delete('/destinos/:id', CONFIGURAR, manejar(async (req, res) => {
 }));
 router.get('/movimientos', requierePermiso('financiero.movimientos.ver'), manejar(async (req, res) => {
   const q = req.query;
-  res.json(await Movimientos.listar({ cuentaId: q.cuenta_id, tipo: q.tipo, desde: q.desde, hasta: q.hasta, turnoId: q.turno_id, docIdGlobal: q.venta, limite: q.limite, antesDe: q.antes_de }));
+  res.json(await Movimientos.listar({ cuentaId: q.cuenta_id, tipo: q.tipo, desde: q.desde, hasta: q.hasta, turnoId: q.turno_id, docIdGlobal: q.venta, limite: q.limite, antesDe: q.antes_de, turnos: require('../financiero/turnoService').condicionTurnos(await delRequest(req), req.usuario.sub) }));
 }));
 
 module.exports = router;
