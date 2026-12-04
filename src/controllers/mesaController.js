@@ -1,5 +1,6 @@
 const pool = require('../config/db');
 const Mesa = require('../models/mesaModel');
+const Sucursal = require('../sucursales/contexto');
 const Pedido = require('../models/pedidoModel');
 const Producto = require('../models/productoModel');
 const puertos = require('../modulos/puertos');
@@ -49,6 +50,8 @@ const create = async (req, res) => {
   } catch (err) {
     if (err.code === 'ER_DUP_ENTRY')
       return res.status(400).json({ error: `Ya existe la mesa número ${numero_mesa}.` });
+    if (err.code === 'SALON_NO_ENCONTRADO')
+      return res.status(404).json({ error: err.message });
     logger.error(`${req.method} ${req.originalUrl} - ${err.message}`, { stack: err.stack });
     res.status(500).json({ error: 'Error interno del servidor', detail: err.message });
   }
@@ -138,7 +141,7 @@ const cerrar = async (req, res, id, pedidoId = null) => {
     await conn.beginTransaction();
 
     // Bloquea la fila de la mesa para evitar cierres concurrentes
-    const [mesaRows] = await conn.query('SELECT * FROM mesas WHERE id = ? FOR UPDATE', [id]);
+    const [mesaRows] = await conn.query('SELECT * FROM mesas WHERE id = ? AND salon_id IN (SELECT id FROM salones WHERE sucursal_id = ?) FOR UPDATE', [id, await Sucursal.id()]);
     if (!mesaRows.length) {
       await conn.rollback();
       return res.status(404).json({ error: `Mesa con id ${id} no encontrada.` });
@@ -253,7 +256,7 @@ const cerrar = async (req, res, id, pedidoId = null) => {
     if (['CREDITO_BLOQUEADO', 'CREDITO_REQUIERE_AUTORIZACION', 'CREDITO_NO_RESPONDE', 'CLIENTE_NO_IDENTIFICADO', 'CUENTA_CORRIENTE_NO_DISPONIBLE', 'CANJE_NO_DISPONIBLE', 'SALDO_INSUFICIENTE', 'INSTRUMENTO_RECHAZADO', 'PREMIO_NO_DISPONIBLE', 'COTIZACION_NO_DISPONIBLE', 'SIN_TURNO_ABIERTO', 'TURNO_NO_VERIFICADO'].includes(err.codigo)) return res.status(err.status ?? 409).json({ error: err.message, codigo: err.codigo, detalle: err.detalle });
     if (err instanceof Descuentos.DescuentoInvalido) return res.status(400).json({ error: err.message, codigo: 'DESCUENTO_INVALIDO' });
     if (err instanceof Venta.PagoInvalido) return res.status(400).json({ error: err.message, codigo: err.codigo ?? 'PAGO_INVALIDO' });
-    if (err.codigo === 'SIN_CAEA') return res.status(409).json({ error: err.message, codigo: 'SIN_CAEA' });
+    if (['SIN_CAEA', 'ARCA_SIN_CONFIGURAR'].includes(err.codigo)) return res.status(409).json({ error: err.message, codigo: err.codigo });
     if (err.status === 400) return res.status(400).json({ error: err.message, codigo: 'RECEPTOR_INVALIDO' });
     logger.error(`${req.method} ${req.originalUrl} - ${err.message}`, { stack: err.stack });
     return res.status(500).json({ error: 'Error interno del servidor', detail: err.message });

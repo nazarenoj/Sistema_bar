@@ -4,6 +4,7 @@ const Pedido = require('../models/pedidoModel');
 const Terminal = require('../models/terminalModel');
 const Notificacion = require('../models/notificacionModel');
 const Comandas = require('./comandaService');
+const Sucursal = require('../sucursales/contexto');
 const PedidoCtl = require('../controllers/pedidoController');
 const MesaCtl = require('../controllers/mesaController');
 const { auditar } = require('../utils/auditar');
@@ -37,7 +38,7 @@ const delegado = async (handler, req, args) => {
 
 // Estado actual de un pedido para un rechazo: quién y cuándo (RN37).
 const pedidoParaOperar = async (pedidoId, conn = pool) => {
-  const [[p]] = await conn.query('SELECT p.id, p.estado, p.mesa_id, p.version, p.fecha_cierre, p.modalidad FROM pedidos p WHERE p.id = ?', [pedidoId]);
+  const [[p]] = await conn.query('SELECT p.id, p.estado, p.mesa_id, p.version, p.fecha_cierre, p.modalidad FROM pedidos p WHERE p.id = ? AND p.sucursal_id = ?', [pedidoId, await Sucursal.id()]);
   if (!p) throw new Rechazo('El pedido ya no existe (se anuló).', { estado: 'anulado' });
   if (p.estado !== 'activo') {
     const [[ult]] = await conn.query('SELECT u.username, o.created_at FROM movil_operaciones o LEFT JOIN users u ON u.id = o.user_id WHERE o.pedido_id = ? AND o.estado = \'aplicada\' ORDER BY o.id DESC LIMIT 1', [pedidoId]);
@@ -84,8 +85,8 @@ const operaciones = {
     return { item_id: it.id, version_item: n.version };
   }),
   anular_item: (req, op) => conItem(op, async (conn, it) => {
-    await conn.query('INSERT INTO item_anulaciones (pedido_id, producto_id, nombre, cantidad, precio_unitario, motivo, user_id) VALUES (?, ?, ?, ?, ?, ?, ?)',
-      [it.pedido_id, it.producto_id, it.nombre, it.cantidad, it.precio_unitario, op.datos?.motivo ?? null, req.usuario?.sub ?? null]);
+    await conn.query('INSERT INTO item_anulaciones (pedido_id, producto_id, nombre, cantidad, precio_unitario, motivo, user_id, sucursal_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+      [it.pedido_id, it.producto_id, it.nombre, it.cantidad, it.precio_unitario, op.datos?.motivo ?? null, req.usuario?.sub ?? null, await Sucursal.id()]);
     await Pedido.removeItem(it.id, conn);
     return { item_id: it.id, anulado: true };
   }),
@@ -127,7 +128,7 @@ const aplicar = async (req, op) => {
   const hash = huella(resto);
   const [[previa]] = await pool.query('SELECT * FROM movil_operaciones WHERE id_operacion = ?', [id_operacion]);
   if (previa) {
-    if (previa.contenido_hash !== hash) throw invalida('Esa id_operacion ya se usó con otro contenido (conflicto de idempotencia).', 409);
+    if (previa.contenido_hash !== hash || previa.sucursal_id !== await Sucursal.id()) throw invalida('Esa id_operacion ya se usó con otro contenido (conflicto de idempotencia).', 409);
     return { id_operacion, estado: previa.estado, repetida: true, motivo: previa.motivo, ...JSON.parse(previa.resultado ?? '{}') };
   }
 
@@ -143,8 +144,8 @@ const aplicar = async (req, op) => {
     resultado = { estado_actual: err.estadoActual };
   }
   try {
-    await pool.query('INSERT INTO movil_operaciones (id_operacion, terminal_id, user_id, tipo, pedido_id, contenido_hash, estado, motivo, resultado) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
-      [id_operacion, terminal.id, req.usuario?.sub ?? null, op.tipo, op.pedido_id ?? resultado?.pedido_id ?? null, hash, estado, motivo, JSON.stringify(resultado ?? {})]);
+    await pool.query('INSERT INTO movil_operaciones (id_operacion, terminal_id, user_id, tipo, pedido_id, contenido_hash, estado, motivo, resultado, sucursal_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      [id_operacion, terminal.id, req.usuario?.sub ?? null, op.tipo, op.pedido_id ?? resultado?.pedido_id ?? null, hash, estado, motivo, JSON.stringify(resultado ?? {}), await Sucursal.id()]);
   } catch (err) {
     if (err.code !== 'ER_DUP_ENTRY') throw err; // llegó el mismo ID_Operacion dos veces a la vez: gana el registro del primero
   }
@@ -155,7 +156,7 @@ const aplicar = async (req, op) => {
 
 // Estado de una operación por su ID_Operacion: el dispositivo consulta antes de reenviar (RN66).
 const estadoDe = async (idOperacion) => {
-  const [[o]] = await pool.query('SELECT estado, tipo, motivo, resultado, created_at FROM movil_operaciones WHERE id_operacion = ?', [idOperacion]);
+  const [[o]] = await pool.query('SELECT estado, tipo, motivo, resultado, created_at FROM movil_operaciones WHERE id_operacion = ? AND sucursal_id = ?', [idOperacion, await Sucursal.id()]);
   return o ? { id_operacion: idOperacion, estado: o.estado, tipo: o.tipo, motivo: o.motivo, aplicada_at: o.created_at, ...JSON.parse(o.resultado ?? '{}') } : { id_operacion: idOperacion, estado: 'desconocida' };
 };
 
@@ -163,7 +164,7 @@ const estadoDe = async (idOperacion) => {
 const conflictos = async (userId, { todos = false } = {}) => (await pool.query(
   `SELECT o.id_operacion, o.tipo, o.pedido_id, o.motivo, o.resultado, o.created_at, u.username, t.nombre AS dispositivo
    FROM movil_operaciones o LEFT JOIN users u ON u.id = o.user_id LEFT JOIN terminales t ON t.id = o.terminal_id
-   WHERE o.estado = 'rechazada' ${todos ? '' : 'AND o.user_id = ?'} ORDER BY o.id DESC LIMIT 200`, todos ? [] : [userId]))[0]
+   WHERE o.estado = 'rechazada' AND o.sucursal_id = ? ${todos ? '' : 'AND o.user_id = ?'} ORDER BY o.id DESC LIMIT 200`, [await Sucursal.id(), ...(todos ? [] : [userId])]))[0]
   .map((o) => ({ ...o, estado_actual: JSON.parse(o.resultado ?? '{}').estado_actual ?? null, resultado: undefined }));
 
 // Latido del dispositivo. Si estuvo más de 2 minutos sin conexión avisa al supervisor de salón (EX26).

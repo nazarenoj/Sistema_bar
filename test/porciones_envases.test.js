@@ -127,7 +127,7 @@ test('Stock.RF32: el artículo sin lo necesario se marca agotado en Ventas en me
   assert.equal((await api('GET', '/api/venta-stock/agotados', { token })).status, 409); // VEN-KDS está apagada
   const act = await api('POST', '/api/funciones/cambiar', { token, body: { activar: ['VEN-KDS'], motivo: 'prueba' } });
   assert.equal(act.status, 200, JSON.stringify(act.json));
-  const marca = async () => Number((await pool.query('SELECT agotado_auto FROM productos WHERE id = ?', [capu.id]))[0][0].agotado_auto);
+  const marca = async () => Number((await pool.query('SELECT agotado_auto FROM producto_sucursal WHERE producto_id = ?', [capu.id]))[0][0]?.agotado_auto ?? 0);
   await vender(capu, 3);
   assert.equal(await marca(), 0); // queda 0,25: alcanza para una
   const t0 = Date.now();

@@ -2,29 +2,30 @@ const pool = require('../config/db');
 const config = require('../config/afipConfig');
 const registro = require('../instancias/registro');
 const wsaaClient = require('./wsaaClient');
+const Sucursal = require('../sucursales/contexto');
 
 // Evita que dos requests casi simultáneos disparen dos logins a la vez: WSAA rechaza pedir un TA
 // nuevo mientras el anterior siga vigente (fault "ya posee un TA valido"). A este volumen (2
 // usuarios, sillas cerrándose de a una) alcanza con una promesa en curso a nivel de módulo.
-const loginsEnCurso = new Map(); // "instancia:servicio" -> promesa
+const loginsEnCurso = new Map(); // "instancia:empresa:servicio" -> promesa
 
 const MARGEN_MINUTOS = 10;
 
 const leerCache = async (servicio) => {
   const [rows] = await pool.query(
-    'SELECT * FROM afip_token_cache WHERE servicio = ? AND entorno = ?',
-    [servicio, config.entorno]
+    'SELECT * FROM afip_token_cache WHERE empresa_id = ? AND servicio = ? AND entorno = ?',
+    [await Sucursal.empresaId(), servicio, config.entorno]
   );
   return rows[0] || null;
 };
 
 const guardarCache = async (servicio, { token, sign, expira_en }) => {
   await pool.query(
-    `INSERT INTO afip_token_cache (servicio, entorno, token, sign, generado_en, expira_en)
-     VALUES (?, ?, ?, ?, NOW(), ?)
+    `INSERT INTO afip_token_cache (empresa_id, servicio, entorno, token, sign, generado_en, expira_en)
+     VALUES (?, ?, ?, ?, ?, NOW(), ?)
      ON DUPLICATE KEY UPDATE token = VALUES(token), sign = VALUES(sign),
        generado_en = VALUES(generado_en), expira_en = VALUES(expira_en)`,
-    [servicio, config.entorno, token, sign, expira_en]
+    [await Sucursal.empresaId(), servicio, config.entorno, token, sign, expira_en]
   );
 };
 
@@ -37,7 +38,7 @@ const getTA = async (servicio = 'wsfe') => {
     return { token: cacheado.token, sign: cacheado.sign };
   }
 
-  const enCurso = `${registro.actual().codigo}:${servicio}`;
+  const enCurso = `${registro.actual().codigo}:${await Sucursal.empresaId()}:${servicio}`;
   if (!loginsEnCurso.has(enCurso)) {
     loginsEnCurso.set(enCurso, wsaaClient
       .login(servicio)

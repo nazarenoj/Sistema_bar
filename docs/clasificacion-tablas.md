@@ -2,15 +2,16 @@
 
 Paso a un servidor y una base por cliente (ver `CLAUDE.md`). La lista que vale es
 `src/sucursales/tablas.js`; la prueba `test/sucursales_tablas.test.js` falla si aparece una tabla sin
-declarar. Hoy son 286. Están hechas la Etapa 0 (esta clasificación) y la Etapa 1 (cimientos).
+declarar. Hoy son 288. Están hechas la Etapa 0 (esta clasificación), la 1 (cimientos) y la 2 (ventas y
+facturación).
 
 ## Criterios aplicados
 
 Dados por aceptados al empezar la Etapa 1; los de stock, cajas y compras se pueden revisar antes de su etapa.
 
 1. **Stock y costos guardados en la ficha.** `productos` (stock, agotado, sector de comanda) e `insumos`
-   (stock, disponible, costo) son compartidas pero hoy guardan datos de un local. Esas columnas se mudan a
-   tablas por sucursal en las etapas 2 y 3.
+   (stock, disponible, costo) son compartidas pero guardan datos de un local. Agotado, sector y precio propio ya
+   están en `producto_sucursal` (Etapa 2; vacío = vale la ficha); stock y costos se mudan en la Etapa 3.
 2. **Cajas y bancos en la misma tabla.** `fin_cuentas` queda por empresa y las cajas llevan además la sucursal.
 3. **Costo del stock.** `stock_costos`, `stock_capas` y `stock_costo_referencia` quedan **por sucursal**
    (cada local tiene su costo promedio); el costo de reposición de Compras, por empresa.
@@ -31,6 +32,17 @@ Dados por aceptados al empezar la Etapa 1; los de stock, cajas y compras se pued
 - `usuario_roles` vale en todas las sucursales; `usuario_roles_sucursal`, en una. `parametros_sucursal`
   cambia un parámetro para una sola.
 - `test/sucursales_rutas_pendientes.txt` lista las rutas que todavía no se probaron contra dos sucursales.
+
+## Qué dejó la Etapa 2
+
+- Tienen sucursal: salones (mesas, sillas y estructuras), pedidos, comandas, sectores, operaciones móviles, ventas,
+  devoluciones, comisiones liquidadas, facturas, remitos, numeración e intentos de emisión, reservas, turnos y
+  pedidos especiales.
+- ARCA es de la empresa (`empresas.arca`, mismas claves que `instancias.json`) y el punto de venta de la sucursal
+  (`sucursales.punto_venta`). La empresa 1 y su sucursal 1 toman de la instancia lo que no tengan cargado; las demás
+  no heredan nada y sin esos datos no emiten.
+- La carta sigue compartida: `producto_sucursal` guarda precio propio, sector y agotado, y `sucursal_exclusiones`
+  las listas, promociones y franjas que una sucursal no usa.
 
 ### Compartidas por todo el cliente
 
@@ -79,7 +91,6 @@ Dados por aceptados al empezar la Etapa 1; los de stock, cajas y compras se pued
 - `porciones`
 - `roles` (con `rol_permisos`)
 - `schema_migrations`
-- `secuenciador_claves`
 - `segundo_factor_roles`
 - `solicitudes_procesadas`
 - `sucursales`
@@ -195,6 +206,7 @@ Dados por aceptados al empezar la Etapa 1; los de stock, cajas y compras se pued
 - `pedido_item_modificadores`
 - `pedidos` (con `pedido_productos`)
 - `pedidos_especiales`
+- `producto_sucursal`
 - `promociones_aplicadas`
 - `puntos_control` (con `registros_temperatura`)
 - `recibo_numeracion`
@@ -204,12 +216,14 @@ Dados por aceptados al empezar la Etapa 1; los de stock, cajas y compras se pued
 - `reservas_mesa`
 - `salones` (con `estructuras`, `mesa_grupos`, `mesa_sillas`, `mesas`)
 - `sectores_comanda` (con `sector_deposito`)
+- `secuenciador_claves`
 - `sesiones`
 - `stock_capas`
 - `stock_costo_referencia`
 - `stock_costos`
 - `stock_ingresos`
 - `stock_pedidos_transito`
+- `sucursal_exclusiones`
 - `terminales`
 - `tomas_inventario`
 - `turnos_servicio` (con `turno_inscriptos`)

@@ -7,7 +7,10 @@ const { create: crearSilla } = require('../controllers/sillaController');
 const { ticketCuentaMesa, comandaMesa } = require('../controllers/ticketController');
 
 const { requierePermiso } = require('../middleware/requierePermiso');
+const Mesa = require('../models/mesaModel');
+const { guardar } = require('../sucursales/guardia');
 const router = Router();
+router.param('id', guardar(Mesa.sucursalDe, 'Mesa'));
 
 router.get('/todas', requierePermiso('ventas.pedidos.operar'), todas);
 router.get('/', requierePermiso('ventas.pedidos.operar'), getAll);

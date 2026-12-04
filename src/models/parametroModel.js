@@ -27,4 +27,11 @@ const invalidar = () => {
   for (const k of cache.keys()) if (k.startsWith(prefijo)) cache.delete(k);
 };
 
-module.exports = { todos, invalidar };
+// Sin memoria: para lo que se cambia desde pantalla y se espera ver al instante.
+const uno = async (clave, defecto) => {
+  const [[r]] = await pool.query('SELECT COALESCE((SELECT valor FROM parametros_sucursal WHERE sucursal_id = ? AND clave = ?), (SELECT valor FROM parametros WHERE clave = ?)) AS valor',
+    [(await Sucursal.actual())?.id ?? 0, clave, clave]);
+  return r.valor ?? defecto;
+};
+
+module.exports = { todos, uno, invalidar };

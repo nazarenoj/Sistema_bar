@@ -2,10 +2,13 @@ const { Router } = require('express');
 const Listas = require('../services/listaPrecioService');
 const { requierePermiso, permisosDe } = require('../middleware/requierePermiso');
 const requiereFuncion = require('../middleware/requiereFuncion');
+const Pedido = require('../models/pedidoModel');
+const { guardar: deLaSucursal } = require('../sucursales/guardia');
 const { auditar } = require('../utils/auditar');
 
 // Listas de precios múltiples (Ventas RF34, RF35), con la función VEN-LISTAS.
 const router = Router();
+router.param('pedidoId', deLaSucursal(Pedido.sucursalDe, 'Pedido'));
 const FUNCION = requiereFuncion('VEN-LISTAS');
 const VER = [FUNCION, requierePermiso('ventas.catalogo.ver')];
 const EDITAR = [FUNCION, requierePermiso('ventas.catalogo.editar')];
@@ -25,6 +28,11 @@ router.post('/', ...EDITAR, manejar(async (req, res) => {
 }));
 router.put('/:id', ...EDITAR, manejar(async (req, res) => res.json(await Listas.guardar(Number(req.params.id), req.body))));
 router.put('/:id/activa', ...EDITAR, manejar(async (req, res) => res.json(await Listas.activar(Number(req.params.id), !!req.body.activa))));
+router.put('/:id/sucursal', ...EDITAR, manejar(async (req, res) => {
+  const l = await Listas.usarEnSucursal(Number(req.params.id), req.body.aplica !== false);
+  await auditar(req, { modulo: 'ventas', accion: 'lista_precio_sucursal', entidad: 'lista_precio', entidad_id: String(l.id), detalle: `${l.nombre}: ${l.aplica ? 'se usa' : 'no se usa'}` });
+  res.json(l);
+}));
 router.get('/:id/precios', ...VER, manejar(async (req, res) => res.json(await Listas.preciosDe(Number(req.params.id)))));
 router.put('/:id/precios', ...EDITAR, manejar(async (req, res) => {
   const r = await Listas.fijarPrecios(Number(req.params.id), req.body.precios);

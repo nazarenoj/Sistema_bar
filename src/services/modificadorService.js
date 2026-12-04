@@ -1,4 +1,5 @@
 const pool = require('../config/db');
+const Sucursal = require('../sucursales/contexto');
 
 // Modificadores y opciones del producto (Ventas RF30, RN41, EX31), con VEN-MODIF. Un grupo se aplica a artículos o categorías, es
 // obligatorio u opcional con mínimo y máximo de selecciones, y cada opción ajusta el precio. El ajuste se congela al agregar el ítem.
@@ -130,7 +131,7 @@ const asignarAItem = async (itemId, opcionIds) => {
   try {
     await conn.beginTransaction();
     const [[it]] = await conn.query(
-      "SELECT pp.id, pp.producto_id, pp.precio_unitario, pp.enviado_at, p.estado FROM pedido_productos pp JOIN pedidos p ON p.id = pp.pedido_id WHERE pp.id = ? FOR UPDATE", [itemId]);
+      "SELECT pp.id, pp.producto_id, pp.precio_unitario, pp.enviado_at, p.estado FROM pedido_productos pp JOIN pedidos p ON p.id = pp.pedido_id WHERE pp.id = ? AND p.sucursal_id = ? FOR UPDATE", [itemId, await Sucursal.id()]);
     if (!it) throw invalido('Ítem no encontrado.', 404);
     if (it.estado !== 'activo') throw invalido('El pedido ya no está abierto.', 409);
     if (it.enviado_at) throw invalido('El ítem ya se envió a comanda: quitalo y cargalo de nuevo.', 409);

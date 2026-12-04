@@ -21,7 +21,11 @@ export default function Inicio({ addToast }) {
   const [datos, setDatos] = useState(null)
   useEffect(() => {
     setDatos(null)
-    api.llamar(`/tablero${periodo ? api.qs({ periodo }) : ''}`).then(setDatos).catch(e => { addToast(e.message, 'error'); setDatos({ indicadores: [] }) })
+    api.llamar(`/tablero${periodo ? api.qs({ periodo }) : ''}`).then(setDatos).catch(e => {
+      const apagado = e.codigo === 'FUNCION_DESACTIVADA' // no es un error: el negocio no usa el tablero
+      if (!apagado) addToast(e.message, 'error')
+      setDatos({ indicadores: [], apagado })
+    })
   }, [periodo, version, addToast])
   const abrir = async () => {
     try {
@@ -41,6 +45,7 @@ export default function Inicio({ addToast }) {
 
   return (
     <div>
+      {datos?.apagado ? <p className="text-stone-500 text-sm">El tablero de indicadores está apagado. Se activa en Usuarios y accesos › Funciones.</p> : <>
       <div className="flex gap-1 mb-4">
         {PERIODOS.map(([id, t]) => (
           <button key={id} onClick={() => setPeriodo(id)} className={`px-4 py-1.5 text-sm rounded-full border ${(periodo ?? datos?.periodo) === id ? 'bg-cafe-800 text-white border-cafe-800' : 'bg-white text-stone-600 border-stone-300 hover:bg-stone-50'}`}>{t}</button>
@@ -67,6 +72,7 @@ export default function Inicio({ addToast }) {
           ))}
         </div>
       )}
+      </>}
     </div>
   )
 }

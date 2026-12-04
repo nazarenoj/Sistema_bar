@@ -1,6 +1,7 @@
 const pool = require('../config/db');
 const { idGlobal } = require('../utils/idGlobal');
 const Funciones = require('../funciones/servicio');
+const Sucursal = require('../sucursales/contexto');
 
 // Cierre de la mesa (fin de la cuenta, no del pedido/silla individual): el momento en que se
 // cerró el último pedido de la misma sesión (mismo mesa_id + sesion_apertura). Si todavía queda
@@ -32,8 +33,8 @@ const getById = async (id, conn = pool) => {
      FROM pedidos p
      JOIN mesas m ON p.mesa_id = m.id
      ${FACTURA_JOIN}
-     WHERE p.id = ?`,
-    [id]
+     WHERE p.id = ? AND p.sucursal_id = ?`,
+    [id, await Sucursal.id()]
   );
   return rows[0] || null;
 };
@@ -43,12 +44,12 @@ const getById = async (id, conn = pool) => {
 const create = async (mesa_id, { modalidad = 'salon', origen = 'local', mozo_id = null, silla_id = null, referencia = null } = {}) => {
   const snap = await Funciones.instantanea('pedido'); // las reglas del pedido quedan fijas hasta cerrarlo (RN75)
   const [result] = await pool.query(
-    `INSERT INTO pedidos (mesa_id, sesion_apertura, id_global, config_version, config_instantanea, modalidad, origen, mozo_id, silla_id, referencia)
+    `INSERT INTO pedidos (mesa_id, sesion_apertura, id_global, config_version, config_instantanea, modalidad, origen, mozo_id, silla_id, referencia, sucursal_id)
      SELECT ?, COALESCE(
        (SELECT sesion_apertura FROM pedidos WHERE mesa_id = ? AND estado = 'activo' ORDER BY id ASC LIMIT 1),
        NOW()
-     ), ?, ?, ?, ?, ?, ?, ?, ?`,
-    [mesa_id, mesa_id, await idGlobal(), snap.version, JSON.stringify(snap.funciones), modalidad, origen, mozo_id, silla_id, referencia]
+     ), ?, ?, ?, ?, ?, ?, ?, ?, ?`,
+    [mesa_id, mesa_id, await idGlobal(), snap.version, JSON.stringify(snap.funciones), modalidad, origen, mozo_id, silla_id, referencia, await Sucursal.id()]
   );
   const [rows] = await pool.query('SELECT * FROM pedidos WHERE id = ?', [result.insertId]);
   return rows[0];
@@ -140,11 +141,11 @@ const SORT_COLUMNAS = {
 // filtros admitidos: desde/hasta (fecha_cierre, 'YYYY-MM-DD'), numero_mesa, metodo_pago,
 // estado_factura, con_factura ('si'|'no' — si la cuenta se facturó ante ARCA o se cerró solo con
 // ticket), sort (clave de SORT_COLUMNAS), order ('asc'|'desc').
-const construirConsultaHistorial = (filtros = {}) => {
+const construirConsultaHistorial = async (filtros = {}) => {
   const { desde, hasta, numero_mesa, metodo_pago, estado_factura, con_factura, sort, order, alcance } = filtros;
 
-  const condiciones = [`p.estado = 'finalizado'`];
-  const params = [];
+  const condiciones = [`p.estado = 'finalizado'`, 'p.sucursal_id = ?'];
+  const params = [await Sucursal.id()];
   if (desde) { condiciones.push('p.fecha_cierre >= ?'); params.push(`${desde} 00:00:00`); }
   if (hasta) { condiciones.push('p.fecha_cierre <= ?'); params.push(`${hasta} 23:59:59`); }
   if (numero_mesa) { condiciones.push('m.numero_mesa = ?'); params.push(numero_mesa); }
@@ -165,7 +166,7 @@ const construirConsultaHistorial = (filtros = {}) => {
 // Paginado: con más uso el historial crece indefinidamente, así que nunca se trae completo.
 const getHistorial = async (page, limit, filtros = {}) => {
   const offset = (page - 1) * limit;
-  const { whereSql, params, ordenSql } = construirConsultaHistorial(filtros);
+  const { whereSql, params, ordenSql } = await construirConsultaHistorial(filtros);
 
   const [rows] = await pool.query(
     `SELECT p.id, p.mesa_id, m.numero_mesa, p.estado, p.total, p.metodo_pago,
@@ -196,7 +197,7 @@ const getHistorial = async (page, limit, filtros = {}) => {
 // que el rango elegido se pasó del límite y pedirle al usuario que lo acote, en vez de armar un
 // archivo gigante en memoria.
 const getHistorialCompleto = async (filtros = {}, maxFilas = 5000) => {
-  const { whereSql, params, ordenSql } = construirConsultaHistorial(filtros);
+  const { whereSql, params, ordenSql } = await construirConsultaHistorial(filtros);
 
   const [rows] = await pool.query(
     `SELECT p.id, p.mesa_id, m.numero_mesa, p.estado, p.total, p.metodo_pago,
@@ -245,9 +246,9 @@ const getEstadisticas = async (tipo, fecha, alcance = null) => {
   const [rows] = await pool.query(
     `SELECT ${agruparPor} AS clave, COUNT(*) AS cantidad, COALESCE(SUM(p.total), 0) AS total
      FROM pedidos p
-     WHERE p.estado = 'finalizado' AND p.fecha_cierre >= ? AND p.fecha_cierre <= ?${c ? ` AND ${c.sql}` : ''}
+     WHERE p.estado = 'finalizado' AND p.sucursal_id = ? AND p.fecha_cierre >= ? AND p.fecha_cierre <= ?${c ? ` AND ${c.sql}` : ''}
      GROUP BY clave`,
-    [`${desde} 00:00:00`, `${hasta} 23:59:59`, ...(c?.params ?? [])]
+    [await Sucursal.id(), `${desde} 00:00:00`, `${hasta} 23:59:59`, ...(c?.params ?? [])]
   );
 
   return { desde, hasta, rows };
@@ -367,7 +368,10 @@ const cerrarPedidosMesa = async (mesa_id, conn) => {
   );
 };
 
+const sucursalDe = async (id) => (await pool.query('SELECT sucursal_id FROM pedidos WHERE id = ?', [id]))[0][0]?.sucursal_id ?? null;
+
 module.exports = {
+  sucursalDe,
   cuentaEnAlcance,
   pedidoEnAlcance,
   getById,

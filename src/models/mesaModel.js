@@ -1,7 +1,13 @@
 const pool = require('../config/db');
 const Silla = require('./sillaModel');
+const Salon = require('./salonModel');
+const Sucursal = require('../sucursales/contexto');
+
+// Las mesas son de la sucursal de su salón.
+const DE_LA_SUCURSAL = 'salon_id IN (SELECT id FROM salones WHERE sucursal_id = ?)';
 
 const getAll = async (salon_id) => {
+  if (!await Salon.getById(salon_id)) return [];
   const [rows] = await pool.query(
     `SELECT m.*, g.numero_mesa AS numero_mesa_grupo, g.mesa_master_id
      FROM mesas m
@@ -25,20 +31,21 @@ const getAll = async (salon_id) => {
 
 const getTodas = async () => (await pool.query(
   `SELECT m.id, m.numero_mesa, m.salon_id, m.estado, m.ticket_pendiente, s.nombre AS salon
-   FROM mesas m JOIN salones s ON s.id = m.salon_id WHERE m.activa = 1 AND m.es_virtual = 0 ORDER BY s.id, m.numero_mesa`))[0];
+   FROM mesas m JOIN salones s ON s.id = m.salon_id WHERE m.activa = 1 AND m.es_virtual = 0 AND s.sucursal_id = ? ORDER BY s.id, m.numero_mesa`, [await Sucursal.id()]))[0];
 
 const getById = async (id, conn = pool) => {
-  const [rows] = await conn.query('SELECT * FROM mesas WHERE id = ?', [id]);
+  const [rows] = await conn.query(`SELECT * FROM mesas WHERE id = ? AND ${DE_LA_SUCURSAL}`, [id, await Sucursal.id()]);
   return rows[0] || null;
 };
 
 // El número de mesa no tiene un UNIQUE a nivel de base (ver alter_mesas_borrado_logico.sql):
 // una mesa eliminada conserva su número en la fila inactiva, así que la unicidad solo se exige
-// entre mesas activas.
+// entre mesas activas de la sucursal.
 const create = async (numero_mesa, salon_id) => {
+  if (!await Salon.getById(salon_id)) throw Object.assign(new Error(`Salón con id ${salon_id} no encontrado.`), { code: 'SALON_NO_ENCONTRADO' });
   const [existentes] = await pool.query(
-    'SELECT id FROM mesas WHERE numero_mesa = ? AND activa = 1',
-    [numero_mesa]
+    `SELECT id FROM mesas WHERE numero_mesa = ? AND activa = 1 AND ${DE_LA_SUCURSAL}`,
+    [numero_mesa, await Sucursal.id()]
   );
   if (existentes.length) {
     const err = new Error(`Ya existe la mesa número ${numero_mesa}.`);
@@ -62,7 +69,8 @@ const create = async (numero_mesa, salon_id) => {
 // Mesa propia de un pedido que no es de salón (mostrador, para llevar, delivery, retiro): oculta en el salón y
 // cerrada al terminar la cuenta (ver confirmarTicket). Así usa el mismo cierre, venta y factura que una mesa.
 const createVirtual = async () => {
-  const [[salon]] = await pool.query('SELECT id FROM salones ORDER BY id LIMIT 1');
+  const [[salon]] = await pool.query('SELECT id FROM salones WHERE sucursal_id = ? ORDER BY id LIMIT 1', [await Sucursal.id()]);
+  if (!salon) throw new Error('La sucursal no tiene ningún salón: creá uno antes de tomar pedidos.');
   const [r] = await pool.query("INSERT INTO mesas (numero_mesa, salon_id, estado, es_virtual) VALUES (0, ?, 'ocupado', 1)", [salon.id]);
   return getById(r.insertId);
 };
@@ -110,14 +118,15 @@ const remove = async (id) => {
 // Combina N mesas libres y sin grupo previo en un solo grupo, con la mesa de menor id
 // como "maestra": todas las operaciones de pedidos/cuenta del grupo se hacen sobre su id.
 const combinar = async (mesaIds, numeroMesa, salonId) => {
+  const sucursal = await Sucursal.id();
   const conn = await pool.getConnection();
   try {
     await conn.beginTransaction();
 
     const placeholders = mesaIds.map(() => '?').join(',');
     const [rows] = await conn.query(
-      `SELECT * FROM mesas WHERE id IN (${placeholders}) FOR UPDATE`,
-      mesaIds
+      `SELECT * FROM mesas WHERE id IN (${placeholders}) AND ${DE_LA_SUCURSAL} FOR UPDATE`,
+      [...mesaIds, sucursal]
     );
 
     if (rows.length !== mesaIds.length) {
@@ -169,11 +178,12 @@ const combinar = async (mesaIds, numeroMesa, salonId) => {
 
 // Deshace un grupo de mesas combinadas; sólo si la mesa maestra está libre (sin cuenta abierta)
 const separar = async (grupoId) => {
+  const sucursal = await Sucursal.id();
   const conn = await pool.getConnection();
   try {
     await conn.beginTransaction();
 
-    const [grupoRows] = await conn.query('SELECT * FROM mesa_grupos WHERE id = ? FOR UPDATE', [grupoId]);
+    const [grupoRows] = await conn.query(`SELECT * FROM mesa_grupos WHERE id = ? AND ${DE_LA_SUCURSAL} FOR UPDATE`, [grupoId, sucursal]);
     if (!grupoRows.length) {
       const err = new Error('El grupo de mesas indicado no existe.');
       err.code = 'GRUPO_NO_ENCONTRADO';
@@ -200,7 +210,9 @@ const separar = async (grupoId) => {
   }
 };
 
-module.exports = { createVirtual,
+const sucursalDe = async (id) => (await pool.query('SELECT s.sucursal_id FROM mesas m JOIN salones s ON s.id = m.salon_id WHERE m.id = ?', [id]))[0][0]?.sucursal_id ?? null;
+
+module.exports = { createVirtual, sucursalDe,
   getAll,
   getById,
   getTodas,

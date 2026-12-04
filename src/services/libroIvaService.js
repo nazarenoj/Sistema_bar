@@ -1,6 +1,10 @@
 const pool = require('../config/db');
 const config = require('../config/afipConfig');
 const wsfeClient = require('../afip/wsfeClient');
+const Sucursal = require('../sucursales/contexto');
+
+// El libro es de la empresa (CUIT): junta los comprobantes de todas sus sucursales.
+const DE_LA_EMPRESA = 'sucursal_id IN (SELECT id FROM sucursales WHERE empresa_id = ?)';
 
 // Libro IVA Digital, ventas (Ventas RF13): los dos archivos de ancho fijo que se importan en el servicio de
 // ARCA (comprobantes y alícuotas), y el control de lo emitido localmente contra lo registrado en ARCA.
@@ -19,7 +23,7 @@ const periodoValido = (p) => /^\d{6}$/.test(String(p)) && Number(String(p).slice
 // Comprobantes aprobados del período (facturas y notas de crédito, con CAE o CAEA).
 const comprobantes = async (periodo) => (await pool.query(
   `SELECT f.*, DATE_FORMAT(f.fecha_emision, '%Y%m%d') AS fecha FROM facturas f
-   WHERE f.estado = 'aprobada' AND f.numero IS NOT NULL AND DATE_FORMAT(f.fecha_emision, '%Y%m') = ? ORDER BY f.tipo_comprobante, f.punto_venta, f.numero`, [periodo]))[0];
+   WHERE f.${DE_LA_EMPRESA} AND f.estado = 'aprobada' AND f.numero IS NOT NULL AND DATE_FORMAT(f.fecha_emision, '%Y%m') = ? ORDER BY f.tipo_comprobante, f.punto_venta, f.numero`, [await Sucursal.empresaId(), periodo]))[0];
 
 const generar = async (periodo) => {
   if (!periodoValido(periodo)) throw Object.assign(new Error('"periodo" debe ser AAAAMM.'), { status: 400 });
@@ -80,7 +84,7 @@ const controlar = async (periodo) => {
     }
     // Números que ARCA autorizó después del último que tenemos registrado.
     const ultimoArca = await wsfeClient.compUltimoAutorizado(pto, tipo);
-    const [[{ maxLocal }]] = await pool.query("SELECT MAX(numero) AS maxLocal FROM facturas WHERE punto_venta = ? AND tipo_comprobante = ? AND estado = 'aprobada' AND modalidad = 'CAE'", [pto, tipo]);
+    const [[{ maxLocal }]] = await pool.query(`SELECT MAX(numero) AS maxLocal FROM facturas WHERE ${DE_LA_EMPRESA} AND punto_venta = ? AND tipo_comprobante = ? AND estado = 'aprobada' AND modalidad = 'CAE'`, [await Sucursal.empresaId(), pto, tipo]);
     if (modalidadCaea.length === 0 && maxLocal !== null && ultimoArca > Number(maxLocal))
       for (let n = Number(maxLocal) + 1; n <= Math.min(ultimoArca, Number(maxLocal) + 200); n++) diferencias.push({ numero: n, tipo: 'sin_registro_local' });
     claves.push({ punto_venta: pto, tipo_comprobante: tipo, locales: fs.length, ultimo_arca: ultimoArca, diferencias });

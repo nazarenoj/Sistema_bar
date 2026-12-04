@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback } from 'react'
 import * as api from '../../api'
-import TablaAuto from './TablaAuto'
+import TablaAuto, { interna, mostrar } from './TablaAuto'
 import Modal, { Campo, Tarjeta } from './Modal'
 import Spinner from '../Spinner'
 import { descargarArchivo } from '../../utils/ticket'
@@ -10,7 +10,7 @@ import BuscadorCliente from '../mesas/BuscadorCliente'
 // detalle y descargas. Cada pantalla de los módulos es un archivo de configuración (ver components/modulos/).
 //
 // tab: { id, titulo, ruta | ruta(filtros), completo?(respuesta) (en vez de una tabla, muestra todas las listas de lo que devuelve), filtros?, filas?(respuesta), ocultar?, titulos?, formato?, crear?, acciones?, ver?, descargas?, ayuda?, permiso?, componente? }
-//      Sin `ruta` la pestaña solo tiene botones. `componente` reemplaza todo el contenido por una pantalla propia.
+//      `funcion` oculta la pestaña si esa función está apagada. Sin `ruta` la pestaña solo tiene botones. `componente` reemplaza todo el contenido por una pantalla propia.
 // campo: { k, etiqueta, tipo?: text|number|entero|date|datetime-local|time|password|email|select|sugerencia (texto libre con opciones "valor - nombre")|multi|checkbox|textarea|archivo|filas,
 //          item (insumo o producto) | opciones?: [[valor, texto]], fuente?: { ruta, valor, texto, filas? }, columnas? (de `filas`: campos de cada renglón), numerico?, requerido?, defecto?, ayuda? }
 // crear: { titulo, ruta | ruta(valores), metodo?, campos, armar?(valores), permiso?, resultado? } o una lista de ellos (un botón cada uno)
@@ -156,13 +156,13 @@ export function Detalle({ datos }) {
   if (datos === null || datos === undefined) return <p className="text-stone-400">—</p>
   if (Array.isArray(datos)) return datos.length && typeof datos[0] === 'object' ? <TablaAuto filas={datos} vacio="Sin datos." /> : <p>{datos.join(', ') || '—'}</p>
   if (typeof datos !== 'object') return <span>{String(datos)}</span>
-  const escalares = Object.entries(datos).filter(([, v]) => v === null || typeof v !== 'object')
+  const escalares = Object.entries(datos).filter(([k, v]) => !interna(k) && (v === null || typeof v !== 'object'))
   const otros = Object.entries(datos).filter(([, v]) => v !== null && typeof v === 'object')
   return (
     <div className="space-y-3 text-sm">
       {escalares.length > 0 && (
         <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-1">
-          {escalares.map(([k, v]) => <div key={k} className="flex justify-between gap-3 border-b border-stone-100 py-1"><dt className="text-stone-500">{legible(k)}</dt><dd className="text-stone-800 text-right break-all">{typeof v === 'boolean' ? (v ? 'Sí' : 'No') : (v ?? '—')}</dd></div>)}
+          {escalares.map(([k, v]) => <div key={k} className="flex justify-between gap-3 border-b border-stone-100 py-1"><dt className="text-stone-500">{legible(k)}</dt><dd className="text-stone-800 text-right break-all">{mostrar(v)}</dd></div>)}
         </dl>
       )}
       {otros.map(([k, v]) => <div key={k}><p className="font-semibold text-stone-700 mb-1">{legible(k)}</p><Detalle datos={v} /></div>)}
@@ -284,7 +284,12 @@ function Pestana({ tab, addToast, usuario, confirm }) {
 }
 
 export default function Modulo({ tabs, addToast, usuario, confirm }) {
-  const visibles = tabs.filter(t => !t.permiso || api.can(usuario, t.permiso))
+  // Una pestaña de una función apagada no se ofrece (el servidor la rechazaría).
+  const [activas, setActivas] = useState(null)
+  useEffect(() => {
+    if (tabs.some(t => t.funcion)) api.getFunciones().then(r => setActivas(new Set(r.funciones.filter(f => f.activa).map(f => f.id)))).catch(() => setActivas(new Set()))
+  }, [tabs])
+  const visibles = tabs.filter(t => (!t.permiso || api.can(usuario, t.permiso)) && (!t.funcion || activas?.has(t.funcion)))
   const [id, setId] = useState(visibles[0]?.id)
   const tab = visibles.find(t => t.id === id) ?? visibles[0]
   if (!tab) return <p className="text-stone-500 text-sm">No tenés permiso para nada de esta sección.</p>

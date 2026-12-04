@@ -2,6 +2,7 @@ const SerieVenta = require('./serieVentaService');
 const { lineasContables } = require('./lineasContables');
 const Monedas = require('../servicios/monedaService');
 const pool = require('../config/db');
+const Sucursal = require('../sucursales/contexto');
 const Mensajeria = require('../mensajeria/servicio');
 const llamar = require('../modulos/llamar');
 const puertos = require('../modulos/puertos');
@@ -255,8 +256,8 @@ const registrar = async (conn, { mesa_id, sesion_apertura, items, total, pagos, 
   const detalle = items.map((i) => ({ producto_id: i.producto_id, nombre: i.nombre, cantidad: i.cantidad, precio_unitario: Number(i.precio_unitario), ...(i.silla && { silla: i.silla }), ...(i.serie && { serie: i.serie, fecha_fin_garantia: i.fecha_fin_garantia }), ...(i.modificadores && { modificadores: i.modificadores }), ...(i.alergenos && { alergenos: i.alergenos }), ...(i.lista && { lista: i.lista }),
     ...(Number(i.importe_descuento) > 0 && { importe_descuento: Number(i.importe_descuento), promociones: promos.filter((p) => p.item_id === i.id).map((p) => ({ nombre: p.nombre, importe: Number(p.importe) })) }) }));
   const [r] = await conn.query(
-    'INSERT INTO ventas (id_global, mesa_id, sesion_apertura, total, detalle, id_solicitud, config_version, creado_por, condicion_fiscal, tipo_no_fiscal, numero_no_fiscal, modalidad, mozo_id, cliente_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-    [id_global, mesa_id, sesion_apertura, total, JSON.stringify(detalle), idSolicitud ?? null, snap.version, userId ?? null, tipoNoFiscal ? 'no_fiscal' : 'fiscal', tipoNoFiscal, numeroNoFiscal, modalidad, mozoId, clienteId ?? fid?.clienteId ?? credito?.clienteId ?? null]
+    'INSERT INTO ventas (id_global, mesa_id, sesion_apertura, total, detalle, id_solicitud, config_version, creado_por, condicion_fiscal, tipo_no_fiscal, numero_no_fiscal, modalidad, mozo_id, cliente_id, sucursal_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    [id_global, mesa_id, sesion_apertura, total, JSON.stringify(detalle), idSolicitud ?? null, snap.version, userId ?? null, tipoNoFiscal ? 'no_fiscal' : 'fiscal', tipoNoFiscal, numeroNoFiscal, modalidad, mozoId, clienteId ?? fid?.clienteId ?? credito?.clienteId ?? null, await Sucursal.id()]
   );
   for (const p of pagos) {
     await conn.query('INSERT INTO pago_venta (venta_id, metodo_pago, importe, referencia, recibido, vuelto, moneda, importe_divisa, cotizacion, cotizacion_id, instrumento, retencion_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
@@ -301,8 +302,11 @@ const registrar = async (conn, { mesa_id, sesion_apertura, items, total, pagos, 
 };
 
 // La venta con su estado de integración (Completa / Parcial, con la lista de efectos).
-const obtener = async (id_global) => {
-  const [[venta]] = await pool.query('SELECT * FROM ventas WHERE id_global = ?', [id_global]);
+// Solo las de la sucursal. `deLaEmpresa`: también las de otra sucursal del mismo CUIT, para devolver en un local distinto al de la venta.
+const obtener = async (id_global, { deLaEmpresa = false } = {}) => {
+  const s = await Sucursal.actual();
+  if (!s) await Sucursal.id(); // sin sucursal en contexto falla
+  const [[venta]] = await pool.query(`SELECT * FROM ventas WHERE id_global = ? AND sucursal_id IN (SELECT id FROM sucursales WHERE ${deLaEmpresa ? 'empresa_id' : 'id'} = ?)`, [id_global, deLaEmpresa ? s.empresa_id : s.id]);
   if (!venta) return null;
   const [pagos] = await pool.query('SELECT metodo_pago, importe, referencia, recibido, vuelto, moneda, importe_divisa, cotizacion, cotizacion_id FROM pago_venta WHERE venta_id = ?', [venta.id]);
   // La venta no cambia (RN19): su estado sale de lo devuelto.
@@ -323,8 +327,8 @@ const filtroAlcance = (alcance) => alcance?.('v') ?? { sql: '1 = 1', params: [] 
 
 const porMoneda = async ({ desde, hasta, alcance } = {}) => (await pool.query(
   `SELECT pv.moneda, COUNT(*) AS cobros, SUM(pv.importe_divisa) AS total_divisa, SUM(pv.importe) AS total_pesos, ROUND(AVG(pv.cotizacion), 4) AS cotizacion_promedio
-   FROM pago_venta pv JOIN ventas v ON v.id = pv.venta_id WHERE pv.moneda IS NOT NULL
-   AND (? IS NULL OR v.created_at >= ?) AND (? IS NULL OR v.created_at < DATE_ADD(?, INTERVAL 1 DAY)) AND ${filtroAlcance(alcance).sql} GROUP BY pv.moneda ORDER BY pv.moneda`, [desde ?? null, desde ?? null, hasta ?? null, hasta ?? null, ...filtroAlcance(alcance).params]))[0]
+   FROM pago_venta pv JOIN ventas v ON v.id = pv.venta_id WHERE pv.moneda IS NOT NULL AND v.sucursal_id = ?
+   AND (? IS NULL OR v.created_at >= ?) AND (? IS NULL OR v.created_at < DATE_ADD(?, INTERVAL 1 DAY)) AND ${filtroAlcance(alcance).sql} GROUP BY pv.moneda ORDER BY pv.moneda`, [await Sucursal.id(), desde ?? null, desde ?? null, hasta ?? null, hasta ?? null, ...filtroAlcance(alcance).params]))[0]
   .map((r) => ({ ...r, cobros: Number(r.cobros), total_divisa: Number(r.total_divisa), total_pesos: Number(r.total_pesos), cotizacion_promedio: Number(r.cotizacion_promedio) }));
 
 // Total cobrado por forma de pago en un rango de fechas (cierre de caja y reportes, RF09).
@@ -332,8 +336,8 @@ const porFormaPago = async ({ desde, hasta, alcance } = {}) => {
   const [rows] = await pool.query(
     `SELECT pv.metodo_pago AS forma, COUNT(*) AS pagos, SUM(pv.importe) AS total
      FROM pago_venta pv JOIN ventas v ON v.id = pv.venta_id
-     WHERE (? IS NULL OR v.created_at >= ?) AND (? IS NULL OR v.created_at < DATE_ADD(?, INTERVAL 1 DAY)) AND ${filtroAlcance(alcance).sql}
-     GROUP BY pv.metodo_pago ORDER BY total DESC`, [desde ?? null, desde ?? null, hasta ?? null, hasta ?? null, ...filtroAlcance(alcance).params]);
+     WHERE v.sucursal_id = ? AND (? IS NULL OR v.created_at >= ?) AND (? IS NULL OR v.created_at < DATE_ADD(?, INTERVAL 1 DAY)) AND ${filtroAlcance(alcance).sql}
+     GROUP BY pv.metodo_pago ORDER BY total DESC`, [await Sucursal.id(), desde ?? null, desde ?? null, hasta ?? null, hasta ?? null, ...filtroAlcance(alcance).params]);
   return rows;
 };
 
@@ -389,12 +393,12 @@ const regularizadaPorReintento = async (factura, userId) => {
 // marca "parcial" cuando hay ventas sin costo, costo provisorio u orígenes mezclados. No corrige ningún dato.
 // shortcut: no descuenta las devoluciones del período; sumarlas cuando se necesite el margen neto.
 const margen = async ({ desde, hasta, alcance } = {}) => {
-  const donde = [];
-  const params = [];
+  const donde = ['sucursal_id = ?'];
+  const params = [await Sucursal.id()];
   if (desde) { donde.push('created_at >= ?'); params.push(`${desde} 00:00:00`); }
   if (hasta) { donde.push('created_at <= ?'); params.push(`${hasta} 23:59:59`); }
   if (alcance) { const a = alcance('ventas'); donde.push(a.sql); params.push(...a.params); }
-  const [ventas] = await pool.query(`SELECT id_global, detalle FROM ventas ${donde.length ? `WHERE ${donde.join(' AND ')}` : ''} ORDER BY id LIMIT 5000`, params);
+  const [ventas] = await pool.query(`SELECT id_global, detalle FROM ventas WHERE ${donde.join(' AND ')} ORDER BY id LIMIT 5000`, params);
   const costos = new Map();
   if (ventas.length) {
     const [rows] = await pool.query(`SELECT doc_id_global, linea, costo_unitario, origen_costo, provisorio FROM lineas_costo WHERE doc_id_global IN (${ventas.map(() => '?').join(',')})`, ventas.map((v) => v.id_global));

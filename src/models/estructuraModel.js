@@ -1,4 +1,6 @@
 const pool = require('../config/db');
+const Salon = require('./salonModel');
+const Sucursal = require('../sucursales/contexto');
 
 const TIPOS_VALIDOS = ['ventana', 'puerta', 'mostrador', 'columna'];
 
@@ -10,6 +12,7 @@ const DEFAULTS = {
 };
 
 const getAllBySalon = async (salon_id) => {
+  if (!await Salon.getById(salon_id)) return [];
   const [rows] = await pool.query(
     'SELECT * FROM estructuras WHERE salon_id = ? ORDER BY id ASC',
     [salon_id]
@@ -18,7 +21,7 @@ const getAllBySalon = async (salon_id) => {
 };
 
 const getById = async (id, conn = pool) => {
-  const [rows] = await conn.query('SELECT * FROM estructuras WHERE id = ?', [id]);
+  const [rows] = await conn.query('SELECT * FROM estructuras WHERE id = ? AND salon_id IN (SELECT id FROM salones WHERE sucursal_id = ?)', [id, await Sucursal.id()]);
   return rows[0] || null;
 };
 

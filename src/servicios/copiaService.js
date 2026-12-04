@@ -331,7 +331,7 @@ const restaurar = async ({ id, clave, confirmacion, actor = {} }) => {
   await pool.query('UPDATE configuracion_instancia SET version_configuracion = GREATEST(version_configuracion, ?) WHERE id = 1', [vAntes]);
   await pool.query("UPDATE sesiones SET fin = NOW(), motivo_fin = 'forzado' WHERE fin IS NULL");
   await pool.query("UPDATE intento_emision SET estado = 'indeterminado' WHERE estado IN ('solicitado', 'indeterminado')");
-  await pool.query("INSERT IGNORE INTO secuenciador_claves (clave, estado, vence_ms) SELECT DISTINCT CONCAT(punto_venta, ':', tipo_comprobante, ':CAE'), 'libre', 0 FROM facturas WHERE punto_venta IS NOT NULL");
+  await pool.query("INSERT IGNORE INTO secuenciador_claves (sucursal_id, clave, estado, vence_ms) SELECT DISTINCT sucursal_id, CONCAT(punto_venta, ':', tipo_comprobante, ':CAE'), 'libre', 0 FROM facturas WHERE punto_venta IS NOT NULL");
   await pool.query("UPDATE secuenciador_claves SET estado = 'resolviendo', propietario = NULL, vence_ms = 0");
   await fijar('sincronizacion_fiscal_pendiente', 1);
   await Notificacion.crear({ modulo: 'usuarios', tipo: 'restauracion', severidad: 'alta', roles: ['administrador'], clave: 'restauracion-fiscal', mensaje: 'Se restauró una copia: la emisión fiscal queda bloqueada hasta validar la numeración con ARCA (las ventas siguen como no fiscales).' });

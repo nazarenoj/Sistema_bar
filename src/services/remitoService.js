@@ -1,6 +1,8 @@
 const pool = require('../config/db');
 const Funciones = require('../funciones/servicio');
 const Mensajeria = require('../mensajeria/servicio');
+const Sucursal = require('../sucursales/contexto');
+const PorSucursal = require('../models/productoSucursalModel');
 const puertos = require('../modulos/puertos');
 const afipService = require('./afipService');
 const afipConfig = require('../config/afipConfig');
@@ -17,23 +19,23 @@ const { idGlobal } = require('../utils/idGlobal');
 class RemitoInvalido extends Error {}
 const invalida = (m, status = 400, extra = {}) => Object.assign(new RemitoInvalido(m), { status, ...extra });
 const num = (x) => Math.round(Number(x) * 100) / 100;
-const REMITO_SQL = 'SELECT * FROM remitos WHERE id_global = ?';
+const REMITO_SQL = 'SELECT * FROM remitos WHERE id_global = ? AND sucursal_id = ?';
 
 const publico = (r) => ({ ...r, total: num(r.total), detalle: JSON.parse(r.detalle), cuenta_asignada: !!r.cuenta_asignada, en_contingencia: !!r.en_contingencia });
 const obtener = async (idGlobalRemito) => {
-  const [[r]] = await pool.query(REMITO_SQL, [idGlobalRemito]);
+  const [[r]] = await pool.query(REMITO_SQL, [idGlobalRemito, await Sucursal.id()]);
   return r ? publico(r) : null;
 };
 const listar = async ({ cliente_id: clienteId, facturacion, estado, cuenta, desde, hasta, creado_por: creadoPor } = {}) => (await pool.query(
-  `SELECT *, (SELECT c.razon_social FROM ventas_clientes_copia c WHERE c.cliente_id = remitos.cliente_id) AS cliente FROM remitos WHERE (? IS NULL OR cliente_id = ?) AND (? IS NULL OR facturacion = ?) AND (? IS NULL OR estado = ?)
+  `SELECT *, (SELECT c.razon_social FROM ventas_clientes_copia c WHERE c.cliente_id = remitos.cliente_id) AS cliente FROM remitos WHERE sucursal_id = ? AND (? IS NULL OR cliente_id = ?) AND (? IS NULL OR facturacion = ?) AND (? IS NULL OR estado = ?)
      AND (? IS NULL OR cuenta_asignada = ?) AND (? IS NULL OR created_at >= ?) AND (? IS NULL OR created_at < DATE_ADD(?, INTERVAL 1 DAY)) AND (? IS NULL OR creado_por = ?) ORDER BY id DESC LIMIT 200`,
-  [clienteId, facturacion, estado, cuenta, desde, hasta, creadoPor].flatMap((v) => [v || null, v || null])))[0].map(publico);
+  [await Sucursal.id(), ...[clienteId, facturacion, estado, cuenta, desde, hasta, creadoPor].flatMap((v) => [v || null, v || null])]))[0].map(publico);
 
 const lineas = async (items) => {
   if (!Array.isArray(items) || !items.length) throw invalida('Indicá al menos un ítem en el remito.');
   const out = [];
   for (const i of items) {
-    const [[p]] = await pool.query('SELECT id, nombre, precio FROM productos WHERE id = ?', [i.producto_id]);
+    const [p] = await PorSucursal.aplicar((await pool.query('SELECT id, nombre, precio FROM productos WHERE id = ?', [i.producto_id]))[0]);
     if (!p) throw invalida(`El producto ${i.producto_id} no existe.`, 404);
     if (!(Number(i.cantidad) > 0)) throw invalida('La cantidad de cada ítem es mayor que cero.');
     out.push({ producto_id: p.id, nombre: p.nombre, cantidad: Number(i.cantidad), precio_unitario: num(p.precio) });
@@ -46,7 +48,7 @@ const totalDe = (ls) => num(ls.reduce((a, l) => a + l.cantidad * l.precio_unitar
 const emitir = async (d, { userId = null, idSolicitud = null, autorizar = null } = {}) => {
   const ls = await lineas(d.items);
   const total = totalDe(ls);
-  if (idSolicitud) { const [[p]] = await pool.query('SELECT id_global FROM remitos WHERE id_solicitud = ?', [idSolicitud]); if (p) return { ...(await obtener(p.id_global)), ya_procesado: true }; }
+  if (idSolicitud) { const [[p]] = await pool.query('SELECT id_global FROM remitos WHERE sucursal_id = ? AND id_solicitud = ?', [await Sucursal.id(), idSolicitud]); if (p) return { ...(await obtener(p.id_global)), ya_procesado: true }; }
   let credito = null;
   if (d.asignar_a_cuenta) {
     credito = await Venta.reservarCredito([{ forma: 'cuenta_corriente', importe: total }], { clienteId: d.cliente_id, idSolicitud: idSolicitud ?? `remito:${Date.now()}`, userId, autorizar, motivoContingencia: d.motivo_contingencia });
@@ -62,8 +64,8 @@ const emitir = async (d, { userId = null, idSolicitud = null, autorizar = null }
     const id = await idGlobal();
     const numero = await Caea.siguienteNumero('NF:remito', conn);
     const [r] = await conn.query(
-      'INSERT INTO remitos (id_global, numero, cliente_id, total, detalle, cuenta_asignada, id_reserva_credito, en_contingencia, id_solicitud, creado_por) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-      [id, numero, d.cliente_id ?? null, total, JSON.stringify(ls), credito ? 1 : 0, credito?.reservaId ?? null, credito?.contingencia ? 1 : 0, idSolicitud, userId]);
+      'INSERT INTO remitos (sucursal_id, id_global, numero, cliente_id, total, detalle, cuenta_asignada, id_reserva_credito, en_contingencia, id_solicitud, creado_por) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      [await Sucursal.id(), id, numero, d.cliente_id ?? null, total, JSON.stringify(ls), credito ? 1 : 0, credito?.reservaId ?? null, credito?.contingencia ? 1 : 0, idSolicitud, userId]);
     await Venta.publicarDescuento(conn, { docTipo: 'remito', docIdGlobal: id, items, userId, solicitud: idSolicitud, noFiscal: true, idCompromiso }); // el stock se descuenta con el remito
     if (credito) await Mensajeria.publicar(conn, { origen: 'ventas', destino: 'clientes', tipo: 'remito_emitido', docTipo: 'remito', docIdGlobal: id, userId, solicitud: idSolicitud,
       contenido: { cliente_id: credito.clienteId, moneda: credito.moneda, importe: credito.importe, remito_id_global: id, fecha: new Date().toISOString().slice(0, 10), reserva_id: credito.reservaId, contingencia: credito.contingencia, concepto: `Remito N° ${numero}` } });
@@ -86,7 +88,7 @@ const anular = async (idGlobalRemito, { userId = null } = {}) => {
   const conn = await pool.getConnection();
   try {
     await conn.beginTransaction();
-    const [[r]] = await conn.query(`${REMITO_SQL} FOR UPDATE`, [idGlobalRemito]);
+    const [[r]] = await conn.query(`${REMITO_SQL} FOR UPDATE`, [idGlobalRemito, await Sucursal.id()]);
     if (!r) throw invalida('Remito no encontrado.', 404);
     if (r.estado === 'anulado') throw invalida('El remito ya está anulado.', 409);
     if (r.facturacion === 'facturado') throw invalida('El remito ya se facturó: se corrige con una nota de crédito sobre la factura (RN74).', 409);
@@ -116,7 +118,7 @@ const facturar = async ({ cliente_id: clienteId, remitos: ids, aceptar_diferenci
   const conn = await pool.getConnection();
   try {
     await conn.beginTransaction();
-    const [rows] = await conn.query('SELECT * FROM remitos WHERE id_global IN (?) FOR UPDATE', [ids]);
+    const [rows] = await conn.query('SELECT * FROM remitos WHERE id_global IN (?) AND sucursal_id = ? FOR UPDATE', [ids, await Sucursal.id()]);
     const porId = new Map(rows.map((r) => [r.id_global, r]));
     const validos = [], invalidos = [];
     for (const id of ids) {
@@ -133,7 +135,7 @@ const facturar = async ({ cliente_id: clienteId, remitos: ids, aceptar_diferenci
     for (const r of validos) {
       let nuevo = 0;
       for (const l of JSON.parse(r.detalle)) {
-        const [[p]] = await conn.query('SELECT precio FROM productos WHERE id = ?', [l.producto_id]);
+        const [p] = await PorSucursal.aplicar((await conn.query('SELECT id, precio FROM productos WHERE id = ?', [l.producto_id]))[0], conn);
         nuevo += l.cantidad * Number(p?.precio ?? l.precio_unitario);
       }
       detalle.push({ remito: r.id_global, numero: r.numero, importe_remito: num(r.total), importe_a_facturar: num(nuevo), diferencia: num(nuevo - Number(r.total)) });
@@ -153,8 +155,8 @@ const facturar = async ({ cliente_id: clienteId, remitos: ids, aceptar_diferenci
     if (emitida.estado && emitida.estado !== 'aprobada') { await conn.rollback(); return { ok: false, status: 409, codigo: 'EMISION_RECHAZADA', error: `ARCA no aprobó el comprobante (${emitida.estado}).` }; }
     const id = await idGlobal();
     const [f] = await conn.query(
-      'INSERT INTO facturas_remitos (id_global, cliente_id, tipo_comprobante, punto_venta, numero, cae, cae_vencimiento, importe_total, detalle, id_intento, creado_por) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-      [id, cli.id, tipoComprobante, afipConfig.puntoVenta, emitida.numero ?? null, emitida.cae ?? null, emitida.caeVencimiento ?? null, total, JSON.stringify(detalle), idIntento, userId]);
+      'INSERT INTO facturas_remitos (sucursal_id, id_global, cliente_id, tipo_comprobante, punto_venta, numero, cae, cae_vencimiento, importe_total, detalle, id_intento, creado_por) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      [await Sucursal.id(), id, cli.id, tipoComprobante, afipConfig.puntoVenta, emitida.numero ?? null, emitida.cae ?? null, emitida.caeVencimiento ?? null, total, JSON.stringify(detalle), idIntento, userId]);
     await conn.query("UPDATE remitos SET facturacion = 'facturado', factura_agrupada_id = ? WHERE id IN (?)", [f.insertId, validos.map((r) => r.id)]);
     // El evento lleva cada remito que cancela; no incluye stock ni cobro (ya ocurrieron con el remito, RN73). Clientes reemplaza el saldo de los remitos por el de la factura.
     await Mensajeria.publicar(conn, { origen: 'ventas', destino: 'clientes', tipo: 'remitos_facturados', docTipo: 'factura_remitos', docIdGlobal: id, userId, solicitud: idSolicitud,

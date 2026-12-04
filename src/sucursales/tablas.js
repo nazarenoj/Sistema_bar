@@ -8,7 +8,7 @@ const CLIENTE = lista(`
   estado_funcionalidades modulos_instalados schema_migrations version_configuracion configuracion_instancia
   consolidacion_config consolidacion_sucursales paquetes_publicados paquetes_recibidos empresas sucursales
   users roles segundo_factor_roles usuario_2fa_recuperacion
-  operaciones_procesadas solicitudes_procesadas secuenciador_claves
+  operaciones_procesadas solicitudes_procesadas
   claves_comprobante clave_distintas clave_intentos equivalencias_stock equivalencias_terceros lectura_comprobantes_config
   clientes cliente_unificaciones envios_cliente ventas_cliente_alias ventas_clientes_copia
   cmp_proveedores cmp_rubros
@@ -38,9 +38,9 @@ const EMPRESA = lista(`
 const SUCURSAL = lista(`
   salones terminales sectores_comanda depositos sesiones notificaciones parametros_sucursal
   mensajes_integracion bandeja_pendientes reservas conciliaciones conciliacion_diferencias diferencias_integracion
-  pedidos pedido_item_modificadores item_anulaciones comandas movil_operaciones promociones_aplicadas descuentos_manuales
+  producto_sucursal sucursal_exclusiones pedidos pedido_item_modificadores item_anulaciones comandas movil_operaciones promociones_aplicadas descuentos_manuales
   ventas devoluciones ventas_series ventas_online_movs ventas_pedidos_online
-  facturas facturas_remitos intento_emision contadores_comprobante
+  facturas facturas_remitos intento_emision contadores_comprobante secuenciador_claves
   pedidos_especiales pedido_especial_items reservas_mesa turnos_servicio puntos_control verificaciones
   recibos recibo_numeracion remitos
   comision_liquidaciones comision_ventas comision_devoluciones

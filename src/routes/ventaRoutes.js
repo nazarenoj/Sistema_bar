@@ -4,6 +4,7 @@ const puertos = require('../modulos/puertos');
 const Registro = require('../services/registroVentasService');
 const Parametro = require('../models/parametroModel');
 const pool = require('../config/db');
+const Sucursal = require('../sucursales/contexto');
 const { auditar } = require('../utils/auditar');
 const { enviarReporte, FORMATOS_VALIDOS, FORMATO_POR_DEFECTO } = require('../servicios/reporteService');
 const { TIPO_COMPROBANTE_LABEL, METODO_PAGO_LABEL, etiqueta } = require('../utils/etiquetas');
@@ -82,7 +83,7 @@ router.post('/:idGlobal/reimpresiones', requierePermiso('ventas.reimprimir'), as
   const motivo = typeof req.body.motivo === 'string' ? req.body.motivo.trim() : '';
   try {
     if (!motivo && (await Parametro.todos()).reimpresion_motivo_obligatorio) return res.status(400).json({ error: 'El motivo de la reimpresión es obligatorio.' });
-    const [[v]] = await pool.query('SELECT id FROM ventas WHERE id_global = ?', [req.params.idGlobal]);
+    const [[v]] = await pool.query('SELECT id FROM ventas WHERE id_global = ? AND sucursal_id = ?', [req.params.idGlobal, await Sucursal.id()]);
     if (!v) return res.status(404).json({ error: 'Venta no encontrada.' });
     await pool.query('INSERT INTO reimpresiones (venta_id, user_id, username, formato, motivo) VALUES (?, ?, ?, ?, ?)', [v.id, req.usuario?.sub ?? null, req.usuario?.username ?? null, formato, motivo || null]);
     await auditar(req, { modulo: 'ventas', accion: 'reimpresion', entidad: 'venta', entidad_id: req.params.idGlobal, detalle: `${formato}${motivo ? `: ${motivo}` : ''}` });

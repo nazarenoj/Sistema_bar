@@ -1,5 +1,7 @@
 const pool = require('../config/db');
 const Funciones = require('../funciones/servicio');
+const Sucursal = require('../sucursales/contexto');
+const PorSucursal = require('../models/productoSucursalModel');
 
 // Listas de precios múltiples (Ventas RF34, RF35, RN32, EX23), con VEN-LISTAS. La lista aplicable a un pedido sale de la terminal (o de
 // la elección manual con permiso) y, sin ninguna, es la Minorista (precio base del catálogo). El precio de cada ítem se fija al agregarlo
@@ -14,12 +16,15 @@ const enLista = (l) => ({ ...l, es_base: !!l.es_base, activa: !!l.activa, vigent
 const base = async (conn = pool) => (await conn.query('SELECT * FROM listas_precio WHERE es_base = 1 LIMIT 1'))[0][0];
 const obtener = async (id, conn = pool) => {
   const [[l]] = await conn.query('SELECT * FROM listas_precio WHERE id = ?', [id]);
-  return l ? enLista(l) : null;
+  return l ? { ...enLista(l), aplica: !(await PorSucursal.excluidos('lista_precio', conn)).has(l.id) } : null;
 };
-const listar = async () => (await pool.query('SELECT * FROM listas_precio ORDER BY es_base DESC, nombre'))[0].map(enLista);
+const listar = async () => {
+  const fuera = await PorSucursal.excluidos('lista_precio');
+  return (await pool.query('SELECT * FROM listas_precio ORDER BY es_base DESC, nombre'))[0].map((l) => ({ ...enLista(l), aplica: !fuera.has(l.id) }));
+};
 
-// Una lista sirve si está activa y dentro de su vigencia.
-const vigente = (l) => l.activa && (!l.vigente_desde || l.vigente_desde <= hoy()) && (!l.vigente_hasta || l.vigente_hasta >= hoy());
+// Una lista sirve si está activa, la sucursal la usa y está dentro de su vigencia.
+const vigente = (l) => l.activa && l.aplica !== false && (!l.vigente_desde || l.vigente_desde <= hoy()) && (!l.vigente_hasta || l.vigente_hasta >= hoy());
 
 const validar = ({ nombre, tipo, vigente_desde, vigente_hasta }) => {
   if (typeof nombre !== 'string' || !nombre.trim() || nombre.length > 80) throw invalida('El nombre es obligatorio (hasta 80 caracteres).');
@@ -55,6 +60,14 @@ const activar = async (id, activa) => {
   return obtener(id);
 };
 
+const usarEnSucursal = async (id, aplica) => {
+  const l = await obtener(id);
+  if (!l) throw invalida('Lista no encontrada.', 404);
+  if (l.es_base) throw invalida('La lista Minorista es la base y vale en todas las sucursales.', 409);
+  await PorSucursal.usar('lista_precio', id, aplica);
+  return obtener(id);
+};
+
 // Precios de una lista (por artículo). `null` en el precio quita el del artículo: vuelve el base.
 const fijarPrecios = async (id, precios) => {
   const l = await obtener(id);
@@ -84,7 +97,7 @@ const precios_de = async (id) => (await pool.query(
 // Lista de la terminal (RN32 punto 3): null si la terminal no tiene.
 const asignarATerminal = async (terminalId, listaId) => {
   if (listaId !== null) { const l = await obtener(listaId); if (!l) throw invalida('Lista no encontrada.', 404); }
-  const [r] = await pool.query('UPDATE terminales SET lista_precio_id = ? WHERE id = ?', [listaId, terminalId]);
+  const [r] = await pool.query('UPDATE terminales SET lista_precio_id = ? WHERE id = ? AND sucursal_id = ?', [listaId, terminalId, await Sucursal.id()]);
   if (!r.affectedRows) throw invalida('Terminal no encontrada.', 404);
   return { terminal_id: terminalId, lista_precio_id: listaId };
 };
@@ -105,7 +118,7 @@ const alAbrirPedido = async (pedidoId, terminalId, conn = pool) => {
 const asignarAPedido = async (pedidoId, listaId) => {
   const l = await obtener(listaId);
   if (!l) throw invalida('Lista no encontrada.', 404);
-  if (!vigente(l)) throw invalida(`La lista "${l.nombre}" está inactiva o fuera de vigencia.`, 409);
+  if (!vigente(l)) throw invalida(`La lista "${l.nombre}" está inactiva, fuera de vigencia o no se usa en esta sucursal.`, 409);
   const [[p]] = await pool.query("SELECT estado FROM pedidos WHERE id = ?", [pedidoId]);
   if (!p) throw invalida('Pedido no encontrado.', 404);
   if (p.estado !== 'activo') throw invalida('El pedido ya no está abierto.', 409);
@@ -144,4 +157,4 @@ const precioDe = async (conn, pedidoId, productoId, nombre, precioCatalogo) => {
   return { precio: Number(i.precio), lista_precio_id: l.id };
 };
 
-module.exports = { ListaInvalida, listar, obtener, guardar, activar, fijarPrecios, preciosDe: precios_de, asignarATerminal, alAbrirPedido, asignarAPedido, asignarCliente, itemsDe, precioDe };
+module.exports = { ListaInvalida, usarEnSucursal, listar, obtener, guardar, activar, fijarPrecios, preciosDe: precios_de, asignarATerminal, alAbrirPedido, asignarAPedido, asignarCliente, itemsDe, precioDe };

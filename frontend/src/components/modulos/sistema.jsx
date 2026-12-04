@@ -30,7 +30,7 @@ export const Copias = (p) => (
       crear: { titulo: 'Cambiar programación', metodo: 'PUT', ruta: '/copias/programacion', campos: [
         { k: 'frecuencia_horas', etiqueta: 'Cada cuántas horas', tipo: 'entero' }, { k: 'hora', etiqueta: 'A partir de qué hora (0 a 23)', tipo: 'entero' }, { k: 'alerta_horas', etiqueta: 'Avisar si pasan estas horas sin copia', tipo: 'entero' },
         { k: 'retener_diarias', etiqueta: 'Conservar diarias', tipo: 'entero' }, { k: 'retener_semanales', etiqueta: 'Conservar semanales', tipo: 'entero' }, { k: 'retener_mensuales', etiqueta: 'Conservar mensuales', tipo: 'entero' }] } },
-    { id: 'destino', titulo: 'Destino externo', ruta: '/copias/destino', permiso: 'usuarios.copias.gestionar',
+    { id: 'destino', titulo: 'Destino externo', funcion: 'USU-NUBE', ruta: '/copias/destino', permiso: 'usuarios.copias.gestionar',
       crear: [{ titulo: 'Configurar destino', metodo: 'PUT', ruta: '/copias/destino', campos: [
         { k: 'tipo', etiqueta: 'Tipo', tipo: 'select', requerido: true, opciones: [['carpeta', 'Carpeta'], ['http', 'Dirección web (https)']] }, { k: 'ruta', etiqueta: 'Carpeta o dirección', requerido: true }, { k: 'activo', etiqueta: 'Activo', tipo: 'checkbox', defecto: true }] },
         { titulo: 'Enviar lo pendiente', ruta: '/copias/destino/enviar', campos: [], resultado: true, mensaje: 'Envío intentado.' }] },

@@ -1,4 +1,5 @@
 import DataTable from './DataTable'
+import { fecha } from '../../utils/formato'
 
 // Tabla que arma sus columnas con las claves de la primera fila: para listados simples sin formato especial.
 // `titulos` renombra columnas ({ clave: 'Título' }); `ocultar` saca claves; `formato` da el render de una clave.
@@ -9,8 +10,10 @@ const CONOCIDOS = {
   fecha_vencimiento: 'Vence', fecha_elaboracion: 'Elaborado', created_at: 'Creado', moneda: 'Moneda', precio: 'Precio', costo_unitario: 'Costo unitario', razon_social: 'Nombre',
 }
 const legible = (k) => CONOCIDOS[k] ?? k.replace(/_id$/, '').replace(/_/g, ' ').replace(/^./, c => c.toUpperCase())
-// Claves internas: el ID global nunca se muestra, y un "algo_id" se oculta si ya viene el "algo" con su nombre.
-const interna = (k, todas) => k === 'id_global' || k.endsWith('_id_global') || (k.endsWith('_id') && todas.includes(k.slice(0, -3)))
+// Claves internas: el ID global y la sucursal o empresa del dato (es la de quien mira) nunca se muestran, y un "algo_id" se oculta si ya viene el "algo" con su nombre.
+export const interna = (k, todas = []) => ['id_global', 'sucursal_id', 'empresa_id'].includes(k) || k.endsWith('_id_global') || (k.endsWith('_id') && todas.includes(k.slice(0, -3)))
+// Valor tal como se lee: sí/no, guion si falta y las fechas del servidor en hora local.
+export const mostrar = (v) => (typeof v === 'boolean' ? (v ? 'Sí' : 'No') : typeof v === 'string' && /^\d{4}-\d\d-\d\dT\d\d:\d\d/.test(v) ? fecha(v) : (v ?? '—'))
 
 export default function TablaAuto({ filas, titulos = {}, ocultar = [], formato = {}, vacio, acciones }) {
   const todas = Object.keys(filas[0] ?? {})
@@ -18,7 +21,7 @@ export default function TablaAuto({ filas, titulos = {}, ocultar = [], formato =
   const columnas = claves.map(k => ({
     key: k,
     titulo: titulos[k] ?? legible(k),
-    render: formato[k] ?? (f => (typeof f[k] === 'boolean' ? (f[k] ? 'Sí' : 'No') : (f[k] ?? '—'))),
+    render: formato[k] ?? (f => mostrar(f[k])),
     align: typeof filas[0][k] === 'number' ? 'right' : undefined,
   }))
   return <DataTable filas={filas.map((f, i) => ({ id: f.id ?? i, ...f }))} columnas={columnas} vacio={vacio} acciones={acciones} />

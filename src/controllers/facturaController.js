@@ -176,7 +176,7 @@ const reintentar = async (req, res) => {
       return res.status(400).json({ error: 'Esta factura ya fue aprobada, no hace falta reintentar.' });
 
     // No se emite otro comprobante para una venta con un intento indeterminado hasta resolverlo (RN54).
-    const [[abierto]] = await pool.query("SELECT id FROM intento_emision WHERE factura_id = ? AND estado = 'indeterminado' LIMIT 1", [id]);
+    const [[abierto]] = await pool.query("SELECT id FROM intento_emision WHERE factura_id = ? AND estado = 'indeterminado' LIMIT 1", [id]); // la factura ya pasó el control de sucursal
     if (abierto)
       return res.status(409).json({ error: 'Esta factura tiene un intento pendiente de resolver con ARCA. Esperá a que se resuelva o liberá la clave.', codigo: 'INTENTO_INDETERMINADO' });
 

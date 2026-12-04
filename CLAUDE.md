@@ -51,9 +51,13 @@ Con esto termina el plan de módulos de `plan-checkpoints-opcionales.md`. Lo que
   sucursal); son por sucursal salones, ventas, stock, cajas y puntos de venta. El precio es uno para
   todas, con excepciones por sucursal. La clasificación tabla por tabla está en `src/sucursales/tablas.js`
   (explicada en `docs/clasificacion-tablas.md`): **toda tabla nueva se declara ahí**.
-  **Se implementa por etapas; están hechas la Etapa 0** (documentos y clasificación) **y la Etapa 1**
-  (cimientos, v111.0.0): las tablas de plataforma ya distinguen sucursal; lo demás todavía usa una base
-  por instancia. La sucursal viaja en `src/sucursales/contexto.js` y sin ella en contexto, habiendo más
+  **Se implementa por etapas; están hechas la Etapa 0** (documentos y clasificación), **la Etapa 1**
+  (cimientos, v111.0.0) **y la Etapa 2** (ventas y facturación, v112.0.0): la plataforma, el salón, los
+  pedidos, la cocina, las ventas, las devoluciones, la facturación y las reservas distinguen sucursal;
+  stock, cajas, clientes, compras, contabilidad y tienda todavía no. ARCA es de la empresa
+  (`empresas.arca`) y el punto de venta de la sucursal (`sucursales.punto_venta`), sin pantalla todavía
+  (la empresa 1 toma lo de la instancia). Lo que una sucursal cambia de la carta compartida va en
+  `producto_sucursal` y `sucursal_exclusiones` (`src/models/productoSucursalModel.js`). La sucursal viaja en `src/sucursales/contexto.js` y sin ella en contexto, habiendo más
   de una, la operación falla; los roles por sucursal van en `usuario_roles_sucursal`, y las acciones que
   puede dar un rol de sucursal son `DE_SUCURSAL` en el catálogo de permisos. Toda ruta nueva se prueba en
   `test/sucursales_separacion.test.js` o se anota como pendiente. Cada etapa se confirma antes de empezar: 1 cimientos (empresas,

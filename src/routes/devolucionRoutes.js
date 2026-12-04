@@ -14,7 +14,7 @@ router.post('/', requierePermiso('ventas.devoluciones.crear'), async (req, res, 
   const { venta_id_global: id, items, todo, motivo, reingreso, reintegro, series } = req.body;
   if (typeof id !== 'string' || !id) return res.status(400).json({ error: 'Falta "venta_id_global".' });
   try {
-    const venta = await Venta.obtener(id);
+    const venta = await Venta.obtener(id, { deLaEmpresa: true });
     if (!venta) return res.status(404).json({ error: 'Venta no encontrada.' });
     let autorizadoPor = req.autorizadoPor?.id ?? null;
     if (await Devolucion.necesitaAutorizacion(venta, reintegro)) {

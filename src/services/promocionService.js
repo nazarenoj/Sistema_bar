@@ -1,6 +1,8 @@
 const pool = require('../config/db');
 const puertos = require('../modulos/puertos');
 const Funciones = require('../funciones/servicio');
+const Sucursal = require('../sucursales/contexto');
+const PorSucursal = require('../models/productoSucursalModel');
 
 // Promociones automáticas (Ventas RF36, RF37, RN33, RN34, EX24), con VEN-PROMOS. Se evalúan al cobrar, no al armar el pedido: por
 // prioridad (número menor primero), solo dentro de su vigencia y sin acumularse con otra salvo que ambas sean acumulables. El descuento
@@ -70,7 +72,8 @@ const obtener = async (id, conn = pool) => {
   if (!p) return null;
   const [items] = await conn.query('SELECT producto_id, categoria_id, cantidad FROM promocion_items WHERE promocion_id = ?', [id]);
   const f = (d) => (d instanceof Date ? d.toISOString().slice(0, 10) : d);
-  return { ...p, acumulable: !!p.acumulable, vigente_desde: f(p.vigente_desde), vigente_hasta: f(p.vigente_hasta), items };
+  const aplica = !(await PorSucursal.excluidos('promocion', conn)).has(p.id);
+  return { ...p, acumulable: !!p.acumulable, vigente_desde: f(p.vigente_desde), vigente_hasta: f(p.vigente_hasta), items, aplica };
 };
 const listar = async () => Promise.all((await pool.query('SELECT id FROM promociones ORDER BY prioridad, id'))[0].map((r) => obtener(r.id)));
 
@@ -117,6 +120,12 @@ const pausar = async (id, pausada) => {
   return obtener(id);
 };
 
+const usarEnSucursal = async (id, aplica) => {
+  if (!(await obtener(id))) throw invalida('Promoción no encontrada.', 404);
+  await PorSucursal.usar('promocion', id, aplica);
+  return obtener(id);
+};
+
 // ---------- Motor ----------
 
 const vigenteAhora = (p, ahora) => {
@@ -159,8 +168,9 @@ const calcularLineas = async (conn, items, { formaPago = null, ahora = new Date(
   const lineas = items.map((i) => ({ ...i, cantidad: Number(i.cantidad), bruto: cts(Number(i.cantidad) * Number(i.precio_unitario)), desc: 0, promos: [], acumulables: true }));
   const [promos] = await conn.query("SELECT * FROM promociones WHERE estado = 'activa' ORDER BY prioridad, id");
   const aplicadas = [];
+  const fuera = await PorSucursal.excluidos('promocion', conn);
   for (const p of promos) {
-    if (!vigenteAhora(p, ahora)) continue;
+    if (fuera.has(p.id) || !vigenteAhora(p, ahora)) continue;
     if (p.solo_socios && !socio) continue; // promoción para socios: la condición de socio viene de la copia local de Ventas (Clientes RN30, RN42)
     const [alcance] = await conn.query('SELECT producto_id, categoria_id, cantidad FROM promocion_items WHERE promocion_id = ?', [p.id]);
     const coincide = (l) => !alcance.length || alcance.some((a) => (a.producto_id && a.producto_id === l.producto_id) || (a.categoria_id && a.categoria_id === l.categoria_id));
@@ -234,7 +244,7 @@ const simular = async (pedidoIds, { formaPago = null, socio = false } = {}) => {
 // Informe de uso (RF37): veces aplicada y importe descontado por promoción.
 const informe = async ({ desde, hasta } = {}) => (await pool.query(
   `SELECT promocion_id, nombre, COUNT(DISTINCT clave) AS veces, SUM(importe) AS importe_descontado FROM promociones_aplicadas
-   WHERE created_at >= ? AND created_at <= ? GROUP BY promocion_id, nombre ORDER BY importe_descontado DESC`,
-  [desde ? `${desde} 00:00:00` : '1970-01-01', hasta ? `${hasta} 23:59:59` : '2999-12-31']))[0].map((r) => ({ ...r, veces: Number(r.veces), importe_descontado: Number(r.importe_descontado) }));
+   WHERE pedido_id IN (SELECT id FROM pedidos WHERE sucursal_id = ?) AND created_at >= ? AND created_at <= ? GROUP BY promocion_id, nombre ORDER BY importe_descontado DESC`,
+  [await Sucursal.id(), desde ? `${desde} 00:00:00` : '1970-01-01', hasta ? `${hasta} 23:59:59` : '2999-12-31']))[0].map((r) => ({ ...r, veces: Number(r.veces), importe_descontado: Number(r.importe_descontado) }));
 
-module.exports = { PromocionInvalida, soloSocios, listar, obtener, guardar, pausar, bajoCosto, calcular, calcularLineas, aplicar, simular, informe };
+module.exports = { PromocionInvalida, usarEnSucursal, soloSocios, listar, obtener, guardar, pausar, bajoCosto, calcular, calcularLineas, aplicar, simular, informe };

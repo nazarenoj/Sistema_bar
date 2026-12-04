@@ -1,14 +1,15 @@
 const pool = require('../config/db');
 const puertos = require('../modulos/puertos');
+const PorSucursal = require('./productoSucursalModel');
 
 const getAll = async () => {
   const [rows] = await pool.query('SELECT * FROM productos ORDER BY id ASC');
-  return rows;
+  return PorSucursal.aplicar(rows);
 };
 
 const getById = async (id) => {
   const [rows] = await pool.query('SELECT * FROM productos WHERE id = ?', [id]);
-  return rows[0] || null;
+  return (await PorSucursal.aplicar(rows))[0] || null;
 };
 
 const getByNombre = async (nombre) => {
@@ -16,7 +17,7 @@ const getByNombre = async (nombre) => {
     'SELECT * FROM productos WHERE nombre LIKE ?',
     [`%${nombre}%`]
   );
-  return rows;
+  return PorSucursal.aplicar(rows);
 };
 
 // Campos del catálogo (B1) además de nombre, precio y descripción; todos opcionales salvo el tipo, que por defecto es estándar.
@@ -37,11 +38,12 @@ const create = async ({ nombre, precio, descripcion, stock, ...resto }) => {
 
 // El stock no se edita a mano: cada cambio es un movimiento del libro de Stock (saldo inicial al crear, venta, devolución, ajustes).
 const update = async (id, { nombre, precio, descripcion, ...resto }) => {
-  const cols = extras(resto);
+  const cols = extras(resto).filter((c) => c !== 'agotado'); // agotado se marca en la sucursal, no en la ficha
   const [result] = await pool.query(
     `UPDATE productos SET nombre = ?, precio = ?, descripcion = ?${cols.map((c) => `, ${c} = ?`).join('')} WHERE id = ?`,
     [nombre, precio, descripcion ?? null, ...cols.map((c) => resto[c]), id]
   );
+  if (result.affectedRows) await PorSucursal.fijar(id, { agotado: resto.agotado });
   return result.affectedRows;
 };
 

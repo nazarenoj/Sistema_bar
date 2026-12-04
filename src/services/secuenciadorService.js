@@ -1,5 +1,6 @@
 const crypto = require('crypto');
 const pool = require('../config/db');
+const Sucursal = require('../sucursales/contexto');
 
 // Candado por clave "punto de venta : tipo : modalidad" con arrendamiento renovable (Ventas RN49, RN50).
 // Una sola solicitud en vuelo por clave; las demás esperan hasta ESPERA_MS y, vencida la espera, se
@@ -23,18 +24,19 @@ const conClave = async (k, trabajo, { esperaMs = ESPERA_MS, arrendamientoMs = AR
     throw err;
   }
   const yo = crypto.randomUUID();
-  await pool.query("INSERT IGNORE INTO secuenciador_claves (clave, estado, vence_ms) VALUES (?, 'libre', 0)", [clave]);
+  const sucursal = await Sucursal.id();
+  await pool.query("INSERT IGNORE INTO secuenciador_claves (sucursal_id, clave, estado, vence_ms) VALUES (?, ?, 'libre', 0)", [sucursal, clave]);
 
   const limite = Date.now() + esperaMs;
   for (;;) {
     const ahora = Date.now();
     const [r] = await pool.query(
-      "UPDATE secuenciador_claves SET propietario = ?, estado = 'ocupada', vence_ms = ? WHERE clave = ? AND (estado = 'libre' OR (estado = 'ocupada' AND vence_ms < ?))",
-      [yo, ahora + arrendamientoMs, clave, ahora]
+      "UPDATE secuenciador_claves SET propietario = ?, estado = 'ocupada', vence_ms = ? WHERE sucursal_id = ? AND clave = ? AND (estado = 'libre' OR (estado = 'ocupada' AND vence_ms < ?))",
+      [yo, ahora + arrendamientoMs, sucursal, clave, ahora]
     );
     if (r.affectedRows) break;
     // Una clave "resolviendo" (intento indeterminado) no se espera: se ofrece CAEA, otro punto de venta o no fiscal.
-    const [[actual]] = await pool.query('SELECT estado FROM secuenciador_claves WHERE clave = ?', [clave]);
+    const [[actual]] = await pool.query('SELECT estado FROM secuenciador_claves WHERE sucursal_id = ? AND clave = ?', [sucursal, clave]);
     if (actual?.estado === 'resolviendo') {
       const err = new Error('Esta clave está resolviendo un comprobante pendiente con ARCA: no se puede emitir con ella hasta resolverlo.');
       err.codigo = 'CLAVE_RESOLVIENDO';
@@ -50,17 +52,17 @@ const conClave = async (k, trabajo, { esperaMs = ESPERA_MS, arrendamientoMs = AR
 
   // Mientras la solicitud sigue en curso se renueva el arrendamiento (RN50).
   const renovador = setInterval(() => {
-    pool.query('UPDATE secuenciador_claves SET vence_ms = ? WHERE clave = ? AND propietario = ?', [Date.now() + arrendamientoMs, clave, yo]).catch(() => {});
+    pool.query('UPDATE secuenciador_claves SET vence_ms = ? WHERE sucursal_id = ? AND clave = ? AND propietario = ?', [Date.now() + arrendamientoMs, sucursal, clave, yo]).catch(() => {});
   }, renovarMs);
   try {
     return await trabajo();
   } finally {
     clearInterval(renovador);
-    await pool.query("UPDATE secuenciador_claves SET estado = 'libre', propietario = NULL WHERE clave = ? AND propietario = ?", [clave, yo]).catch(() => {});
+    await pool.query("UPDATE secuenciador_claves SET estado = 'libre', propietario = NULL WHERE sucursal_id = ? AND clave = ? AND propietario = ?", [sucursal, clave, yo]).catch(() => {});
   }
 };
 
 // Estado de las claves (para la pantalla de claves en "Resolviendo", RF47).
-const listar = async () => (await pool.query('SELECT * FROM secuenciador_claves ORDER BY clave'))[0];
+const listar = async () => (await pool.query('SELECT * FROM secuenciador_claves WHERE sucursal_id = ? ORDER BY clave', [await Sucursal.id()]))[0];
 
 module.exports = { conClave, claveDe, listar, ARRENDAMIENTO_MS };

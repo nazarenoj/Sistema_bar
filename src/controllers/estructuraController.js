@@ -1,4 +1,5 @@
 const Estructura = require('../models/estructuraModel');
+const Salon = require('../models/salonModel');
 const logger = require('../utils/logger');
 
 const getAllBySalon = async (req, res) => {
@@ -23,6 +24,7 @@ const create = async (req, res) => {
     return res.status(400).json({ error: `El campo "tipo" debe ser uno de: ${Estructura.TIPOS_VALIDOS.join(', ')}.` });
 
   try {
+    if (!await Salon.getById(salon_id)) return res.status(404).json({ error: `Salón con id ${salon_id} no encontrado.` });
     const estructura = await Estructura.create(salon_id, tipo, pos_x ?? 0, pos_y ?? 0);
     res.status(201).json(estructura);
   } catch (err) {

@@ -1,6 +1,7 @@
 const SerieVenta = require('./serieVentaService');
 const { lineasContables } = require('./lineasContables');
 const pool = require('../config/db');
+const Sucursal = require('../sucursales/contexto');
 const afipConfig = require('../config/afipConfig');
 const Mensajeria = require('../mensajeria/servicio');
 const Parametro = require('../models/parametroModel');
@@ -51,7 +52,7 @@ const yaDevuelto = async (conn, ventaId) => {
 const devolver = async (idGlobalVenta, { items, todo, motivo, reingreso = 'reingreso', reintegro, series = [], cliente_id: clienteVale = null }, { idSolicitud, userId, autorizadoPor, terminalId = null, autorizar = null } = {}) => {
   if (typeof motivo !== 'string' || !motivo.trim()) throw new DevolucionInvalida('El motivo es obligatorio.');
   if (!['reingreso', 'merma'].includes(reingreso)) throw new DevolucionInvalida('"reingreso" debe ser reingreso o merma.');
-  const venta = await Venta.obtener(idGlobalVenta);
+  const venta = await Venta.obtener(idGlobalVenta, { deLaEmpresa: true });
   if (!venta) throw Object.assign(new DevolucionInvalida('Venta no encontrada.'), { status: 404 });
 
   const conn = await pool.getConnection();
@@ -128,8 +129,8 @@ const devolver = async (idGlobalVenta, { items, todo, motivo, reingreso = 'reing
     const tipo = itemsDev.reduce((a, i) => a + i.cantidad, 0) === restante ? 'total' : 'parcial';
     const id_global = await idGlobal();
     const [r] = await conn.query(
-      'INSERT INTO devoluciones (id_global, venta_id, tipo, total, motivo, reingreso, id_solicitud, creado_por, autorizado_por) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
-      [id_global, venta.id, tipo, total, motivo.trim(), reingreso, idSolicitud ?? null, userId ?? null, autorizadoPor ?? null]);
+      'INSERT INTO devoluciones (id_global, venta_id, tipo, total, motivo, reingreso, id_solicitud, creado_por, autorizado_por, sucursal_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      [id_global, venta.id, tipo, total, motivo.trim(), reingreso, idSolicitud ?? null, userId ?? null, autorizadoPor ?? null, await Sucursal.id()]);
     for (const i of itemsDev)
       await conn.query('INSERT INTO devolucion_items (devolucion_id, linea, producto_id, nombre, cantidad, precio_unitario) VALUES (?, ?, ?, ?, ?, ?)',
         [r.insertId, i.linea, i.producto_id, i.nombre, i.cantidad, i.precio_unitario]);
@@ -174,7 +175,7 @@ const devolver = async (idGlobalVenta, { items, todo, motivo, reingreso = 'reing
     if (original?.estado === 'aprobada') {
       nc = await Factura.create({
         mesa_id: venta.mesa_id, sesion_apertura: venta.sesion_apertura, metodo_pago: reintegros.length > 1 ? 'mixto' : reintegros[0].forma,
-        tipo_comprobante: NC_DE[original.tipo_comprobante], punto_venta: original.punto_venta, doc_tipo: original.doc_tipo, doc_nro: original.doc_nro,
+        tipo_comprobante: NC_DE[original.tipo_comprobante], punto_venta: afipConfig.puntoVenta, doc_tipo: original.doc_tipo, doc_nro: original.doc_nro,
         condicion_iva_receptor_id: original.condicion_iva_receptor_id, receptor_nombre: original.receptor_nombre, domicilio_receptor: original.domicilio_receptor,
         importe_total: total, entorno: afipConfig.entorno, creado_por: userId, devolucion_id: r.insertId, comprobante_origen_id: original.id,
       }, conn);
@@ -219,9 +220,11 @@ const devolver = async (idGlobalVenta, { items, todo, motivo, reingreso = 'reing
   return { devolucion, reintegros, nota_credito: notaCredito, ...(advertencias.length && { advertencias }) };
 };
 
+// La sucursal de la venta ve todas sus devoluciones; otra sucursal, solo las que hizo ella.
 const listar = async (idGlobalVenta) => {
+  const sucursal = await Sucursal.id();
   const [devs] = await pool.query(
-    `SELECT d.* FROM devoluciones d JOIN ventas v ON v.id = d.venta_id WHERE v.id_global = ? ORDER BY d.id`, [idGlobalVenta]);
+    `SELECT d.* FROM devoluciones d JOIN ventas v ON v.id = d.venta_id WHERE v.id_global = ? AND (v.sucursal_id = ? OR d.sucursal_id = ?) ORDER BY d.id`, [idGlobalVenta, sucursal, sucursal]);
   for (const d of devs) {
     d.items = (await pool.query('SELECT linea, producto_id, nombre, cantidad, precio_unitario FROM devolucion_items WHERE devolucion_id = ?', [d.id]))[0];
     d.reintegros = (await pool.query('SELECT metodo_pago, importe FROM devolucion_reintegros WHERE devolucion_id = ?', [d.id]))[0];

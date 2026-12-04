@@ -1,4 +1,5 @@
 const pool = require('../config/db');
+const Sucursal = require('../sucursales/contexto');
 const Notificacion = require('../models/notificacionModel');
 const M = require('../mensajeria/servicio');
 const { idGlobal } = require('../utils/idGlobal');
@@ -95,12 +96,13 @@ const calcular = async (conn, desde, hasta) => {
   for (const { id } of (await conn.query('SELECT id FROM comision_reglas WHERE activa = 1 ORDER BY id'))[0]) activas.push(await reglaDe(id, conn));
   const respaldo = await param('comision_respaldo', 'sin_comision');
   const respaldoPct = Number(await param('comision_respaldo_pct', 0));
+  const sucursal = await Sucursal.id();
   const [ventas] = await conn.query(
-    `SELECT v.id, v.id_global, v.total, v.detalle, v.mozo_id, v.created_at FROM ventas v WHERE v.created_at >= ? AND v.created_at <= ?
-     AND NOT EXISTS (SELECT 1 FROM comision_ventas cv WHERE cv.venta_id = v.id) ORDER BY v.id`, [d, h]);
+    `SELECT v.id, v.id_global, v.total, v.detalle, v.mozo_id, v.created_at FROM ventas v WHERE v.sucursal_id = ? AND v.created_at >= ? AND v.created_at <= ?
+     AND NOT EXISTS (SELECT 1 FROM comision_ventas cv WHERE cv.venta_id = v.id) ORDER BY v.id`, [sucursal, d, h]);
   const rolesDe = new Map();
   const roles = async (u) => {
-    if (!rolesDe.has(u)) rolesDe.set(u, (await conn.query('SELECT r.codigo FROM (SELECT user_id, rol_id FROM usuario_roles UNION SELECT user_id, rol_id FROM usuario_roles_sucursal) ur JOIN roles r ON r.id = ur.rol_id WHERE ur.user_id = ?', [u]))[0].map((x) => x.codigo));
+    if (!rolesDe.has(u)) rolesDe.set(u, (await conn.query('SELECT r.codigo FROM (SELECT user_id, rol_id FROM usuario_roles UNION SELECT user_id, rol_id FROM usuario_roles_sucursal WHERE sucursal_id = ?) ur JOIN roles r ON r.id = ur.rol_id WHERE ur.user_id = ?', [sucursal, u]))[0].map((x) => x.codigo));
     return rolesDe.get(u);
   };
   const alicuotas = new Map((await conn.query('SELECT id, alicuota_iva FROM productos'))[0].map((p) => [p.id, Number(p.alicuota_iva)]));
@@ -146,7 +148,7 @@ const calcular = async (conn, desde, hasta) => {
   // Ajustes: lo devuelto descuenta la comisión de su venta, sea cual sea el período de esa venta.
   const [devs] = await conn.query(
     `SELECT dv.id, dv.venta_id, dv.total, v.total AS venta_total, v.mozo_id FROM devoluciones dv JOIN ventas v ON v.id = dv.venta_id
-     WHERE dv.created_at <= ? AND NOT EXISTS (SELECT 1 FROM comision_devoluciones cd WHERE cd.devolucion_id = dv.id) ORDER BY dv.id`, [h]);
+     WHERE v.sucursal_id = ? AND dv.created_at <= ? AND NOT EXISTS (SELECT 1 FROM comision_devoluciones cd WHERE cd.devolucion_id = dv.id) ORDER BY dv.id`, [sucursal, h]);
   for (const dv of devs) {
     const [[previa]] = await conn.query("SELECT COALESCE(SUM(comision), 0) AS c, COALESCE(SUM(base), 0) AS b, MAX(user_id) AS u FROM comision_items WHERE venta_id = ? AND tipo = 'venta'", [dv.venta_id]);
     const enCurso = items.find((i) => i.venta_id === dv.venta_id);
@@ -190,7 +192,7 @@ const liquidar = async ({ tipo, desde, hasta }, { userId } = {}) => {
     if (!items.length) throw invalida('No hay nada para liquidar en ese período.', 409);
     const total = cts(items.reduce((a, i) => a + i.comision, 0)) / 100;
     const liqGlobal = await idGlobal();
-    const [r] = await conn.query('INSERT INTO comision_liquidaciones (id_global, tipo, desde, hasta, total, creada_por) VALUES (?, ?, ?, ?, ?, ?)', [liqGlobal, tipo, desde, hasta, total, userId ?? null]);
+    const [r] = await conn.query('INSERT INTO comision_liquidaciones (id_global, tipo, desde, hasta, total, creada_por, sucursal_id) VALUES (?, ?, ?, ?, ?, ?, ?)', [liqGlobal, tipo, desde, hasta, total, userId ?? null, await Sucursal.id()]);
     id = r.insertId;
     for (const i of items) {
       await conn.query('INSERT INTO comision_items (liquidacion_id, user_id, tipo, venta_id, devolucion_id, regla_id, base, costo, comision, nota) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
@@ -211,7 +213,7 @@ const liquidar = async ({ tipo, desde, hasta }, { userId } = {}) => {
 };
 
 const obtener = async (id) => {
-  const [[l]] = await pool.query('SELECT * FROM comision_liquidaciones WHERE id = ?', [id]);
+  const [[l]] = await pool.query('SELECT * FROM comision_liquidaciones WHERE id = ? AND sucursal_id = ?', [id, await Sucursal.id()]);
   if (!l) return null;
   // Pagada «pendiente de registro» hasta que Financiero confirma el egreso (Financiero RF23).
   if (l.estado === 'pagada_pendiente_registro') {
@@ -223,7 +225,7 @@ const obtener = async (id) => {
   const f = (d) => (d instanceof Date ? d.toISOString().slice(0, 10) : d);
   return { ...l, desde: f(l.desde), hasta: f(l.hasta), total: Number(l.total), vendedores: await porVendedor(conv), items: conv };
 };
-const listar = async () => (await pool.query('SELECT id, id_global, tipo, desde, hasta, estado, total, pagada_at FROM comision_liquidaciones ORDER BY id DESC LIMIT 200'))[0].map((l) => ({ ...l, total: Number(l.total) }));
+const listar = async () => (await pool.query('SELECT id, id_global, tipo, desde, hasta, estado, total, pagada_at FROM comision_liquidaciones WHERE sucursal_id = ? ORDER BY id DESC LIMIT 200', [await Sucursal.id()]))[0].map((l) => ({ ...l, total: Number(l.total) }));
 
 // Marca la liquidación como pagada. Con Financiero el pago sale como egreso de la caja o cuenta elegida; sin él se marca a mano (RN38).
 const pagar = async (id, { medio_pago, cuenta_id } = {}, { userId } = {}) => {

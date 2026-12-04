@@ -37,12 +37,13 @@ export default function ProductoModal({ producto, insumos, onClose, onSaved, add
     if (producto) {
       setForm({
         nombre:      producto.nombre      ?? '',
-        precio:      producto.precio      ?? '',
+        precio:      producto.precio_base ?? producto.precio ?? '', // se edita la ficha, no el precio propio de la sucursal
         descripcion: producto.descripcion ?? '',
         stock:       producto.stock       ?? '',
         tipo:        producto.tipo        ?? 'estandar',
         alicuota_iva: String(Number(producto.alicuota_iva ?? 21)),
         ...Object.fromEntries(['sku', 'codigo_barras', 'categoria_id', 'sector_id', 'producto_base_id', 'tara', 'peso_minimo', 'peso_maximo'].map(k => [k, producto[k] ?? ''])),
+        ...('sector_base' in producto && { sector_id: producto.sector_base ?? '' }),
       })
     }
   }, [producto])

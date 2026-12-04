@@ -1,4 +1,5 @@
 const pool = require('../config/db');
+const PorSucursal = require('../models/productoSucursalModel');
 const puertos = require('../modulos/puertos');
 const Funciones = require('../funciones/servicio');
 const Alergenos = require('../services/alergenoVentaService');
@@ -158,6 +159,7 @@ const ficha = async (p, { listaId = null, ahora = new Date(), sync } = {}) => {
 const publicados = async ({ q, categoria, orden, listaId, sinAlergenos = [], ahora = new Date() } = {}) => {
   const [filas] = await pool.query(
     `SELECT pub.*, p.nombre, p.tipo, p.agotado, p.agotado_auto, d.cantidad, d.agotado AS agotado_online FROM onl_publicados pub JOIN productos p ON p.id = pub.producto_id LEFT JOIN onl_disponibilidad d ON d.producto_id = pub.producto_id ORDER BY pub.orden, p.nombre`);
+  await PorSucursal.aplicar(filas, pool, 'producto_id'); // el agotado es de la sucursal
   const sync = await estadoSync();
   let lista = [];
   const conAlergenos = await Funciones.estaActiva('VEN-ALERGENOS');
@@ -205,6 +207,7 @@ const gruposDe = async (productoId) => {
 const publicado = async (productoId, ahora = new Date()) => {
   const [[f]] = await pool.query(
     `SELECT pub.*, p.nombre, p.tipo, p.agotado, p.agotado_auto, d.cantidad, d.agotado AS agotado_online FROM onl_publicados pub JOIN productos p ON p.id = pub.producto_id LEFT JOIN onl_disponibilidad d ON d.producto_id = pub.producto_id WHERE pub.producto_id = ?`, [productoId]);
+  if (f) await PorSucursal.aplicar([f], pool, 'producto_id');
   return f && visible(f, ahora) ? f : null;
 };
 // La ficha completa: datos, precio, disponibilidad, alérgenos y los grupos de opciones con sus ajustes y alérgenos.

@@ -3,7 +3,8 @@ const {
   getConfig, getHistorial, getOne, getPdf, reintentar, getEstadoAfip, getReporte, getClaves, liberarClave, validarNumeracion, sincronizarNumeracion, getCaeaVigente, solicitarCaea, informarCaea, getLibroIva, controlArca,
 } = require('../controllers/facturaController');
 
-const { requierePermiso } = require('../middleware/requierePermiso');
+const { requierePermiso, permisosEnTodas } = require('../middleware/requierePermiso');
+const { guardar } = require('../sucursales/guardia');
 const { alcanceVentas, sinAlcanceVentas } = require('../middleware/requiereAlcance');
 const Factura = require('../models/facturaModel');
 
@@ -16,7 +17,15 @@ const dentroDelAlcance = async (req, res, next) => {
     next();
   } catch (err) { next(err); }
 };
+// El libro IVA y su control son de la empresa entera: no alcanza con tener la acción en una sola sucursal.
+const enTodas = (permiso) => async (req, res, next) => {
+  try {
+    if (((await permisosEnTodas(req)).niveles[permiso] ?? 'denegado') !== 'denegado') return next();
+    res.status(403).json({ error: 'Esto abarca todas las sucursales: hace falta tener el permiso en todas.', codigo: 'SIN_PERMISO', permiso });
+  } catch (err) { next(err); }
+};
 const router = Router();
+router.param('id', guardar(Factura.sucursalDe, 'Comprobante'));
 
 router.get('/config', requierePermiso('facturacion.ver'), getConfig);
 router.get('/estado-afip', requierePermiso('facturacion.ver'), getEstadoAfip);
@@ -26,8 +35,8 @@ router.get('/claves', requierePermiso('facturacion.claves.ver'), getClaves);
 router.post('/claves/liberar', requierePermiso('facturacion.claves.resolver'), liberarClave);
 router.post('/claves/validar', requierePermiso('facturacion.claves.resolver'), validarNumeracion);
 router.post('/claves/sincronizar', requierePermiso('facturacion.claves.resolver'), sincronizarNumeracion);
-router.get('/libro-iva', requierePermiso('ventas.historial.exportar'), sinAlcanceVentas, getLibroIva);
-router.get('/control-arca', requierePermiso('facturacion.ver'), sinAlcanceVentas, controlArca);
+router.get('/libro-iva', requierePermiso('ventas.historial.exportar'), enTodas('ventas.historial.exportar'), sinAlcanceVentas, getLibroIva);
+router.get('/control-arca', requierePermiso('facturacion.ver'), enTodas('facturacion.ver'), sinAlcanceVentas, controlArca);
 router.get('/caea/vigente', requierePermiso('facturacion.ver'), getCaeaVigente);
 router.post('/caea/solicitar', requierePermiso('facturacion.reintentar'), solicitarCaea);
 router.post('/caea/informar', requierePermiso('facturacion.reintentar'), informarCaea);

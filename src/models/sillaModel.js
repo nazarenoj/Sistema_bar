@@ -1,4 +1,5 @@
 const pool = require('../config/db');
+const Sucursal = require('../sucursales/contexto');
 
 const getByMesa = async (mesa_id, conn = pool) => {
   const [rows] = await conn.query(
@@ -19,7 +20,8 @@ const getByMesas = async (mesaIds, conn = pool) => {
 };
 
 const getById = async (id, conn = pool) => {
-  const [rows] = await conn.query('SELECT * FROM mesa_sillas WHERE id = ?', [id]);
+  const [rows] = await conn.query(
+    'SELECT * FROM mesa_sillas WHERE id = ? AND mesa_id IN (SELECT m.id FROM mesas m JOIN salones s ON s.id = m.salon_id WHERE s.sucursal_id = ?)', [id, await Sucursal.id()]);
   return rows[0] || null;
 };
 

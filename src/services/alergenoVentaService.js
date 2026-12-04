@@ -1,4 +1,5 @@
 const pool = require('../config/db');
+const PorSucursal = require('../models/productoSucursalModel');
 const puertos = require('../modulos/puertos');
 const llamar = require('../modulos/llamar');
 const Funciones = require('../funciones/servicio');
@@ -91,12 +92,12 @@ const calcularLinea = async (conn, productoId, opcionIds = []) => {
 
 // Menú del POS filtrado por alérgeno: los artículos que no contienen ninguno de los códigos excluidos (RF31).
 const menu = async ({ excluir = [] } = {}) => {
-  const [productos] = await pool.query('SELECT id, nombre, precio FROM productos WHERE agotado = 0 ORDER BY nombre');
+  const productos = (await PorSucursal.aplicar((await pool.query('SELECT id, nombre, precio, agotado FROM productos ORDER BY nombre'))[0])).filter((p) => !p.agotado);
   const salida = [];
   for (const p of productos) {
     const l = await calcularLinea(pool, p.id, []);
     if (l.alergenos.some((a) => excluir.includes(a.codigo))) continue;
-    salida.push({ ...p, precio: Number(p.precio), alergenos: l.alergenos, pendientes: l.pendientes });
+    salida.push({ id: p.id, nombre: p.nombre, precio: Number(p.precio), alergenos: l.alergenos, pendientes: l.pendientes });
   }
   return salida;
 };

@@ -4,6 +4,10 @@ const Presentacion = require('../models/presentacionModel');
 const puertos = require('../modulos/puertos');
 const logger = require('../utils/logger');
 const Funciones = require('../funciones/servicio');
+const pool = require('../config/db');
+const Sucursal = require('../sucursales/contexto');
+const PorSucursal = require('../models/productoSucursalModel');
+const { auditar } = require('../utils/auditar');
 
 const TIPOS = ['estandar', 'variante', 'pesable', 'fraccionable', 'combo', 'elaborado', 'servicio', 'serializado', 'gift_card'];
 const IVA = [0, 2.5, 5, 10.5, 21, 27]; // alícuotas vigentes de ARCA
@@ -108,6 +112,22 @@ const getOne = async (req, res) => {
     logger.error(`${req.method} ${req.originalUrl} - ${err.message}`, { stack: err.stack });
     res.status(500).json({ error: 'Error interno del servidor', detail: err.message });
   }
+};
+
+// Lo que la sucursal en contexto cambia de la ficha compartida: `precio` y `sector_id`; con null vuelve a valer la ficha.
+const deSucursal = async (req, res, next) => {
+  const id = Number(req.params.id);
+  const { precio, sector_id } = req.body;
+  if (precio !== undefined && precio !== null && !(typeof precio === 'number' && precio >= 0))
+    return res.status(400).json({ error: '"precio" es un número mayor o igual a cero, o null.' });
+  try {
+    if (!(await Producto.getById(id))) return res.status(404).json({ error: `Producto con id ${id} no encontrado.` });
+    if (sector_id && !(await pool.query('SELECT 1 FROM sectores_comanda WHERE id = ? AND sucursal_id = ?', [sector_id, await Sucursal.id()]))[0].length)
+      return res.status(404).json({ error: 'El sector no existe en esta sucursal.' });
+    await PorSucursal.fijar(id, { precio, sector_id });
+    await auditar(req, { modulo: 'ventas', accion: 'producto_sucursal', entidad: 'producto', entidad_id: String(id), detalle: JSON.stringify({ precio, sector_id }) });
+    res.json(await Producto.getById(id));
+  } catch (err) { next(err); }
 };
 
 const create = async (req, res) => {
@@ -327,7 +347,7 @@ const removeInsumoDeProducto = async (req, res) => {
 };
 
 module.exports = {
-  getAll, getOne, create, update, remove,
+  getAll, getOne, create, update, remove, deSucursal,
   getComponentes, setComponentes, validarPeso,
   getInsumosDeProducto, addInsumoAProducto, updateInsumoDeProducto, removeInsumoDeProducto,
 };

@@ -114,11 +114,11 @@ test('Ventas.RN35/EX27: el agotado manual avisa por los pedidos abiertos y bloqu
   const { pedido: delBarista } = await nuevoPedido(tokenBarista);
   assert.equal((await agregar(delBarista, budin, tokenBarista)).status, 409);
   // Lo que marcó Stock también cuenta (RN36) y lo revierte Stock; el manual lo quita un usuario con permiso.
-  await pool.query('UPDATE productos SET agotado = 0, agotado_auto = 1 WHERE id = ?', [budin.id]);
+  await pool.query('UPDATE producto_sucursal SET agotado = 0, agotado_auto = 1 WHERE producto_id = ?', [budin.id]); // las marcas son de la sucursal
   const auto = await agregar(delBarista, budin, tokenBarista);
   assert.equal(auto.status, 201); // la marca de Stock avisa y no bloquea (RN01)
   assert.match(auto.json.advertencias[0], /sin existencias/);
-  await pool.query('UPDATE productos SET agotado_auto = 0 WHERE id = ?', [budin.id]);
+  await pool.query('UPDATE producto_sucursal SET agotado_auto = 0 WHERE producto_id = ?', [budin.id]);
   await api('PUT', `/api/cocina/agotados/${budin.id}`, { token, body: { agotado: true } });
   assert.equal((await api('PUT', `/api/cocina/agotados/${budin.id}`, { token, body: { agotado: false } })).json.agotado, false);
   assert.equal((await agregar(otro, budin)).status, 201);

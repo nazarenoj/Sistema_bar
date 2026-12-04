@@ -3,6 +3,7 @@ const { idGlobal } = require('../utils/idGlobal');
 const { auditar } = require('../utils/auditar');
 const Modificadores = require('./modificadorService');
 const Funciones = require('../funciones/servicio');
+const Sucursal = require('../sucursales/contexto');
 
 // Comandas (Ventas RF07, RN11, RN69, EX08): cada envío de ítems a producción genera una comanda por sector de
 // destino, según el sector del artículo. Un combo se descompone en sus componentes, cada uno a su sector.
@@ -12,7 +13,11 @@ const PROFUNDIDAD = 3; // los combos no se anidan más de 3 niveles (B1)
 
 // Un ítem del pedido a [{ producto_id, nombre, cantidad, sector_id }]: el producto, o sus componentes si es un combo.
 const expandir = async (conn, productoId, nombre, cantidad, nivel = 0) => {
-  const [[p]] = await conn.query('SELECT id, nombre, tipo, sector_id FROM productos WHERE id = ?', [productoId]);
+  const [[p]] = await conn.query(
+    `SELECT id, nombre, tipo, (SELECT s.id FROM sectores_comanda s WHERE s.sucursal_id = ?
+       AND s.id = COALESCE((SELECT ps.sector_id FROM producto_sucursal ps WHERE ps.sucursal_id = s.sucursal_id AND ps.producto_id = productos.id), productos.sector_id)) AS sector_id
+     FROM productos WHERE id = ?`,
+    [await Sucursal.id(), productoId]);
   if (!p || p.tipo !== 'combo' || nivel >= PROFUNDIDAD) return [{ producto_id: productoId, nombre, cantidad, sector_id: p?.sector_id ?? null }];
   const [componentes] = await conn.query('SELECT componente_id, cantidad FROM producto_componentes WHERE combo_id = ?', [productoId]);
   if (!componentes.length) return [{ producto_id: productoId, nombre, cantidad, sector_id: p.sector_id }];
@@ -26,10 +31,11 @@ const expandir = async (conn, productoId, nombre, cantidad, nivel = 0) => {
 
 // Envía a producción los ítems todavía no enviados de una mesa: una comanda por sector, todas con el mismo `envio`.
 const enviar = async (mesaId, { userId } = {}) => {
+  const sucursal = await Sucursal.id();
   const conn = await pool.getConnection();
   try {
     await conn.beginTransaction();
-    const [[mesa]] = await conn.query('SELECT id FROM mesas WHERE id = ? FOR UPDATE', [mesaId]);
+    const [[mesa]] = await conn.query('SELECT id FROM mesas WHERE id = ? AND salon_id IN (SELECT id FROM salones WHERE sucursal_id = ?) FOR UPDATE', [mesaId, sucursal]);
     if (!mesa) throw Object.assign(new ComandaInvalida('Mesa no encontrada.'), { status: 404 });
     const [items] = await conn.query(
       `SELECT pp.id, pp.pedido_id, pp.producto_id, pp.nombre, pp.cantidad, pp.observaciones, p.sesion_apertura, p.modalidad, p.referencia, p.mozo_id
@@ -60,8 +66,8 @@ const enviar = async (mesaId, { userId } = {}) => {
     for (const [k, lineas] of porSector) {
       const id_global = await idGlobal();
       const [r] = await conn.query(
-        'INSERT INTO comandas (id_global, envio, mesa_id, sesion_apertura, sector_id, modalidad, referencia, mozo_id, creado_por) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
-        [id_global, envio, mesaId, cab.sesion_apertura, k === 'sin' ? null : k, cab.modalidad, cab.referencia, cab.mozo_id, userId ?? null]);
+        'INSERT INTO comandas (id_global, envio, mesa_id, sesion_apertura, sector_id, modalidad, referencia, mozo_id, creado_por, sucursal_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        [id_global, envio, mesaId, cab.sesion_apertura, k === 'sin' ? null : k, cab.modalidad, cab.referencia, cab.mozo_id, userId ?? null, sucursal]);
       for (const l of lineas)
         await conn.query('INSERT INTO comanda_items (comanda_id, pedido_producto_id, pedido_id, producto_id, nombre, cantidad, observaciones) VALUES (?, ?, ?, ?, ?, ?, ?)',
           [r.insertId, l.pedido_producto_id, l.pedido_id, l.producto_id, l.nombre, l.cantidad, l.observaciones]);
@@ -75,7 +81,7 @@ const enviar = async (mesaId, { userId } = {}) => {
 
 const obtener = async (id) => {
   const [[c]] = await pool.query(
-    `SELECT c.*, s.nombre AS sector, m.numero_mesa FROM comandas c LEFT JOIN sectores_comanda s ON s.id = c.sector_id JOIN mesas m ON m.id = c.mesa_id WHERE c.id = ?`, [id]);
+    `SELECT c.*, s.nombre AS sector, m.numero_mesa FROM comandas c LEFT JOIN sectores_comanda s ON s.id = c.sector_id JOIN mesas m ON m.id = c.mesa_id WHERE c.id = ? AND c.sucursal_id = ?`, [id, await Sucursal.id()]);
   if (!c) return null;
   const [items] = await pool.query(
     `SELECT ci.nombre, ci.cantidad, ci.observaciones, ci.pedido_id,
@@ -88,18 +94,18 @@ const obtener = async (id) => {
 
 // Cola de una terminal: las que aún no se imprimieron (EX08), por sector. `todas` incluye las ya impresas.
 const listar = async ({ sector_id, estado, pendientes, mesa_id } = {}, sectores = null) => {
-  const donde = [];
-  const params = [];
+  const donde = ['c.sucursal_id = ?'];
+  const params = [await Sucursal.id()];
   if (sectores) { donde.push('c.sector_id IN (?)'); params.push(sectores.length ? sectores : [0]); } // alcance de sector
   if (sector_id !== undefined) { donde.push(sector_id === 'sin' ? 'c.sector_id IS NULL' : 'c.sector_id = ?'); if (sector_id !== 'sin') params.push(sector_id); }
   if (estado) { donde.push('c.estado = ?'); params.push(estado); }
   if (pendientes === '1') donde.push("c.impresa_at IS NULL AND c.estado = 'emitida'");
   if (mesa_id) { donde.push('c.mesa_id = ?'); params.push(mesa_id); }
-  const [ids] = await pool.query(`SELECT c.id FROM comandas c ${donde.length ? `WHERE ${donde.join(' AND ')}` : ''} ORDER BY c.id DESC LIMIT 200`, params);
+  const [ids] = await pool.query(`SELECT c.id FROM comandas c WHERE ${donde.join(' AND ')} ORDER BY c.id DESC LIMIT 200`, params);
   return Promise.all(ids.map((r) => obtener(r.id)));
 };
 
-const marcarImpresa = async (id) => (await pool.query('UPDATE comandas SET impresa_at = COALESCE(impresa_at, NOW()) WHERE id = ?', [id]))[0].affectedRows > 0;
+const marcarImpresa = async (id) => (await pool.query('UPDATE comandas SET impresa_at = COALESCE(impresa_at, NOW()) WHERE id = ? AND sucursal_id = ?', [id, await Sucursal.id()]))[0].affectedRows > 0;
 
 const exigirMotivo = (motivo) => {
   if (typeof motivo !== 'string' || !motivo.trim()) throw new ComandaInvalida('El motivo es obligatorio.');
@@ -122,7 +128,7 @@ const redirigir = async (id, sectorId, motivo, actor) => {
   const c = await obtener(id);
   if (!c) return null;
   if (c.estado === 'anulada') throw new ComandaInvalida('La comanda está anulada.');
-  const [[s]] = await pool.query('SELECT id, nombre FROM sectores_comanda WHERE id = ? AND activo = 1', [sectorId]);
+  const [[s]] = await pool.query('SELECT id, nombre FROM sectores_comanda WHERE id = ? AND activo = 1 AND sucursal_id = ?', [sectorId, await Sucursal.id()]);
   if (!s) throw new ComandaInvalida('El sector indicado no existe o está inactivo.');
   await pool.query('UPDATE comandas SET sector_id = ?, impresa_at = NULL WHERE id = ?', [s.id, id]); // vuelve a la cola, ahora del otro sector
   await auditar(null, { modulo: 'ventas', accion: 'comanda_redirigida', entidad: 'comanda', entidad_id: c.id_global, detalle: `${c.sector ?? 'sin sector'} -> ${s.nombre}: ${m}` }, actor);

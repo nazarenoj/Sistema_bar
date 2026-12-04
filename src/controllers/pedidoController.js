@@ -1,6 +1,8 @@
 const pool = require('../config/db');
 const Mesa = require('../models/mesaModel');
 const Pedido = require('../models/pedidoModel');
+const PorSucursal = require('../models/productoSucursalModel');
+const Sucursal = require('../sucursales/contexto');
 const Venta = require('../services/ventaService');
 const { validarAutorizacion, permisosDe } = require('../middleware/requierePermiso');
 const { alcanceVentas } = require('../middleware/requiereAlcance');
@@ -110,7 +112,7 @@ const modificarItem = async (req, res) => {
     const delta = (cantidad ?? item.cantidad) - item.cantidad;
     if (delta && item.serie) return await falla(400, 'Un artículo con número de serie va de a una unidad.');
     if (delta > 0) {
-      const [[p]] = await conn.query('SELECT agotado FROM productos WHERE id = ?', [item.producto_id]);
+      const [p] = await PorSucursal.aplicar((await conn.query('SELECT id, agotado FROM productos WHERE id = ?', [item.producto_id]))[0], conn);
       if (p?.agotado) return await falla(409, `"${item.nombre}" está agotado.`, 'PRODUCTO_AGOTADO');
       if (await Funciones.estaActiva('VEN-FRANJA', conn)) {
         const fr = await Franjas.disponible(conn, item.producto_id);
@@ -315,6 +317,7 @@ const addProductos = async (req, res) => {
         'SELECT id, nombre, descripcion, precio, agotado, agotado_auto, tipo FROM productos WHERE id = ?',
         [producto_id]
       );
+      await PorSucursal.aplicar(rows, conn);
       if (!rows.length) {
         conn.release();
         return res.status(404).json({ error: `Producto con id ${producto_id} no encontrado.` });
@@ -423,6 +426,7 @@ const addProductosPorNombre = async (req, res) => {
         'SELECT id, nombre, descripcion, precio, agotado FROM productos WHERE nombre = ?',
         [nombre.trim()]
       );
+      await PorSucursal.aplicar(rows, conn);
       if (!rows.length) {
         conn.release();
         return res.status(404).json({ error: `Producto con nombre "${nombre}" no encontrado.` });
@@ -473,8 +477,8 @@ const abiertos = async (req, res, next) => {
       `SELECT m.id AS mesa_id, m.ticket_pendiente, MIN(p.modalidad) AS modalidad, MIN(p.referencia) AS referencia, MIN(p.fecha_creacion) AS fecha_creacion,
               COALESCE(SUM((SELECT SUM(i.cantidad * i.precio_unitario - i.importe_descuento) FROM pedido_productos i WHERE i.pedido_id = p.id AND p.estado = 'activo')), 0) AS total
        FROM mesas m JOIN pedidos p ON p.mesa_id = m.id
-       WHERE m.es_virtual = 1 AND m.activa = 1 AND m.estado = 'ocupado' AND p.origen = 'local'
-       GROUP BY m.id, m.ticket_pendiente ORDER BY m.id`);
+       WHERE m.es_virtual = 1 AND m.activa = 1 AND m.estado = 'ocupado' AND p.origen = 'local' AND p.sucursal_id = ?
+       GROUP BY m.id, m.ticket_pendiente ORDER BY m.id`, [await Sucursal.id()]);
     res.json(filas.map((f) => ({ ...f, ticket_pendiente: !!f.ticket_pendiente, total: Number(f.total) })));
   } catch (err) { next(err); }
 };
@@ -491,9 +495,9 @@ const anularEnCocina = async (conn, itemIds, motivo, userId) => {
     [motivo, userId, comandas.map((c) => c.comanda_id)]);
 };
 
-const registrarAnulacion = (conn, pedidoId, item, motivo, userId) => conn.query(
-  'INSERT INTO item_anulaciones (pedido_id, producto_id, nombre, cantidad, precio_unitario, motivo, user_id) VALUES (?, ?, ?, ?, ?, ?, ?)',
-  [pedidoId, item.producto_id, item.nombre, item.cantidad, item.precio_unitario, motivo || null, userId]);
+const registrarAnulacion = async (conn, pedidoId, item, motivo, userId) => conn.query(
+  'INSERT INTO item_anulaciones (pedido_id, producto_id, nombre, cantidad, precio_unitario, motivo, user_id, sucursal_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+  [pedidoId, item.producto_id, item.nombre, item.cantidad, item.precio_unitario, motivo || null, userId, await Sucursal.id()]);
 
 // Elimina un pedido activo (cancelación). No se puede eliminar un pedido ya finalizado.
 const removePedido = async (req, res) => {

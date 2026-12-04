@@ -11,6 +11,7 @@ const {
   addInsumoAProducto,
   updateInsumoDeProducto,
   removeInsumoDeProducto,
+  deSucursal,
 } = require('../controllers/productoController');
 
 const { requierePermiso } = require('../middleware/requierePermiso');
@@ -20,6 +21,7 @@ router.get('/', requierePermiso('ventas.catalogo.ver'), getAll);
 router.get('/:identifier', requierePermiso('ventas.catalogo.ver'), getOne);   // resuelve ID (numérico) o nombre (texto)
 router.post('/', requierePermiso('ventas.catalogo.editar'), create);
 router.put('/:id', requierePermiso('ventas.catalogo.editar'), update);
+router.put('/:id/sucursal', requierePermiso('ventas.catalogo.editar'), deSucursal);
 router.delete('/:id', requierePermiso('ventas.catalogo.editar'), remove);
 
 // Combo (componentes)

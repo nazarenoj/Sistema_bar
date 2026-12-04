@@ -25,6 +25,11 @@ router.post('/', ...EDITAR, manejar(async (req, res) => {
   await auditar(req, { modulo: 'ventas', accion: 'franja_crear', entidad: 'franja_menu', entidad_id: String(f.id), detalle: f.nombre });
   res.status(201).json(f);
 }));
+router.put('/:id/sucursal', ...EDITAR, manejar(async (req, res) => {
+  const f = await Franjas.usarEnSucursal(Number(req.params.id), req.body.aplica !== false);
+  await auditar(req, { modulo: 'ventas', accion: 'franja_sucursal', entidad: 'franja', entidad_id: String(f.id), detalle: `${f.nombre}: ${f.aplica ? 'rige' : 'no rige'}` });
+  res.json(f);
+}));
 router.delete('/:id', ...EDITAR, manejar(async (req, res) => (await Franjas.quitar(Number(req.params.id))) ? res.status(204).end() : res.status(404).json({ error: 'Franja no encontrada.' })));
 
 module.exports = router;

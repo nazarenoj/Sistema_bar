@@ -1,5 +1,6 @@
 const pool = require('../config/db');
 const registro = require('../instancias/registro');
+const Sucursal = require('../sucursales/contexto');
 const wsfeClient = require('../afip/wsfeClient');
 const Factura = require('../models/facturaModel');
 const Notificacion = require('../models/notificacionModel');
@@ -20,21 +21,23 @@ const proxima = (consultas) => Date.now() + (CONSULTAS_MS[consultas] === undefin
 
 // Se corta después de enviar: el número queda bloqueado y la clave "resolviendo".
 const abrir = async ({ idIntento, clave, numero, facturaId }) => {
+  const sucursal = await Sucursal.id();
   await pool.query(
-    `INSERT INTO intento_emision (id_intento, clave, numero, estado, factura_id, consultas, proxima_consulta_ms)
-     VALUES (?, ?, ?, 'indeterminado', ?, 0, ?)
+    `INSERT INTO intento_emision (sucursal_id, id_intento, clave, numero, estado, factura_id, consultas, proxima_consulta_ms)
+     VALUES (?, ?, ?, ?, 'indeterminado', ?, 0, ?)
      ON DUPLICATE KEY UPDATE clave = VALUES(clave), numero = VALUES(numero), estado = 'indeterminado',
        factura_id = VALUES(factura_id), consultas = 0, proxima_consulta_ms = VALUES(proxima_consulta_ms), inexistente_desde_ms = NULL, alertado = 0`,
-    [idIntento, clave, numero, facturaId ?? null, Date.now() + CONSULTAS_MS[0]]
+    [sucursal, idIntento, clave, numero, facturaId ?? null, Date.now() + CONSULTAS_MS[0]]
   );
-  await pool.query("UPDATE secuenciador_claves SET estado = 'resolviendo', propietario = NULL WHERE clave = ?", [clave]);
+  await pool.query("UPDATE secuenciador_claves SET estado = 'resolviendo', propietario = NULL WHERE sucursal_id = ? AND clave = ?", [sucursal, clave]);
   await auditar(null, { modulo: 'facturacion', accion: 'numero_bloqueado', entidad: 'intento', entidad_id: idIntento, detalle: `${clave} N° ${numero}` }, SISTEMA);
 };
 
 // La clave vuelve a "libre" solo si no le quedan intentos indeterminados.
 const liberarSiNoQuedan = async (clave) => {
-  const [[{ n }]] = await pool.query("SELECT COUNT(*) n FROM intento_emision WHERE clave = ? AND estado = 'indeterminado'", [clave]);
-  if (!n) await pool.query("UPDATE secuenciador_claves SET estado = 'libre', propietario = NULL, vence_ms = 0 WHERE clave = ? AND estado = 'resolviendo'", [clave]);
+  const sucursal = await Sucursal.id();
+  const [[{ n }]] = await pool.query("SELECT COUNT(*) n FROM intento_emision WHERE sucursal_id = ? AND clave = ? AND estado = 'indeterminado'", [sucursal, clave]);
+  if (!n) await pool.query("UPDATE secuenciador_claves SET estado = 'libre', propietario = NULL, vence_ms = 0 WHERE sucursal_id = ? AND clave = ? AND estado = 'resolviendo'", [sucursal, clave]);
   return !n;
 };
 
@@ -91,11 +94,12 @@ const consultarUno = async (intento) => {
 
 // Una vuelta del trabajador: consulta los intentos a los que ya les toca y alerta los de más de 10 minutos.
 const procesarIndeterminados = async () => {
-  const [pendientes] = await pool.query("SELECT * FROM intento_emision WHERE estado = 'indeterminado' AND proxima_consulta_ms <= ? ORDER BY id", [Date.now()]);
+  const sucursal = await Sucursal.id();
+  const [pendientes] = await pool.query("SELECT * FROM intento_emision WHERE sucursal_id = ? AND estado = 'indeterminado' AND proxima_consulta_ms <= ? ORDER BY id", [sucursal, Date.now()]);
   const resultados = [];
   for (const intento of pendientes) resultados.push(await consultarUno(intento));
 
-  const [viejos] = await pool.query("SELECT * FROM intento_emision WHERE estado = 'indeterminado' AND alertado = 0 AND created_at < ?", [new Date(Date.now() - ALERTA_MS)]);
+  const [viejos] = await pool.query("SELECT * FROM intento_emision WHERE sucursal_id = ? AND estado = 'indeterminado' AND alertado = 0 AND created_at < ?", [sucursal, new Date(Date.now() - ALERTA_MS)]);
   for (const i of viejos) {
     await Notificacion.crear({ modulo: 'ventas', tipo: 'clave_sin_resolver', severidad: 'critica', roles: ['administrador'],
       mensaje: `La clave ${i.clave} sigue "Resolviendo" hace más de 10 minutos (comprobante N° ${i.numero}): resolvela a mano con autorización de un supervisor.`, clave: `intento-indeterminado-${i.id_intento}` });
@@ -106,17 +110,19 @@ const procesarIndeterminados = async () => {
 
 // Resolución manual de una clave bloqueada, con motivo (la autorización de supervisor la pide la ruta, RN57).
 const liberarClave = async (clave, motivo, actor) => {
-  const [intentos] = await pool.query("SELECT * FROM intento_emision WHERE clave = ? AND estado = 'indeterminado'", [clave]);
+  const sucursal = await Sucursal.id();
+  const [intentos] = await pool.query("SELECT * FROM intento_emision WHERE sucursal_id = ? AND clave = ? AND estado = 'indeterminado'", [sucursal, clave]);
   for (const i of intentos) await liberar(i, `liberación manual: ${motivo}`, actor);
-  await pool.query("UPDATE secuenciador_claves SET estado = 'libre', propietario = NULL, vence_ms = 0 WHERE clave = ? AND estado = 'resolviendo'", [clave]);
+  await pool.query("UPDATE secuenciador_claves SET estado = 'libre', propietario = NULL, vence_ms = 0 WHERE sucursal_id = ? AND clave = ? AND estado = 'resolviendo'", [sucursal, clave]);
   await Notificacion.resolverPorClave(`numeracion-${clave}`, 'Reconciliada a mano');
   return intentos.length;
 };
 
 // Vista de las claves bloqueadas con sus intentos pendientes (RF47).
 const claves = async () => {
-  const [filas] = await pool.query('SELECT * FROM secuenciador_claves ORDER BY clave');
-  const [intentos] = await pool.query("SELECT id_intento, clave, numero, consultas, factura_id, created_at FROM intento_emision WHERE estado = 'indeterminado' ORDER BY id");
+  const sucursal = await Sucursal.id();
+  const [filas] = await pool.query('SELECT * FROM secuenciador_claves WHERE sucursal_id = ? ORDER BY clave', [sucursal]);
+  const [intentos] = await pool.query("SELECT id_intento, clave, numero, consultas, factura_id, created_at FROM intento_emision WHERE sucursal_id = ? AND estado = 'indeterminado' ORDER BY id", [sucursal]);
   return filas.map((c) => ({ ...c, intentos_pendientes: intentos.filter((i) => i.clave === c.clave) }));
 };
 
@@ -125,7 +131,8 @@ const claves = async () => {
 // shortcut: sin comprobantes locales para la clave (instancia nueva, o recién migrada de otro sistema) se
 // adopta la numeración de ARCA sin bloquear; sacar si se quiere exigir el alta manual del primer número.
 const validarNumeracion = async (puntoVenta, tipo) => {
-  const [[{ local }]] = await pool.query("SELECT MAX(numero) AS local FROM facturas WHERE punto_venta = ? AND tipo_comprobante = ? AND estado = 'aprobada'", [puntoVenta, tipo]);
+  const sucursal = await Sucursal.id();
+  const [[{ local }]] = await pool.query("SELECT MAX(numero) AS local FROM facturas WHERE sucursal_id = ? AND punto_venta = ? AND tipo_comprobante = ? AND estado = 'aprobada'", [sucursal, puntoVenta, tipo]);
   if (local === null) return { ok: true, adoptada: true };
   const arca = await wsfeClient.compUltimoAutorizado(puntoVenta, tipo);
   const clave = `${puntoVenta}:${tipo}:CAE`;
@@ -133,8 +140,8 @@ const validarNumeracion = async (puntoVenta, tipo) => {
     await Notificacion.resolverPorClave(`numeracion-${clave}`, 'La numeración coincide con ARCA');
     return { ok: true, local: Number(local), arca };
   }
-  await pool.query("INSERT IGNORE INTO secuenciador_claves (clave, estado, vence_ms) VALUES (?, 'libre', 0)", [clave]);
-  await pool.query("UPDATE secuenciador_claves SET estado = 'resolviendo', propietario = NULL WHERE clave = ?", [clave]);
+  await pool.query("INSERT IGNORE INTO secuenciador_claves (sucursal_id, clave, estado, vence_ms) VALUES (?, ?, 'libre', 0)", [sucursal, clave]);
+  await pool.query("UPDATE secuenciador_claves SET estado = 'resolviendo', propietario = NULL WHERE sucursal_id = ? AND clave = ?", [sucursal, clave]);
   const faltan = arca > Number(local) ? `Faltan en el registro local los N° ${Number(local) + 1} a ${arca}` : `El registro local llega al N° ${local} y ARCA al ${arca}`;
   await Notificacion.crear({ modulo: 'ventas', tipo: 'numeracion_distinta', severidad: 'alta', roles: ['administrador'], mensaje: `La numeración de ${clave} no coincide con ARCA. ${faltan}. No se emite hasta reconciliar.`, clave: `numeracion-${clave}` });
   await auditar(null, { modulo: 'facturacion', accion: 'numeracion_distinta', entidad: 'clave', entidad_id: clave, detalle: faltan }, SISTEMA);
@@ -148,10 +155,21 @@ const sincronizarTrasRestauracion = async () => {
   if (!p || p.valor !== '1') return { pendiente: false };
   const [[{ n }]] = await pool.query("SELECT COUNT(*) AS n FROM intento_emision WHERE estado = 'indeterminado'");
   if (n) return { pendiente: true, ok: false, motivo: `Hay ${n} intento(s) de emisión indeterminados que se resuelven consultando a ARCA.` };
-  const [pares] = await pool.query("SELECT DISTINCT punto_venta, tipo_comprobante FROM facturas WHERE estado = 'aprobada'");
+  // La restauración bloquea a todo el cliente: se validan todas las sucursales, pero cada una solo ve sus claves.
+  const propia = await Sucursal.id();
   const resultados = [];
-  for (const f of pares) resultados.push({ clave: `${f.punto_venta}:${f.tipo_comprobante}:CAE`, ...(await validarNumeracion(f.punto_venta, f.tipo_comprobante)) });
-  if (resultados.some((r) => !r.ok)) return { pendiente: true, ok: false, resultados };
+  let distintas = false;
+  for (const s of await Sucursal.activas()) {
+    await Sucursal.dentroDe(s, async () => {
+      const [pares] = await pool.query("SELECT DISTINCT punto_venta, tipo_comprobante FROM facturas WHERE sucursal_id = ? AND estado = 'aprobada'", [s.id]);
+      for (const f of pares) {
+        const r = { clave: `${f.punto_venta}:${f.tipo_comprobante}:CAE`, ...(await validarNumeracion(f.punto_venta, f.tipo_comprobante)) };
+        distintas ||= !r.ok;
+        if (s.id === propia) resultados.push(r);
+      }
+    });
+  }
+  if (distintas) return { pendiente: true, ok: false, resultados };
   await pool.query("UPDATE secuenciador_claves SET estado = 'libre', propietario = NULL, vence_ms = 0 WHERE estado = 'resolviendo'");
   await pool.query("UPDATE parametros SET valor = '0' WHERE clave = 'sincronizacion_fiscal_pendiente'");
   await Notificacion.resolverPorClave('restauracion-fiscal', 'Numeración validada con ARCA');
@@ -159,23 +177,28 @@ const sincronizarTrasRestauracion = async () => {
 };
 
 // Trabajador propio de Ventas (la mensajería es de la capa de Usuarios y no puede llamar hacia arriba).
-const hoy = new Map(); // instancia -> fecha ya validada
+const hoy = new Map(); // "instancia:sucursal" -> fecha ya validada
+const vueltaDeSucursal = async (marca) => {
+  await procesarIndeterminados();
+  const dia = new Date().toDateString();
+  if (hoy.get(marca) === dia) return;
+  hoy.set(marca, dia);
+  const config = require('../config/afipConfig');
+  const afip = require('./afipService');
+  let puntoVenta;
+  try { puntoVenta = config.puntoVenta; } catch { return; } // la sucursal que no emite no tiene numeración que validar
+  for (const tipo of afip.TIPOS_VALIDOS_POR_CONDICION[config.condicionIvaEmisor]) {
+    await validarNumeracion(puntoVenta, tipo).catch((e) => { hoy.delete(marca); logger.warn(`[facturacion] no se pudo validar la numeración: ${e.message}`); });
+  }
+};
 const vuelta = async () => {
   for (const inst of registro.listar()) {
     await registro.dentroDe(inst, async () => {
       try {
-        await procesarIndeterminados();
+        for (const s of await Sucursal.activas())
+          await Sucursal.dentroDe(s, () => vueltaDeSucursal(`${inst.codigo}:${s.id}`)).catch((e) => logger.error(`[facturacion] sucursal ${s.codigo}: ${e.message}`));
         await require('./caeaService').mantenimiento();
         await require('./precioService').aplicarVencidas();
-        const dia = new Date().toDateString();
-        if (hoy.get(inst.codigo) !== dia) {
-          hoy.set(inst.codigo, dia);
-          const config = require('../config/afipConfig');
-          const afip = require('./afipService');
-          for (const tipo of afip.TIPOS_VALIDOS_POR_CONDICION[config.condicionIvaEmisor]) {
-            await validarNumeracion(config.puntoVenta, tipo).catch((e) => { hoy.delete(inst.codigo); logger.warn(`[facturacion] no se pudo validar la numeración: ${e.message}`); });
-          }
-        }
       } catch (err) {
         logger.error(`[facturacion] instancia ${inst.codigo}: ${err.message}`);
       }

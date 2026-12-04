@@ -1,6 +1,6 @@
 // Sucursal en la que corre cada solicitud (base única por cliente). Viaja en AsyncLocalStorage, como la instancia. Sin sucursal en
 // contexto vale la única activa; con más de una, pedirla falla: nunca "todas" ni una cualquiera por omisión.
-// shortcut: terminales, sesiones y mensajes_integracion tienen `sucursal_id` DEFAULT 1 (copias viejas y datos de prueba); quitarlo antes de permitir una segunda sucursal.
+// shortcut: las columnas `sucursal_id` que agregan las migraciones 119 en adelante tienen DEFAULT 1 (copias viejas y datos de prueba); quitarlo antes de permitir una segunda sucursal.
 const { AsyncLocalStorage } = require('async_hooks');
 const pool = require('../config/db');
 const registro = require('../instancias/registro');
@@ -15,8 +15,8 @@ const todas = async () => {
   if (!lista) {
     // Una sucursal sin código o sin nombre propios usa los de la instancia (la sucursal 1).
     const [filas] = await pool.query(
-      `SELECT s.id, s.empresa_id, s.activa, COALESCE(s.codigo, c.codigo_instancia) AS codigo, COALESCE(s.nombre, c.sucursal) AS nombre
-       FROM sucursales s LEFT JOIN configuracion_instancia c ON c.id = 1 ORDER BY s.id`);
+      `SELECT s.id, s.empresa_id, s.activa, s.punto_venta, e.arca, COALESCE(s.codigo, c.codigo_instancia) AS codigo, COALESCE(s.nombre, c.sucursal) AS nombre
+       FROM sucursales s JOIN empresas e ON e.id = s.empresa_id LEFT JOIN configuracion_instancia c ON c.id = 1 ORDER BY s.id`);
     lista = filas.map((f) => ({ ...f, activa: !!f.activa }));
     if (lista.length && lista.every((s) => s.codigo)) cache.set(codigo, lista); // sin alta todavía no se guarda
   }
@@ -38,10 +38,22 @@ const actual = async () => {
   return l.length === 1 ? l[0] : null;
 };
 
-const id = async () => {
+const SIN_SUCURSAL = 'No hay sucursal en contexto: la operación no identificó de qué sucursal es.';
+const exigida = async () => {
   const s = await actual();
-  if (!s) throw new Error('No hay sucursal en contexto: la operación no identificó de qué sucursal es.');
-  return s.id;
+  if (!s) throw new Error(SIN_SUCURSAL);
+  return s;
+};
+const id = async () => (await exigida()).id;
+const empresaId = async () => (await exigida()).empresa_id;
+
+// Para lo que no puede esperar (la configuración de ARCA): la de la solicitud o la única activa ya cargada; null si todavía no se cargó ninguna.
+const enCurso = () => {
+  const s = guardada();
+  if (s) return s;
+  const l = cache.get(registro.actual().codigo)?.filter((x) => x.activa);
+  if (l?.length > 1) throw new Error(SIN_SUCURSAL);
+  return l?.[0] ?? null;
 };
 
 const dentroDe = (sucursal, fn) => als.run({ instancia: registro.actual().codigo, sucursal }, fn);
@@ -55,4 +67,4 @@ const en = async (sucursalId, fn) => {
 // Prefijo de los ID_Global: el código de la sucursal; lo que es del cliente entero usa el de la instancia.
 const prefijo = async () => (await actual())?.codigo ?? Instancia.codigo();
 
-module.exports = { todas, activas, actual, id, dentroDe, en, prefijo, invalidar };
+module.exports = { todas, activas, actual, id, empresaId, enCurso, dentroDe, en, prefijo, invalidar };

@@ -104,7 +104,7 @@ export const Calidad = (p) => (
       crear: { titulo: 'Nuevo alérgeno', ruta: '/alergenos', permiso: 'stock.alergenos.gestionar', campos: [{ k: 'codigo', etiqueta: 'Código', requerido: true }, { k: 'nombre', etiqueta: 'Nombre', requerido: true }] },
     },
     {
-      id: 'puntos', titulo: 'Puntos de temperatura', ruta: '/temperaturas/puntos', permiso: 'stock.trazabilidad.ver',
+      id: 'puntos', titulo: 'Puntos de temperatura', funcion: 'STK-TEMP', ruta: '/temperaturas/puntos', permiso: 'stock.trazabilidad.ver',
       crear: {
         titulo: 'Nuevo punto', ruta: '/temperaturas/puntos', permiso: 'stock.temperaturas.configurar',
         campos: [
@@ -117,11 +117,11 @@ export const Calidad = (p) => (
       },
       acciones: [{ titulo: 'Registrar', permiso: 'stock.temperaturas.registrar', ruta: (f) => `/temperaturas/puntos/${f.id}/registros`, mensaje: 'Temperatura registrada.', campos: [{ k: 'valor', etiqueta: 'Temperatura (°C)', tipo: 'number', requerido: true }] }],
     },
-    { id: 'registros', titulo: 'Registros de temperatura', ruta: '/temperaturas/registros', permiso: 'stock.trazabilidad.ver',
+    { id: 'registros', titulo: 'Registros de temperatura', funcion: 'STK-TEMP', ruta: '/temperaturas/registros', permiso: 'stock.trazabilidad.ver',
       acciones: [{ titulo: 'Acción correctiva', permiso: 'stock.temperaturas.registrar', ruta: (f) => `/temperaturas/registros/${f.id}/accion`, mostrar: (f) => f.accion_estado === 'pendiente',
         campos: [{ k: 'tipo', etiqueta: 'Qué se hizo', tipo: 'select', requerido: true, opciones: [['mover_mercaderia', 'Mover la mercadería'], ['egreso_vencimiento', 'Dar de baja'], ['retiro_lote', 'Retirar el lote'], ['otra', 'Otra']] }, { k: 'detalle', etiqueta: 'Detalle', tipo: 'textarea', requerido: true }] }] },
     {
-      id: 'listas', titulo: 'Listas de control', ruta: '/temperaturas/listas', permiso: 'stock.trazabilidad.ver', ocultar: ['items'],
+      id: 'listas', titulo: 'Listas de control', funcion: 'STK-TEMP', ruta: '/temperaturas/listas', permiso: 'stock.trazabilidad.ver', ocultar: ['items'],
       crear: { titulo: 'Lista', permiso: 'stock.temperaturas.configurar', ruta: '/temperaturas/listas',
         campos: [{ k: 'nombre', etiqueta: 'Nombre', requerido: true }, { k: 'tipo', etiqueta: 'Tipo', tipo: 'select', defecto: 'limpieza', opciones: [['limpieza', 'Limpieza'], ['recepcion', 'Recepción'], ['otra', 'Otra']] }, { k: 'items', etiqueta: 'Ítems a controlar (uno por línea)', tipo: 'textarea', requerido: true }],
         armar: (v) => ({ nombre: v.nombre, tipo: v.tipo, items: String(v.items).split('\n').map(s => s.trim()).filter(Boolean) }) },
@@ -205,7 +205,7 @@ export const Calidad = (p) => (
       ],
     },
 
-    { id: 'etiquetas', titulo: 'Etiquetas desactualizadas', ruta: '/etiquetas/desactualizadas', permiso: 'stock.etiquetas.gestionar', ayuda: 'Etiquetas de góndola impresas a un precio que ya no rige.', formato: { precio: (f) => dinero(f.precio) } },
+    { id: 'etiquetas', titulo: 'Etiquetas desactualizadas', funcion: 'STK-ETIQUETAS', ruta: '/etiquetas/desactualizadas', permiso: 'stock.etiquetas.gestionar', ayuda: 'Etiquetas de góndola impresas a un precio que ya no rige.', formato: { precio: (f) => dinero(f.precio) } },
   ]} />
 )
 

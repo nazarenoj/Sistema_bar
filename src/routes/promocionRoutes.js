@@ -1,6 +1,7 @@
 const { Router } = require('express');
 const Promos = require('../services/promocionService');
 const Pedido = require('../models/pedidoModel');
+const Mesa = require('../models/mesaModel');
 const { requierePermiso, permisosDe } = require('../middleware/requierePermiso');
 const requiereFuncion = require('../middleware/requiereFuncion');
 const { auditar } = require('../utils/auditar');
@@ -35,7 +36,9 @@ router.get('/', ...VER, manejar(async (req, res) => res.json(await Promos.listar
 router.get('/informe', ...VER, manejar(async (req, res) => res.json(await Promos.informe(req.query))));
 // Vista previa del cobro de una mesa: lo que descontarían las promociones vigentes ahora (EX24).
 router.get('/simular', FUNCION, requierePermiso('ventas.cuenta.cobrar'), manejar(async (req, res) => {
-  const ids = (await Pedido.getActivosByMesa(Number(req.query.mesa_id))).map((p) => p.id);
+  const mesaId = Number(req.query.mesa_id);
+  if (mesaId && !(await Mesa.getById(mesaId))) return res.status(404).json({ error: 'Mesa no encontrada.' });
+  const ids = (await Pedido.getActivosByMesa(mesaId)).map((p) => p.id);
   res.json(await Promos.simular(ids, { formaPago: req.query.forma_pago ?? null }));
 }));
 router.get('/:id', ...VER, manejar(async (req, res) => {
@@ -50,6 +53,11 @@ router.put('/:id/pausa', ...GESTIONAR, manejar(async (req, res) => {
   res.json(p);
 }));
 
+router.put('/:id/sucursal', ...GESTIONAR, manejar(async (req, res) => {
+  const p = await Promos.usarEnSucursal(Number(req.params.id), req.body.aplica !== false);
+  await auditar(req, { modulo: 'ventas', accion: 'promocion_sucursal', entidad: 'promocion', entidad_id: String(p.id), detalle: `${p.nombre}: ${p.aplica ? 'rige' : 'no rige'}` });
+  res.json(p);
+}));
 router.put('/:id/solo-socios', ...GESTIONAR, manejar(async (req, res) => res.json(await Promos.soloSocios(Number(req.params.id), !!req.body.solo_socios))));
 
 module.exports = router;

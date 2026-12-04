@@ -1,4 +1,5 @@
 const pool = require('../config/db');
+const Sucursal = require('../sucursales/contexto');
 const config = require('../config/afipConfig');
 const registro = require('../instancias/registro');
 const wsfeClient = require('../afip/wsfeClient');
@@ -24,7 +25,7 @@ const periodoDe = (fecha = new Date()) => {
 const siguienteNumero = async (clave, conn) => {
   const c = conn || await pool.getConnection();
   try {
-    await c.query('INSERT INTO contadores_comprobante (clave, ultimo) VALUES (?, LAST_INSERT_ID(1)) ON DUPLICATE KEY UPDATE ultimo = LAST_INSERT_ID(ultimo + 1)', [clave]);
+    await c.query('INSERT INTO contadores_comprobante (sucursal_id, clave, ultimo) VALUES (?, ?, LAST_INSERT_ID(1)) ON DUPLICATE KEY UPDATE ultimo = LAST_INSERT_ID(ultimo + 1)', [await Sucursal.id(), clave]);
     const [[{ n }]] = await c.query('SELECT LAST_INSERT_ID() AS n');
     return Number(n);
   } finally {
@@ -35,19 +36,20 @@ const siguienteNumero = async (clave, conn) => {
 // El CAEA vigente hoy para el punto de venta, o null (RN15).
 const vigente = async (puntoVenta, fecha = new Date()) => {
   const hoy = FECHA(fecha);
-  const [[c]] = await pool.query(`SELECT ${COLUMNAS} FROM caea WHERE punto_venta = ? AND vigencia_desde <= ? AND vigencia_hasta >= ? ORDER BY id DESC LIMIT 1`, [puntoVenta, hoy, hoy]);
+  const [[c]] = await pool.query(`SELECT ${COLUMNAS} FROM caea WHERE empresa_id = ? AND punto_venta = ? AND vigencia_desde <= ? AND vigencia_hasta >= ? ORDER BY id DESC LIMIT 1`, [await Sucursal.empresaId(), puntoVenta, hoy, hoy]);
   return c || null;
 };
 
 // Pide (o recupera, si ya estaba otorgado) el CAEA de un período y lo guarda.
 const solicitar = async (puntoVenta, periodo, orden) => {
+  const empresa = await Sucursal.empresaId();
   const r = await wsfeClient.solicitarCAEA(periodo, orden);
   await pool.query(
-    'INSERT IGNORE INTO caea (punto_venta, periodo, orden, caea, vigencia_desde, vigencia_hasta, tope_informe) VALUES (?, ?, ?, ?, ?, ?, ?)',
-    [puntoVenta, periodo, orden, r.caea, r.desde, r.hasta, r.tope]
+    'INSERT IGNORE INTO caea (empresa_id, punto_venta, periodo, orden, caea, vigencia_desde, vigencia_hasta, tope_informe) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+    [empresa, puntoVenta, periodo, orden, r.caea, r.desde, r.hasta, r.tope]
   );
   await auditar(null, { modulo: 'facturacion', accion: 'caea_solicitado', entidad: 'caea', entidad_id: `${puntoVenta}:${periodo}:${orden}`, detalle: r.caea }, SISTEMA);
-  const [[c]] = await pool.query(`SELECT ${COLUMNAS} FROM caea WHERE punto_venta = ? AND periodo = ? AND orden = ?`, [puntoVenta, periodo, orden]);
+  const [[c]] = await pool.query(`SELECT ${COLUMNAS} FROM caea WHERE empresa_id = ? AND punto_venta = ? AND periodo = ? AND orden = ?`, [empresa, puntoVenta, periodo, orden]);
   return c;
 };
 
@@ -64,7 +66,7 @@ const detalleInforme = (f, caea) => ({
 const informarPendientes = async () => {
   const [pendientes] = await pool.query(
     `SELECT f.*, c.caea AS codigo_caea FROM facturas f JOIN caea c ON c.id = f.caea_id
-     WHERE f.modalidad = 'CAEA' AND f.estado = 'aprobada' AND f.informado_ms IS NULL ORDER BY f.id LIMIT 50`
+     WHERE f.sucursal_id = ? AND f.modalidad = 'CAEA' AND f.estado = 'aprobada' AND f.informado_ms IS NULL ORDER BY f.id LIMIT 50`, [await Sucursal.id()]
   );
   let informados = 0;
   for (const f of pendientes) {
@@ -83,8 +85,8 @@ const informarPendientes = async () => {
 // Un CAEA vencido sin comprobantes se informa "sin movimiento" (RF11).
 const informarSinMovimiento = async () => {
   const [caeas] = await pool.query(
-    `SELECT id, punto_venta, caea FROM caea c WHERE sin_movimiento_informado = 0 AND vigencia_hasta < CURDATE()
-       AND NOT EXISTS (SELECT 1 FROM facturas f WHERE f.caea_id = c.id)`
+    `SELECT id, punto_venta, caea FROM caea c WHERE empresa_id = ? AND sin_movimiento_informado = 0 AND vigencia_hasta < CURDATE()
+       AND NOT EXISTS (SELECT 1 FROM facturas f WHERE f.caea_id = c.id)`, [await Sucursal.empresaId()]
   );
   for (const c of caeas) {
     try {
@@ -101,17 +103,18 @@ const informarSinMovimiento = async () => {
 const alertarInformes = async () => {
   const dias = (await Parametro.todos()).dias_alerta_informe_caea ?? 2;
   const [caeas] = await pool.query(
-    `SELECT c.id, c.caea, DATE_FORMAT(c.tope_informe, '%Y-%m-%d') AS tope, COUNT(f.id) AS pendientes, COALESCE(MAX(f.intentos_informe), 0) AS intentos
-     FROM caea c LEFT JOIN facturas f ON f.caea_id = c.id AND f.informado_ms IS NULL
-     GROUP BY c.id, c.caea, c.tope_informe`
+    `SELECT c.id, c.caea, DATE_FORMAT(c.tope_informe, '%Y-%m-%d') AS tope, SUM(f.informado_ms IS NULL) AS pendientes,
+       COALESCE(MAX(IF(f.informado_ms IS NULL, f.intentos_informe, 0)), 0) AS intentos
+     FROM caea c JOIN facturas f ON f.caea_id = c.id AND f.sucursal_id = ?
+     GROUP BY c.id, c.caea, c.tope_informe`, [await Sucursal.id()]
   );
   for (const c of caeas) {
     const clave = `caea-informe-${c.id}`;
     const cercaDelPlazo = c.tope && (new Date(c.tope) - Date.now()) / 86400000 <= dias;
-    if (c.pendientes > 0 && (cercaDelPlazo || c.intentos > 0)) {
+    if (Number(c.pendientes) > 0 && (cercaDelPlazo || c.intentos > 0)) {
       await Notificacion.crear({ modulo: 'ventas', tipo: 'caea_sin_informar', severidad: 'alta', roles: ['administrador'], clave,
         mensaje: `Hay ${c.pendientes} comprobante(s) con CAEA ${c.caea} sin informar a ARCA (plazo: ${c.tope || 'sin dato'}).` });
-    } else if (!c.pendientes) {
+    } else if (!Number(c.pendientes)) {
       await Notificacion.resolverPorClave(clave, 'Todos los comprobantes del CAEA fueron informados');
     }
   }
@@ -124,14 +127,20 @@ const noFiscalesPendientes = async (diasMinimos = 0, alcance = null) => {
     `SELECT v.id_global, v.mesa_id, v.total, v.tipo_no_fiscal, v.numero_no_fiscal, v.created_at,
             DATEDIFF(NOW(), v.created_at) AS dias
      FROM ventas v
-     WHERE v.condicion_fiscal = 'no_fiscal'
+     WHERE v.sucursal_id = ? AND v.condicion_fiscal = 'no_fiscal'
        AND NOT EXISTS (SELECT 1 FROM facturas f WHERE f.mesa_id = v.mesa_id AND f.sesion_apertura = v.sesion_apertura AND f.estado = 'aprobada')
        AND DATEDIFF(NOW(), v.created_at) >= ? AND ${a.sql}
-     ORDER BY v.created_at`, [diasMinimos, ...a.params]);
+     ORDER BY v.created_at`, [await Sucursal.id(), diasMinimos, ...a.params]);
   return rows;
 };
 
+// El aviso es de cada sucursal: el mantenimiento corre sin ninguna en contexto.
 const alertarNoFiscales = async () => {
+  let n = 0;
+  for (const s of await Sucursal.activas()) n += await Sucursal.dentroDe(s, alertarNoFiscalesDeLaSucursal);
+  return n;
+};
+const alertarNoFiscalesDeLaSucursal = async () => {
   const dias = (await Parametro.todos()).dias_alerta_no_fiscal ?? 30;
   const viejas = await noFiscalesPendientes(dias);
   if (viejas.length)
@@ -141,21 +150,28 @@ const alertarNoFiscales = async () => {
   return viejas.length;
 };
 
-// Una vez por minuto por instancia: pide el CAEA del período si falta, informa los pendientes, los sin
-// movimiento y revisa las alertas. Todo tolera que ARCA no responda.
+// Una vez por minuto por instancia, sucursal por sucursal: pide el CAEA del período si falta, informa los pendientes,
+// los sin movimiento y revisa las alertas. Todo tolera que ARCA no responda.
 const ultimaVuelta = new Map();
 const mantenimiento = async () => {
   const { codigo } = registro.actual();
   if (Date.now() - (ultimaVuelta.get(codigo) ?? 0) < 60000) return;
   ultimaVuelta.set(codigo, Date.now());
-  if (!(await vigente(config.puntoVenta))) {
+  for (const s of await Sucursal.activas())
+    await Sucursal.dentroDe(s, mantenimientoDeLaSucursal).catch((e) => logger.error(`[caea] sucursal ${s.codigo}: ${e.message}`));
+  await alertarNoFiscales();
+};
+const mantenimientoDeLaSucursal = async () => {
+  let puntoVenta;
+  try { puntoVenta = config.puntoVenta; } catch { return; } // la sucursal que no emite no tiene nada que mantener
+  if (!config.cuit) return; // sin CUIT cargado (instancia sin facturación electrónica) no hay nada que pedirle a ARCA
+  if (!(await vigente(puntoVenta))) {
     const { periodo, orden } = periodoDe();
-    await solicitar(config.puntoVenta, periodo, orden).catch((e) => logger.warn(`[caea] no se pudo pedir el CAEA ${periodo}/${orden}: ${e.message}`));
+    await solicitar(puntoVenta, periodo, orden).catch((e) => logger.warn(`[caea] no se pudo pedir el CAEA ${periodo}/${orden}: ${e.message}`));
   }
   await informarPendientes();
   await informarSinMovimiento();
   await alertarInformes();
-  await alertarNoFiscales();
 };
 
 module.exports = { periodoDe, siguienteNumero, vigente, solicitar, informarPendientes, informarSinMovimiento, alertarInformes, noFiscalesPendientes, alertarNoFiscales, mantenimiento };

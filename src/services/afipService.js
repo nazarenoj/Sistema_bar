@@ -3,6 +3,7 @@ const config = require('../config/afipConfig');
 const wsfeClient = require('../afip/wsfeClient');
 const Secuenciador = require('./secuenciadorService');
 const Parametro = require('../models/parametroModel');
+const Sucursal = require('../sucursales/contexto');
 const Resolucion = require('./resolucionService');
 const Caea = require('./caeaService');
 
@@ -95,6 +96,7 @@ const _normalizarResultado = (resultado, { numero, impNeto, impIva, impTotal }) 
 // con CUIT, y el consumidor final sin identificar no puede pasar el tope vigente (parámetro
 // tope_consumidor_final, 0 = sin control). Lanza con .status = 400 sin tocar ARCA.
 const validarReceptor = async ({ tipoComprobante, docTipo, condicionIvaReceptorId, importeTotal }) => {
+  void config.puntoVenta; // lanza si la sucursal no puede emitir, antes de cerrar nada
   const rechazar = (m) => Object.assign(new Error(m), { status: 400 });
   if (base(tipoComprobante) === 1 && (condicionIvaReceptorId !== 1 || docTipo !== 80))
     throw rechazar('La Factura A exige un receptor Responsable Inscripto identificado con CUIT.');
@@ -103,11 +105,11 @@ const validarReceptor = async ({ tipoComprobante, docTipo, condicionIvaReceptorI
     throw rechazar(`El importe supera el tope de consumidor final ($${tope}): identificá al receptor.`);
 };
 
-const guardarIntento = (idIntento, clave, numero, estado, resultado = null, facturaId = null) => pool.query(
-  `INSERT INTO intento_emision (id_intento, clave, numero, estado, resultado, factura_id) VALUES (?, ?, ?, ?, ?, ?)
+const guardarIntento = async (idIntento, clave, numero, estado, resultado = null, facturaId = null) => pool.query(
+  `INSERT INTO intento_emision (sucursal_id, id_intento, clave, numero, estado, resultado, factura_id) VALUES (?, ?, ?, ?, ?, ?, ?)
    ON DUPLICATE KEY UPDATE clave = VALUES(clave), numero = VALUES(numero), estado = VALUES(estado), resultado = VALUES(resultado),
      factura_id = COALESCE(VALUES(factura_id), factura_id)`,
-  [idIntento, clave, numero, estado, resultado && JSON.stringify(resultado), facturaId]
+  [await Sucursal.id(), idIntento, clave, numero, estado, resultado && JSON.stringify(resultado), facturaId]
 );
 
 // Emite un comprobante para una cuenta ya cerrada. No toca la tabla `facturas`: el controller es
@@ -121,7 +123,7 @@ const emitirFactura = async ({ tipoComprobante, docTipo, docNro, condicionIvaRec
   const { impNeto, impIva, impTotal } = calcularImportes(tipoComprobante, importeTotal);
 
   if (idIntento) {
-    const [[previo]] = await pool.query("SELECT resultado FROM intento_emision WHERE id_intento = ? AND estado = 'autorizado'", [idIntento]);
+    const [[previo]] = await pool.query("SELECT resultado FROM intento_emision WHERE sucursal_id = ? AND id_intento = ? AND estado = 'autorizado'", [await Sucursal.id(), idIntento]);
     if (previo) return JSON.parse(previo.resultado);
   }
 

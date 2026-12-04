@@ -315,3 +315,14 @@ Con una sola sucursal todo tiene que verse y funcionar igual que antes. Lo de do
 - [ ] **Avisos, integración y auditoría:** los avisos y pendientes anteriores siguen visibles y Auditoría › «Verificar» dice que la cadena está íntegra.
 - [ ] **Sucursales (las de hoy):** Sistema › Sucursales sigue listando y actualizando las creadas antes.
 - [ ] **Copia anterior:** restaurar en la instancia de prueba una copia hecha antes de actualizar → termina bien y se puede ingresar.
+
+## 10. Base única: Etapa 2, ventas y facturación (v112.0.0)
+
+Igual que la anterior: con una sola sucursal nada tiene que cambiar.
+
+- [ ] **Actualización:** con datos de ventas y facturas cargados, arrancar la versión nueva → el salón, el historial y las facturas se ven como antes.
+- [ ] **Venta completa:** abrir mesa, comandar, cobrar y facturar contra ARCA de homologación → sale con el punto de venta configurado y el número que sigue.
+- [ ] **No fiscal y remito:** su numeración sigue desde donde estaba, sin volver a 1.
+- [ ] **Devolución** de una venta facturada → nota de crédito en el mismo punto de venta.
+- [ ] **Agotados:** marcar y quitar en cocina; editar el precio de un producto y ver que el pedido nuevo lo toma.
+- [ ] **Reservas:** una reserva, un turno y un pedido especial anteriores siguen listados.

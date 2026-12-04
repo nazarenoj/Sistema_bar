@@ -33,6 +33,14 @@ Solo lo que falta de verdad. Lo resuelto está en el historial de commits y en `
 - **Consolidación**: el paquete contable es mensual y viaja por el mecanismo diario de Usuarios, cuyo control de «paquetes faltantes» no distingue períodos contables; el faltante se resuelve en el propio balance consolidado.
 - **Módulos instalados después de iniciar**: hay que correr `POST /api/contable/plan/actualizar` para sumar sus cuentas y reglas (no se corre solo).
 
+## Base única: lo que dejó la Etapa 2
+
+- **Datos de ARCA por empresa y punto de venta por sucursal:** se guardan en la base pero no hay pantalla ni API para cargarlos (Etapa 8).
+- **Precio propio de una sucursal:** vale sobre el precio del catálogo; los precios de las demás listas son iguales en todas. Se carga por API.
+- **Tienda online y etiquetas de góndola:** toman el precio de la ficha, no el propio de la sucursal (Etapas 3 y 7).
+- **Devolver en otra sucursal del mismo CUIT:** se puede por API; no hay pantalla para buscar la venta de otro local (Etapa 8).
+- **Productos:** sus rutas siguen pendientes de verificar porque el stock todavía es común (Etapa 3).
+
 ## Para correr las pruebas
 
 - Con la misma zona horaria que la base: sin `TZ=UTC` si MySQL corre en hora local. Después de las 21:00 hora de Argentina conviene volver a correr la suite.

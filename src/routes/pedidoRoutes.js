@@ -10,7 +10,9 @@ const { alcanceVentas } = require('../middleware/requiereAlcance');
 const Pedido = require('../models/pedidoModel');
 const pool = require('../config/db');
 const Listas = require('../services/listaPrecioService');
+const { guardar } = require('../sucursales/guardia');
 const router = Router();
+router.param('id', guardar(Pedido.sucursalDe, 'Pedido'));
 
 router.post('/', requierePermiso('ventas.pedidos.operar'), create);
 router.get('/historial', requierePermiso('ventas.historial.ver'), getHistorial);
