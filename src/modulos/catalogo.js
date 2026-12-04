@@ -8,7 +8,7 @@ const MODULOS = {
   usuarios: {
     nombre: 'Usuarios y Auditoría', capa: 0, dependeDe: [], obligatorio: true,
     archivos: [
-      /^(config|db|instancias|permisos|modulos|funciones|mensajeria|reservas)\//, /^server\.js$/,
+      /^(config|db|instancias|sucursales|permisos|modulos|funciones|mensajeria|reservas)\//, /^server\.js$/,
       /^middleware\/(auth|instancia|requiere|solo|idempotencia|hora|errorHandler|requestLogger)/,
       /^utils\//,
       /^(controllers|routes)\/(auth|usuario|terminal|sesion|rol|auditoria|modulo|funcion|notificacion|integracion|mensaj|moneda|copia|tablero|consolidacion|sucursalRoutes|segundoFactor|comprobanteTercero|lecturaComprobante|correo)/,

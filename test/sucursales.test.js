@@ -88,6 +88,26 @@ test('un cambio en un día de hace semanas llega a la Casa Central al revisar', 
   assert.equal(await importe(), 500);
 });
 
+test('ventas consolidadas: con una devolución parcial suman lo mismo totales, productos y formas de pago; nada propio se cuenta dos veces', async () => {
+  const ayer = dia(1);
+  const c = await pool.getConnection();
+  try {
+    await c.query('SET FOREIGN_KEY_CHECKS = 0');
+    const detalle = JSON.stringify([{ nombre: 'Cafe', cantidad: 2, precio_unitario: 300 }]);
+    const [v] = await c.query("INSERT INTO ventas (id_global, mesa_id, sesion_apertura, total, detalle, created_at) VALUES ('TST01-PRUEBA', 1, NOW(), 600, ?, ?)", [detalle, `${ayer} 10:00:00`]);
+    await c.query("INSERT INTO pago_venta (venta_id, metodo_pago, importe) VALUES (?, 'efectivo', 600)", [v.insertId]);
+    const [d] = await c.query("INSERT INTO devoluciones (id_global, venta_id, tipo, total, motivo, reingreso, created_at) VALUES ('TST01-DEV', ?, 'parcial', 300, 'x', 'merma', ?)", [v.insertId, `${ayer} 11:00:00`]);
+    await c.query("INSERT INTO devolucion_items (devolucion_id, linea, producto_id, nombre, cantidad, precio_unitario) VALUES (?, 0, 1, 'Cafe', 1, 300)", [d.insertId]);
+    await c.query("INSERT INTO devolucion_reintegros (devolucion_id, metodo_pago, importe) VALUES (?, 'efectivo', 300)", [d.insertId]);
+    // Un paquete propio importado en una versión anterior de la instalación.
+    await c.query("INSERT INTO paquetes_recibidos (id_paquete, sucursal, modulo, periodo, version, estado, contenido) VALUES ('viejo', 'TST01', 'ventas', ?, 1, 'importado', ?)",
+      [ayer, JSON.stringify({ ventas: 1, importe: 999, anulaciones: 0, devoluciones: 0, por_producto: [], por_forma_pago: [] })]);
+    await c.query('SET FOREIGN_KEY_CHECKS = 1');
+  } finally { c.release(); }
+  const r = (await api('GET', `/api/consolidacion/informes/ventas?desde=${ayer}&hasta=${ayer}&sucursal=TST01&formato=json`, { token })).json;
+  assert.deepEqual([r.totales[0].importe, r.por_producto[0].importe, r.por_producto[0].cantidad, r.por_forma_pago[0].importe], [300, 300, 1, 300]);
+});
+
 test('solo un Administrador crea sucursales y desde una sucursal no se crean otras', async () => {
   await pool.query("INSERT INTO users (username, password_hash, rol, nombre) VALUES ('mozo', ?, 'empleado', 'Mozo')", [await require('bcryptjs').hash('clave-mozo-1', 4)]);
   const m = (await api('POST', '/api/auth/login', { body: { username: 'mozo', password: 'clave-mozo-1' } })).json.token;

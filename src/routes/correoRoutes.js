@@ -21,6 +21,11 @@ router.put('/', manejar(async (req, res) => {
   await auditar(req, { modulo: 'correo', accion: 'configurar', entidad: 'correo', entidad_id: '1', detalle: `${e.host}:${e.puerto}, desde ${e.severidad_minima}` });
   res.json(e);
 }));
+router.put('/activo', manejar(async (req, res) => {
+  const e = await Correo.activar(req.body.activo);
+  await auditar(req, { modulo: 'correo', accion: 'configurar', entidad: 'correo', entidad_id: '1', detalle: e.activo ? 'envío encendido' : 'envío apagado' });
+  res.json(e);
+}));
 router.get('/cola', manejar(async (req, res) => res.json(await Correo.cola(req.query))));
 router.post('/enviar', manejar(async (req, res) => res.json(await Correo.enviarCola())));
 router.post('/cola/:id/reintentar', manejar(async (req, res) => { await Correo.reintentar(Number(req.params.id)); res.json({ pendiente: true }); }));

@@ -15,6 +15,7 @@ const manejar = (fn) => async (req, res, next) => {
 };
 
 router.get('/', manejar(async (req, res) => res.json(await Monedas.listar())));
+router.get('/banco', requierePermiso('usuarios.gestionar'), manejar(async (req, res) => res.json(await Monedas.delBancoTodas())));
 router.post('/', requierePermiso('usuarios.gestionar'), manejar(async (req, res) => {
   const m = await Monedas.crear(req.body);
   await auditar(req, { modulo: 'monedas', accion: 'moneda_crear', entidad: 'moneda', entidad_id: m.codigo, detalle: m.nombre });
@@ -33,13 +34,13 @@ router.post('/cotizaciones', requierePermiso('usuarios.cotizaciones.cargar'), ma
   res.status(201).json(c);
 }));
 
-// Fuente de la actualización automática (RF22): se configura con permiso y se puede disparar a mano.
-router.get('/fuentes', requierePermiso('usuarios.cotizaciones.fuentes'), manejar(async (req, res) => res.json(await Monedas.fuentes())));
-router.put('/fuentes', requierePermiso('usuarios.cotizaciones.fuentes'), manejar(async (req, res) => {
-  const f = await Monedas.configurarFuente(req.body);
-  await auditar(req, { modulo: 'monedas', accion: 'fuente_configurar', entidad: 'moneda', entidad_id: f.moneda, detalle: f.url });
-  res.json(f);
+// Actualización automática desde el Banco Central (RF22): se activa por moneda con permiso y se puede disparar a mano.
+router.put('/:codigo/automatica', requierePermiso('usuarios.cotizaciones.fuentes'), manejar(async (req, res) => {
+  const m = await Monedas.automatizar(req.params.codigo, req.body.activa === true);
+  await auditar(req, { modulo: 'monedas', accion: 'cotizacion_automatica', entidad: 'moneda', entidad_id: m.codigo, detalle: m.cotizacion_automatica ? 'activada (Banco Central)' : 'quitada' });
+  res.json(m);
 }));
+router.get('/fuentes', requierePermiso('usuarios.cotizaciones.fuentes'), manejar(async (req, res) => res.json(await Monedas.fuentes())));
 router.post('/fuentes/actualizar', requierePermiso('usuarios.cotizaciones.fuentes'), manejar(async (req, res) => res.json(await Monedas.actualizarAutomaticas({ forzar: true }))));
 
 module.exports = router;

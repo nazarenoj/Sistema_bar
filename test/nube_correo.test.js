@@ -151,6 +151,31 @@ test('Usuarios.RF24: sin conexión el envío queda en cola con espera creciente 
   assert.equal((await Correo.enviarCola()).enviados, 1);
 });
 
+test('Usuarios.RF24: sin puerto se elige la conexión cifrada, el remitente es opcional y el envío se enciende aparte', async () => {
+  const Correo = require('../src/servicios/correoService');
+  const antes = (await api('GET', '/api/correo', { token })).json;
+  const guardar = (d) => api('PUT', '/api/correo', { token, body: { host: 'smtp.propio.test', usuario: 'avisos@cafe.test', ...d } });
+  const conexion = (r) => [r.json.puerto, r.json.seguro, r.json.remitente];
+  Correo.usarSonda(async () => true);
+  assert.deepEqual(conexion(await guardar({})), [465, true, 'avisos@cafe.test']);
+  Correo.usarSonda(async () => false); // sin respuesta: con el mismo servidor se conserva lo que andaba
+  assert.equal((await guardar({})).json.puerto, 465);
+  assert.deepEqual(conexion(await guardar({ host: 'otro.cafe.test' })), [587, false, 'avisos@cafe.test']);
+  assert.equal((await guardar({ usuario: 'sin-arroba' })).status, 400);
+  assert.equal((await api('PUT', '/api/correo/activo', { token, body: { activo: false } })).json.activo, false);
+  assert.equal((await api('PUT', '/api/correo/activo', { token, body: { activo: 'no' } })).status, 400);
+  assert.equal((await api('PUT', '/api/correo', { token, body: { host: antes.host, puerto: antes.puerto, usuario: antes.usuario, remitente: antes.remitente, roles: antes.roles } })).status, 200);
+});
+
+test('Usuarios.RF24: fuera del propio equipo no se envía sin cifrar', async () => {
+  const Correo = require('../src/servicios/correoService');
+  const afuera = net.createServer((s) => { s.write('220 x\r\n'); s.on('data', () => s.write('250 AUTH PLAIN\r\n')); s.on('error', () => {}); });
+  await new Promise((r) => afuera.listen(0, '127.0.0.2', r));
+  try {
+    await assert.rejects(Correo.smtpEnviar({ host: '127.0.0.2', puerto: afuera.address().port, seguro: false, usuario: 'u', password: 'p', remitente: 'a@b.test' }, { para: 'c@d.test', asunto: 'a', cuerpo: 'b' }), /conexión segura/);
+  } finally { afuera.close(); }
+});
+
 test('Usuarios.RF24 + Ventas RF44: los recordatorios de reservas salen por el servicio de correo de la plataforma', async () => {
   const Reservas = require('../src/services/reservaService');
   await pool.query("INSERT INTO reservas_mesa (id_global, fecha_hora, duracion_min, fecha_fin, personas, cliente_nombre, cliente_email) VALUES ('RES-T1', DATE_ADD(NOW(), INTERVAL 2 HOUR), 60, DATE_ADD(NOW(), INTERVAL 3 HOUR), 2, 'Lucía', 'lucia@mail.test')");

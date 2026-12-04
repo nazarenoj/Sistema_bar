@@ -159,6 +159,7 @@ const clavePublica = (texto) => {
 const registrarSucursal = async ({ codigo, nombre, clave_publica, modulos, desde }) => {
   if (!/^[A-Z0-9]{2,10}$/.test(codigo ?? '')) throw invalida('El código de la sucursal son 2 a 10 letras mayúsculas o números.');
   if (typeof nombre !== 'string' || !nombre.trim()) throw invalida('El nombre es obligatorio.');
+  if (codigo === (await codigoInstancia())) throw invalida('Ese es el código de esta instancia: sus datos ya entran en los informes.', 409);
   const pem = clavePublica(clave_publica);
   if (!Array.isArray(modulos) || !modulos.length) throw invalida('Indicá los módulos que publica la sucursal.');
   if (desde !== undefined && !esFecha(desde)) throw invalida('"desde" va como AAAA-MM-DD.');
@@ -279,7 +280,9 @@ const paquetesDe = async (modulo, desde, hasta, sucursal) => {
   const propio = await codigoInstancia();
   if (c.es_casa_central && generadores.has(modulo) && (!sucursal || sucursal === propio) && (await Modulos.estaInstalado(modulo))) {
     const hoy = iso(new Date());
-    for (const d of dias(desde, hasta)) if (d < hoy) filas.push({ sucursal: propio, periodo: d, contenido: await generadores.get(modulo).generar(d) });
+    const ajenas = filas.filter((f) => f.sucursal !== propio); // un paquete propio importado alguna vez no se suma dos veces
+    for (const d of dias(desde, hasta)) if (d < hoy) ajenas.push({ sucursal: propio, periodo: d, contenido: await generadores.get(modulo).generar(d) });
+    return ajenas;
   }
   return filas;
 };

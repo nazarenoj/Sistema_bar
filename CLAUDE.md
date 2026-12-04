@@ -31,8 +31,8 @@ Con esto termina el plan de módulos de `plan-checkpoints-opcionales.md`. Lo que
 - **Plan de referencia**: `plan-tecnico-desarrollo.md` (basado en los SPECS 00 a 08 y Anexos). Es la
   visión a largo plazo; no todo se implementa de golpe. Se avanza por fases y lo que ya existe se
   evoluciona, no se tira.
-- **Cada cliente es una instancia independiente** (su propia base de datos, usuarios, configuración
-  y credenciales ARCA). Nada de datos de varios clientes mezclados en las mismas tablas.
+- **Cada cliente tiene su propio servidor y su propia base de datos** (usuarios, configuración y
+  credenciales ARCA propios). Nada de datos de varios clientes mezclados en las mismas tablas.
 - **Funciones activables por cliente**: lo que no todos usan (facturación, insumos/recetas, etc.) se
   prende o apaga por configuración, no con ramas de código por cliente.
 - **Sin código específico de un cliente**: diferencias de precios, rubros, puntos de venta, textos o
@@ -43,9 +43,22 @@ Con esto termina el plan de módulos de `plan-checkpoints-opcionales.md`. Lo que
 
 ## Decisiones técnicas tomadas
 - **Hosting**: Hostinger.
-- **Aislamiento**: una base de datos por **instancia**. El SPEC de Usuarios (RN22, RN79) define que
-  cada sucursal es una instancia independiente (usuarios, roles, auditoría, cajas y copias propios):
-  un cliente de una sola sucursal tiene una base; uno con varias sucursales, una por sucursal.
+- **Un servidor y una base de datos por cliente** (decidido el 2026-12-04; reemplaza «una base por
+  instancia» y Usuarios RN22, RN41, RN79 y RF20): dentro de la base hay **Empresa (CUIT) → Sucursal**
+  y puede haber varios CUIT. Son compartidos los usuarios (con rol por sucursal), la carta, la ficha de
+  clientes y de proveedores y la configuración general; son por CUIT las cuentas corrientes, puntos y
+  vales, bancos, compras, contabilidad, ARCA y la tienda online (una por CUIT, el comprador elige
+  sucursal); son por sucursal salones, ventas, stock, cajas y puntos de venta. El precio es uno para
+  todas, con excepciones por sucursal. La clasificación tabla por tabla está en `src/sucursales/tablas.js`
+  (explicada en `docs/clasificacion-tablas.md`): **toda tabla nueva se declara ahí**.
+  **Se implementa por etapas; solo está hecha la Etapa 0** (documentos y clasificación): el código
+  todavía usa una base por instancia. Cada etapa se confirma antes de empezar: 1 cimientos (empresas,
+  sucursales, contexto, rol por sucursal, ID_Global con el código de sucursal, pruebas de que no se
+  mezclan datos) · 2 ventas y facturación · 3 stock · 4 financiero · 5 clientes y compras ·
+  6 contable · 7 tienda online · 8 cierre (pantallas, informes «sucursal / todas», quitar
+  consolidación y alta de sucursal como base). No se puede crear una segunda sucursal en la base hasta
+  que las pruebas de separación cubran todas las rutas. Quedan fuera las transferencias de stock entre
+  sucursales, las operaciones entre sociedades y el balance conjunto de varios CUIT.
 - **Motor**: se queda en **MySQL** (Hostinger no ofrece PostgreSQL fuera de un VPS). Mantener el SQL
   simple y concentrado en `src/models` para poder migrar a PostgreSQL más adelante. Dinero siempre
   `DECIMAL`, nunca flotantes. Los scripts de migración deben ser idempotentes (`IF NOT EXISTS`),
@@ -58,11 +71,6 @@ Con esto termina el plan de módulos de `plan-checkpoints-opcionales.md`. Lo que
 - **Módulos opcionales**: Contable se puede instalar en cualquier momento, como los demás, pero
   sin contabilidad retroactiva (parte de su fecha de inicio, con asiento de apertura). Ventas
   Online cobra con Mercado Pago y no integra transportistas (retiro y delivery propio).
-- **Un servidor por cliente** (Usuarios RN79): cada cliente tiene su propio servidor con una app, y
-  todas sus sucursales son instancias dentro de ella. El cliente da de alta sus sucursales desde la
-  Casa Central (Sistema › Sucursales), que crea la base y consolida sola; el usuario de MySQL tiene
-  que poder crear bases. La app nunca borra bases.
-
 - **ID_Global** de todo documento: `<CODIGO_INSTANCIA>-<ULID>`, con la hora del servidor, columna
   `id_global` única. Ninguna integración, mensaje ni clave de idempotencia usa el id interno
   autoincremental ni el número visible (que puede repetirse tras restaurar una copia).
@@ -82,11 +90,13 @@ Con esto termina el plan de módulos de `plan-checkpoints-opcionales.md`. Lo que
 - **Pruebas**: `npm test` (node:test) corre contra un MySQL/MariaDB local descartable, con las
   variables `DB_HOST`, `DB_USER`, `DB_PASSWORD` y `DB_PORT`; crea y borra su propia base y se niega a
   correr contra un servidor remoto salvo `TEST_PERMITIR_REMOTO=1`.
-- **Instancias**: cada cliente o sucursal es una instancia (su propia base). `instancias.json` (no se
+- **Instancias** (así funciona el código hasta que avancen las etapas): cada cliente o sucursal es una instancia (su propia base). `instancias.json` (no se
   versiona; ejemplo en `instancias.example.json`) las lista con su código, base, direcciones web y datos de
   ARCA; sin archivo hay una sola instancia `DEFAULT` con el `.env`. La app resuelve la instancia de cada
   request (cabecera `X-Instancia` o dirección web) y los modelos usan `pool` sin saber de instancias
-  (`src/instancias/registro.js`). Alta: `npm run alta -- ... --registrar`.
+  (`src/instancias/registro.js`). Alta: `npm run alta -- ... --registrar`. Hoy el cliente también da de
+  alta sucursales desde la Casa Central (Sistema › Sucursales), que crea la base y consolida sola (el
+  usuario de MySQL tiene que poder crear bases). La app nunca borra bases.
 - **Plataforma (Fase A)**: permisos por rol con `requierePermiso(accion)` (catálogo en
   `src/permisos/catalogo.js`; las acciones nuevas de cada módulo se suman ahí y en una migración con
   los niveles de cada rol), auditoría encadenada con `auditar(req, ...)`, funciones activables
@@ -97,6 +107,9 @@ Con esto termina el plan de módulos de `plan-checkpoints-opcionales.md`. Lo que
   prueba `test/arquitectura.test.js` rechaza cruces de capas que no estén en el registro.
 - **Arranque limpio de datos**: esquema nuevo desde cero (migración `001`), sin migrar pedidos ni
   facturas del cliente actual. Los scripts viejos de `database/` pasan a `database/legacy/`.
+- **Cotización automática** (Usuarios RF22): la única fuente es el Banco Central (un solo valor:
+  comprador igual a vendedor), activable por moneda y solo si el Banco la publica. No hay fuentes
+  configurables.
 - **Mensajería entre módulos**: bandeja de salida en la misma base, con un trabajador dentro de la
   misma app, sin broker externo.
 

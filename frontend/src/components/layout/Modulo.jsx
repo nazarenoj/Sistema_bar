@@ -11,7 +11,7 @@ import BuscadorCliente from '../mesas/BuscadorCliente'
 //
 // tab: { id, titulo, ruta | ruta(filtros), completo?(respuesta) (en vez de una tabla, muestra todas las listas de lo que devuelve), filtros?, filas?(respuesta), ocultar?, titulos?, formato?, crear?, acciones?, ver?, descargas?, ayuda?, permiso?, componente? }
 //      Sin `ruta` la pestaña solo tiene botones. `componente` reemplaza todo el contenido por una pantalla propia.
-// campo: { k, etiqueta, tipo?: text|number|entero|date|datetime-local|time|password|email|select|multi|checkbox|textarea|archivo|filas,
+// campo: { k, etiqueta, tipo?: text|number|entero|date|datetime-local|time|password|email|select|sugerencia (texto libre con opciones "valor - nombre")|multi|checkbox|textarea|archivo|filas,
 //          item (insumo o producto) | opciones?: [[valor, texto]], fuente?: { ruta, valor, texto, filas? }, columnas? (de `filas`: campos de cada renglón), numerico?, requerido?, defecto?, ayuda? }
 // crear: { titulo, ruta | ruta(valores), metodo?, campos, armar?(valores), permiso?, resultado? } o una lista de ellos (un botón cada uno)
 // acciones: [{ titulo, ruta(fila, valores), metodo?, campos?, inicial?(fila, detalle), detalle?(fila): ruta a pedir antes de editar, body?(fila, valores),
@@ -93,6 +93,11 @@ function Entrada({ campo, valor, onChange }) {
           <option value="">{campo.requerido ? 'Elegí…' : '—'}</option>
           {opciones.map(([v, t]) => <option key={v} value={v}>{t}</option>)}
         </select>
+      ) : campo.tipo === 'sugerencia' ? (
+        <>
+          <input {...comun} type="text" list={`sug-${campo.k}`} autoComplete="off" value={valor ?? ''} onChange={e => onChange(e.target.value.split(' - ')[0])} />
+          <datalist id={`sug-${campo.k}`}>{opciones.map(([v, t]) => <option key={v} value={t} />)}</datalist>
+        </>
       ) : campo.tipo === 'textarea' ? (
         <textarea {...comun} rows={3} value={valor ?? ''} onChange={e => onChange(e.target.value)} />
       ) : (

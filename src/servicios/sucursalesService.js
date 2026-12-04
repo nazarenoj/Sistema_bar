@@ -28,7 +28,7 @@ const importados = async (codigo) => new Set((await pool.query("SELECT modulo, p
 const red = async () => {
   const p = await propia();
   const filas = [{ codigo: p?.codigo_instancia, nombre: p?.sucursal, estado: 'Casa Central', central: true, activa: true }];
-  for (const s of await C.sucursales()) {
+  for (const s of (await C.sucursales()).filter((x) => x.codigo !== p?.codigo_instancia)) {
     const tengo = await importados(s.codigo);
     const faltan = cerrados(iso(new Date(s.desde))).filter((d) => s.modulos.some((m) => !tengo.has(`${m}|${d}`))).length;
     filas.push({ codigo: s.codigo, nombre: s.nombre, estado: !s.activa ? 'dada de baja' : faltan ? `faltan ${faltan} día(s)` : 'al día', central: false, activa: s.activa, en_este_servidor: !!local(s.codigo) });

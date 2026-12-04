@@ -1,0 +1,233 @@
+# Clasificación de tablas: base única por cliente
+
+Etapa 0 del paso a un servidor y una base por cliente (ver `CLAUDE.md`). La lista que vale es
+`src/sucursales/tablas.js`; la prueba `test/sucursales_tablas.test.js` falla si aparece una tabla sin
+declarar. Hoy son 282. Todavía no cambia nada del funcionamiento.
+
+## Para revisar antes de la Etapa 1
+
+Propuestas ya aplicadas en la lista; si alguna no va, se cambia ahora, que no cuesta nada.
+
+1. **Stock y costos guardados en la ficha.** `productos` (stock, agotado, sector de comanda) e `insumos`
+   (stock, disponible, costo) son compartidas pero hoy guardan datos de un local. Esas columnas se mudan a
+   tablas por sucursal en las etapas 2 y 3.
+2. **Cajas y bancos en la misma tabla.** `fin_cuentas` queda por empresa y las cajas llevan además la sucursal.
+3. **Costo del stock.** `stock_costos`, `stock_capas` y `stock_costo_referencia` quedan **por sucursal**
+   (cada local tiene su costo promedio); el costo de reposición de Compras, por empresa.
+4. **Pedidos a proveedores** por sucursal (es quien recibe); factura, deuda y pago del proveedor, por empresa.
+5. **Recibos de cobranza** por sucursal (donde se cobró); la cuenta corriente que cancelan, por empresa.
+6. **Devoluciones** con sucursal propia: se puede devolver en un local distinto al de la venta.
+7. **Cuentas de compradores online** por empresa (una tienda por CUIT); la ficha de cliente sigue siendo única.
+   Zonas de envío y conectores de plataformas, por sucursal.
+8. **Comisiones:** reglas compartidas, liquidaciones por sucursal.
+9. **Clave de comprobante** compartida: la misma factura de proveedor no puede cargarse en dos CUIT.
+10. **Avisos** por sucursal; los generales del sistema van sin sucursal.
+
+## Notas para las etapas siguientes
+
+- Ya existe una tabla `sucursales` (registro de la consolidación): la Etapa 1 tiene que convertirla.
+- `configuracion_instancia` (razón social, CUIT, sucursal) es el origen de la empresa 1 y la sucursal 1.
+- `usuario_roles` hereda de `users`, pero en la Etapa 1 suma la sucursal en la que vale el rol.
+- Son detalle de otro documento pero no tienen clave foránea, así que figuran con marca propia:
+  `pedido_item_modificadores`, `pedido_especial_items`, `cmp_pedido_recepcion_lineas`, `comision_ventas`,
+  `comision_devoluciones`, `onl_conector_eventos`.
+
+## Listado
+
+Entre paréntesis, las tablas de detalle que heredan el alcance de la principal.
+
+### Compartidas por todo el cliente
+
+- `actualizaciones_precio` (con `actualizacion_precio_items`)
+- `alergenos` (con `alergenos_quitados`, `item_alergenos`)
+- `auditoria`
+- `auditoria_cadena`
+- `categorias_producto`
+- `clave_distintas`
+- `clave_intentos`
+- `claves_comprobante` (con `clave_vinculos`)
+- `cliente_unificaciones`
+- `clientes` (con `cliente_domicilios`, `fid_socios`)
+- `cmp_proveedores`
+- `cmp_rubros`
+- `comision_reglas` (con `comision_tramos`)
+- `con_plantillas`
+- `configuracion_instancia`
+- `consolidacion_config`
+- `copias_configuracion`
+- `copias_destino`
+- `copias_seguridad`
+- `correo_cola`
+- `correo_config`
+- `envases_modalidad`
+- `envios_cliente`
+- `equivalencias_stock`
+- `equivalencias_terceros`
+- `estado_funcionalidades`
+- `fin_categorias`
+- `formas_pago`
+- `grupo_modificador_alcance`
+- `grupos_modificador` (con `opciones_modificador`)
+- `lectura_comprobantes_config`
+- `listas_verificacion`
+- `modificador_insumos`
+- `modulos_instalados`
+- `monedas` (con `cotizacion_fuentes`, `cotizaciones`)
+- `motivos_stock`
+- `operaciones_procesadas`
+- `paquetes_publicados`
+- `paquetes_recibidos`
+- `plantillas_etiqueta`
+- `porciones`
+- `roles` (con `rol_permisos`)
+- `schema_migrations`
+- `secuenciador_claves`
+- `segundo_factor_roles`
+- `solicitudes_procesadas`
+- `sucursales`
+- `users` (con `tablero_preferencias`, `tablero_usuario`, `usuario_2fa`, `usuario_alcances`, `usuario_permisos`, `usuario_roles`)
+- `usuario_2fa_recuperacion`
+- `ven_alergenos` (con `ven_articulo_alergenos`, `ven_opcion_alergenos`)
+- `ven_alergenos_derivados`
+- `ventas_cliente_alias`
+- `ventas_clientes_copia`
+- `version_configuracion`
+
+### Por empresa (CUIT)
+
+- `afip_token_cache`
+- `caea`
+- `cmp_anticipos`
+- `cmp_comprobantes` (con `cmp_comprobante_alicuotas`, `cmp_comprobante_lineas`, `cmp_constataciones`, `cmp_vencimientos`, `cmp_vinculos_ingreso`)
+- `cmp_config`
+- `cmp_costos_historial`
+- `cmp_costos_pendientes`
+- `cmp_costos_reposicion`
+- `cmp_listas_proveedor` (con `cmp_lista_lineas`)
+- `cmp_mis_comprobantes_imp` (con `cmp_mis_comprobantes`)
+- `cmp_numeracion`
+- `cmp_ordenes_pago` (con `cmp_op_aplicaciones`, `cmp_op_medios`, `cmp_op_retenciones`)
+- `cmp_periodos_iva`
+- `cmp_regimenes_retencion` (con `cmp_padron_retencion`)
+- `con_config`
+- `con_controles`
+- `con_cuentas`
+- `con_ejercicios` (con `con_adjuntos`, `con_asiento_lineas`, `con_asiento_origen`, `con_asientos`, `con_cierres`, `con_periodo_log`, `con_periodos`, `con_revaluaciones`)
+- `con_equivalencias_consol`
+- `con_modelos`
+- `con_modos`
+- `con_numeracion`
+- `con_pendientes`
+- `con_previos_inicio`
+- `con_reglas`
+- `con_reprocesos`
+- `cuentas_corrientes` (con `imputaciones`, `movimientos_cc`, `reservas_credito`)
+- `fid_instrumentos` (con `fid_instrumento_movs`)
+- `fid_movimientos`
+- `fid_programa`
+- `fid_reglas_sellos`
+- `fid_retenciones`
+- `fin_cheques` (con `fin_cheque_historial`)
+- `fin_config`
+- `fin_cuentas` (con `fin_acreditaciones`, `fin_arqueos`, `fin_cierres`, `fin_conciliacion_vinculos`, `fin_conciliaciones`, `fin_extracto_lineas`, `fin_liquidacion_cupones`, `fin_liquidaciones`, `fin_movimientos`, `fin_reaperturas`, `fin_transferencias`, `fin_turnos`)
+- `fin_operaciones_divisa`
+- `fin_plataforma_comisiones`
+- `fin_plataforma_liquidaciones`
+- `fin_vencimientos_externos`
+- `onl_ajustes_categoria`
+- `onl_carritos`
+- `onl_clientes`
+- `onl_cupones` (con `onl_cupon_usos`)
+- `onl_paginas`
+- `onl_pagos`
+- `onl_publicados`
+- `onl_reintegros`
+- `onl_sync`
+- `onl_tienda`
+- `onl_visitantes`
+- `onl_visitas`
+- `propuestas_ajuste_cc`
+- `ventas_costos_reposicion`
+- `veredictos_credito`
+
+### Por sucursal
+
+- `bandeja_pendientes`
+- `cmp_devoluciones`
+- `cmp_pedido_recepcion_lineas`
+- `cmp_pedidos` (con `cmp_pedido_lineas`, `cmp_pedido_recepciones`)
+- `comandas` (con `comanda_avances`, `comanda_items`)
+- `comision_devoluciones`
+- `comision_liquidaciones` (con `comision_items`)
+- `comision_ventas`
+- `conciliacion_diferencias`
+- `conciliaciones`
+- `contadores_comprobante`
+- `depositos` (con `item_deposito_config`, `serie_historial`, `series`, `stock_movimientos`, `toma_lineas`)
+- `descuentos_manuales`
+- `devoluciones` (con `devolucion_items`, `devolucion_reintegros`)
+- `devoluciones_proveedor`
+- `diferencias_integracion`
+- `etiquetas_impresas`
+- `facturas`
+- `facturas_remitos`
+- `fin_destino_forma_pago`
+- `fin_gastos`
+- `fin_gastos_recurrentes`
+- `fin_turnos_servicio`
+- `fraccionamientos`
+- `ingreso_borradores`
+- `intento_emision`
+- `item_agotado`
+- `item_anulaciones`
+- `lineas_costo`
+- `lotes` (con `retiro_lineas`, `retiro_lotes`, `retiros_lote`)
+- `mensajes_integracion`
+- `movil_operaciones`
+- `notificaciones`
+- `onl_conector_eventos`
+- `onl_conectores` (con `onl_conector_articulos`)
+- `onl_disponibilidad`
+- `onl_pedidos` (con `onl_ajustes`, `onl_arrepentimientos`, `onl_cobros`, `onl_comprobantes`, `onl_devoluciones`, `onl_notificaciones`, `onl_pedido_historial`, `onl_pedido_lineas`)
+- `onl_reservas`
+- `onl_zonas`
+- `ordenes_produccion` (con `orden_consumos`)
+- `pedido_especial_items`
+- `pedido_item_modificadores`
+- `pedidos` (con `pedido_productos`)
+- `pedidos_especiales`
+- `promociones_aplicadas`
+- `puntos_control` (con `registros_temperatura`)
+- `recibo_numeracion`
+- `recibos` (con `recibo_retenciones`, `recibo_valores`)
+- `remitos`
+- `reservas`
+- `reservas_mesa`
+- `salones` (con `estructuras`, `mesa_grupos`, `mesa_sillas`, `mesas`)
+- `sectores_comanda` (con `sector_deposito`)
+- `sesiones`
+- `stock_capas`
+- `stock_costo_referencia`
+- `stock_costos`
+- `stock_ingresos`
+- `stock_pedidos_transito`
+- `terminales`
+- `tomas_inventario`
+- `turnos_servicio` (con `turno_inscriptos`)
+- `ventas` (con `pago_venta`, `reimpresiones`)
+- `ventas_online_movs`
+- `ventas_pedidos_online`
+- `ventas_series`
+- `verificaciones`
+
+### Compartidas, con excepción por sucursal
+
+- `correo_roles`
+- `franjas_menu`
+- `insumos` (con `presentaciones`)
+- `item_reposicion`
+- `lista_precio_items`
+- `listas_precio`
+- `parametros`
+- `productos` (con `producto_componentes`, `producto_insumos`, `recetas_versiones`)
+- `promociones` (con `promocion_items`)

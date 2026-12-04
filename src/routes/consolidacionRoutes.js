@@ -81,7 +81,7 @@ router.get('/informes/ventas', ve, informe(C.informeVentas, 'Ventas consolidadas
   { nombre: 'Por forma de pago', clave: 'por_forma_pago', columnas: [col('sucursal', 'Sucursal'), col('forma', 'Forma de pago'), col('importe', 'Importe', 'moneda')] },
 ]));
 router.get('/informes/stock', ve, informe(C.informeStock, 'Stock consolidado', [
-  { nombre: 'Existencias', clave: 'existencias', columnas: [col('sucursal', 'Sucursal'), col('al', 'Al'), col('item', 'Ítem', 'texto', 30), col('cantidad', 'Cantidad', 'numero'), col('valor', 'Valor', 'moneda')] },
+  { nombre: 'Existencias', clave: 'existencias', columnas: [col('sucursal', 'Sucursal'), col('al', 'Al'), col('item', 'Ítem', 'texto', 30), col('cantidad', 'Cantidad', 'numero'), col('valor', 'Valor', 'moneda'), col('cantidad_sin_costo', 'Cantidad sin costo', 'numero')] },
   { nombre: 'Mermas', clave: 'mermas', columnas: [col('sucursal', 'Sucursal'), col('motivo', 'Motivo', 'texto', 24), col('cantidad', 'Cantidad', 'numero'), col('valor', 'Valor', 'moneda')] },
 ]));
 

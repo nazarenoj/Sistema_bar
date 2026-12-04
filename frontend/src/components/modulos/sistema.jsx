@@ -66,19 +66,19 @@ const cotizacion = (k, etiqueta) => ({ k, etiqueta, tipo: 'number', requerido: t
 export const Integraciones = (p) => (
   <Modulo {...p} tabs={[
     { id: 'monedas', titulo: 'Monedas', ruta: '/monedas', permiso: 'usuarios.gestionar',
-      crear: { titulo: 'Moneda', ruta: '/monedas', campos: [{ k: 'codigo', etiqueta: 'Código (USD, EUR…)', requerido: true }, { k: 'nombre', etiqueta: 'Nombre', requerido: true }, { k: 'simbolo', etiqueta: 'Símbolo', requerido: true }],
+      ayuda: 'La cotización automática se toma del Banco Central (un solo valor para comprar y vender), una vez por día hábil. Requiere la función «Actualización automática de cotizaciones».',
+      crear: [{ titulo: 'Moneda', ruta: '/monedas', campos: [{ k: 'codigo', etiqueta: 'Código (3 letras)', tipo: 'sugerencia', requerido: true, ayuda: 'Elegí uno de los que publica el Banco Central o escribí otro.',
+        fuente: { ruta: '/monedas/banco', valor: 'codigo', texto: (m) => `${m.codigo} - ${m.nombre}` } }, { k: 'nombre', etiqueta: 'Nombre', requerido: true }, { k: 'simbolo', etiqueta: 'Símbolo', requerido: true }],
         armar: (v) => ({ codigo: v.codigo.trim().toUpperCase(), nombre: v.nombre, simbolo: v.simbolo }) },
-      acciones: [{ titulo: 'Activar / desactivar', metodo: 'PUT', ruta: (f) => `/monedas/${f.codigo}/activa`, body: (f) => ({ activa: !f.activa }), mostrar: (f) => !f.es_local, mensaje: 'Moneda actualizada.' }] },
+        { titulo: 'Actualizar cotizaciones', ruta: '/monedas/fuentes/actualizar', permiso: 'usuarios.cotizaciones.fuentes', campos: [], resultado: true, mensaje: 'Consulta hecha.' }],
+      acciones: [{ titulo: 'Activar / desactivar', metodo: 'PUT', ruta: (f) => `/monedas/${f.codigo}/activa`, body: (f) => ({ activa: !f.activa }), mostrar: (f) => !f.es_local, mensaje: 'Moneda actualizada.' },
+        { titulo: 'Activar automática', metodo: 'PUT', ruta: (f) => `/monedas/${f.codigo}/automatica`, body: () => ({ activa: true }), mostrar: (f) => !f.es_local && f.activa && !f.cotizacion_automatica, permiso: 'usuarios.cotizaciones.fuentes', mensaje: 'Cotización automática activada.' },
+        { titulo: 'Quitar automática', metodo: 'PUT', ruta: (f) => `/monedas/${f.codigo}/automatica`, body: () => ({ activa: false }), mostrar: (f) => f.cotizacion_automatica, permiso: 'usuarios.cotizaciones.fuentes', mensaje: 'Cotización automática desactivada.' }] },
     { id: 'cotizaciones', titulo: 'Cotizaciones', ruta: '/monedas/cotizaciones', permiso: 'usuarios.cotizaciones.cargar', ocultar: ['id'], formato: { fecha_hora: (f) => new Date(f.fecha_hora).toLocaleString('es-AR') },
-      ayuda: 'La vigente es la última cargada de cada moneda. Cargala a mano acá o dejá que la traiga una fuente automática.',
+      ayuda: 'La vigente es la última cargada de cada moneda. Cargala a mano acá o activá la automática del Banco Central en la pestaña Monedas.',
       filtros: [{ k: 'moneda', etiqueta: 'Moneda', tipo: 'select', fuente: EXTRANJERAS }],
       crear: { titulo: 'Cargar cotización', ruta: '/monedas/cotizaciones', mensaje: 'Cotización cargada.', campos: [
         { k: 'moneda', etiqueta: 'Moneda', tipo: 'select', requerido: true, fuente: EXTRANJERAS }, cotizacion('comprador', 'Precio comprador'), cotizacion('vendedor', 'Precio vendedor')] } },
-    { id: 'fuentes', titulo: 'Fuentes de cotización', ruta: '/monedas/fuentes', permiso: 'usuarios.cotizaciones.fuentes',
-      crear: [{ titulo: 'Fuente', metodo: 'PUT', ruta: '/monedas/fuentes', campos: [
-        { k: 'moneda', etiqueta: 'Moneda', tipo: 'select', requerido: true, fuente: { ruta: '/monedas', valor: 'codigo', texto: 'nombre' } }, { k: 'url', etiqueta: 'Dirección de la fuente', requerido: true },
-        { k: 'ruta_comprador', etiqueta: 'Campo del precio comprador', requerido: true, ayuda: 'Ej.: data.compra' }, { k: 'ruta_vendedor', etiqueta: 'Campo del precio vendedor', requerido: true }, { k: 'activa', etiqueta: 'Activa', tipo: 'checkbox', defecto: true }] },
-        { titulo: 'Actualizar ahora', ruta: '/monedas/fuentes/actualizar', campos: [], resultado: true, mensaje: 'Consulta hecha.' }] },
     { id: 'equivalencias', titulo: 'Equivalencias de proveedores', ruta: '/equivalencias-terceros', permiso: 'usuarios.gestionar', ayuda: 'Cómo llama cada proveedor a tus insumos: la próxima lectura lo reconoce.',
       crear: [{ titulo: 'Equivalencia', ruta: '/equivalencias-terceros', campos: [
         { k: 'cuit', etiqueta: 'CUIT del proveedor', requerido: true }, { k: 'descripcion', etiqueta: 'Código o descripción que usa', requerido: true },
@@ -99,6 +99,7 @@ const informeConsolidado = (informe, titulo) => {
 }
 
 // Una sucursal solo consulta la red. En la Casa Central, hasta que no hay sucursales (USU-CONSOL apagada) solo se ve el alta: los informes darían error.
+// Todas las sucursales corren en el mismo servidor: publicar, importar y las claves se resuelven solos y no tienen pantalla.
 export function Consolidacion(p) {
   const [vista, setVista] = useState(null)
   useEffect(() => {
@@ -116,44 +117,20 @@ export function Consolidacion(p) {
 }
 
 const TABS_SUCURSALES = [
-    { id: 'sucursales', titulo: 'Sucursales', ruta: '/sucursales', permiso: ['usuarios.gestionar', 'usuarios.consolidacion.ver'], ocultar: ['central', 'activa', 'en_este_servidor', 'esta'],
-      ayuda: 'Cada sucursal tiene sus propios usuarios, cajas y carta. Sus totales de los días ya terminados llegan solos a la Casa Central. Después de crear la primera, volvé a entrar a esta pantalla para ver los informes.',
-      crear: [
-        { titulo: 'Nueva sucursal', ruta: '/sucursales', permiso: 'usuarios.gestionar', resultado: true, mensaje: 'Sucursal creada. Anotá la contraseña.', campos: [
-          { k: 'nombre', etiqueta: 'Nombre de la sucursal', requerido: true }, { k: 'admin_usuario', etiqueta: 'Usuario administrador', defecto: 'admin', requerido: true },
-          { k: 'codigo', etiqueta: 'Código (vacío = automático)' }] },
-        { titulo: 'Actualizar ahora', ruta: '/sucursales/actualizar', permiso: 'usuarios.consolidacion.gestionar', resultado: true, campos: [], mensaje: 'Actualización terminada.' },
-      ],
-      acciones: [
-        { titulo: 'Dar de baja / reactivar', ruta: (f) => `/consolidacion/sucursales/${f.codigo}/activa`, metodo: 'PUT', body: (f) => ({ activa: !f.activa }), mostrar: (f) => !f.central, permiso: 'usuarios.consolidacion.gestionar', mensaje: 'Sucursal actualizada.' },
-        { titulo: 'Cambiar clave', metodo: 'PUT', ruta: (f) => `/consolidacion/sucursales/${f.codigo}/clave`, mostrar: (f) => !f.central && !f.en_este_servidor, permiso: 'usuarios.consolidacion.gestionar', mensaje: 'Clave actualizada.',
-          campos: [{ k: 'clave_publica', etiqueta: 'Clave pública nueva de la sucursal', tipo: 'textarea', requerido: true }] },
-      ] },
-    informeConsolidado('ventas', 'Ventas consolidadas'),
-    informeConsolidado('stock', 'Stock consolidado'),
-    informeConsolidado('financiero', 'Fondos consolidados'),
-    // Lo manual: solo para una sucursal en otro servidor o para llevar el paquete en un archivo (Usuarios RF20).
-    { id: 'publicados', titulo: 'Avanzado: publicar', ruta: '/consolidacion/publicados', permiso: 'usuarios.consolidacion.gestionar',
-      crear: [
-        { titulo: 'Publicar paquete', ruta: '/consolidacion/publicar', mensaje: 'Paquete publicado.', campos: [{ k: 'periodo', etiqueta: 'Día del período', tipo: 'date', requerido: true }, { k: 'modulo', etiqueta: 'Módulo (vacío = todos)', ayuda: 'ventas, stock, financiero, contable' }] },
-        { titulo: 'Enviar pendientes', ruta: '/consolidacion/enviar', campos: [], mensaje: 'Envío hecho.' },
-        { titulo: 'Marcar esta instancia', ruta: '/consolidacion/configuracion', metodo: 'PUT', mensaje: 'Guardado.', campos: [{ k: 'sucursal', etiqueta: 'Es sucursal', tipo: 'checkbox' }, { k: 'casa_central', etiqueta: 'Es Casa Central', tipo: 'checkbox' }, { k: 'destino_url', etiqueta: 'Dirección de envío' }] },
-        { titulo: 'Ver configuración', ruta: '/consolidacion/configuracion', metodo: 'GET', campos: [] },
-        { titulo: 'Generar nueva clave de firma', ruta: '/consolidacion/clave', resultado: true, mensaje: 'Clave nueva generada: cargala en la Casa Central.', campos: [
-          { k: 'confirmar', etiqueta: 'Voy a cargar la clave nueva en la Casa Central (hasta entonces rechaza los paquetes)', tipo: 'checkbox', ancho: 'completo' }] },
-      ],
-      acciones: [{ titulo: 'Bajar archivo', descarga: (f) => ({ ruta: `/consolidacion/publicados/${f.id}/archivo`, nombre: `paquete-${f.id}.json` }) }] },
-    { id: 'paquetes', titulo: 'Avanzado: paquetes', ruta: '/consolidacion/paquetes', permiso: 'usuarios.consolidacion.ver',
-      crear: [
-        { titulo: 'Importar paquete', ruta: '/consolidacion/importar', permiso: 'usuarios.consolidacion.gestionar', resultado: true, mensaje: 'Archivo procesado.', campos: [{ k: 'archivo', etiqueta: 'Archivo del paquete (.json)', tipo: 'archivo', acepta: '.json,application/json', requerido: true }] },
-        { titulo: 'Reintentar pendientes', ruta: '/consolidacion/reintentar-pendientes', permiso: 'usuarios.consolidacion.gestionar', campos: [], mensaje: 'Reintento hecho.' },
-        { titulo: 'Alta de sucursal', ruta: '/consolidacion/sucursales', permiso: 'usuarios.consolidacion.gestionar', mensaje: 'Sucursal registrada.', campos: [
-          { k: 'codigo', etiqueta: 'Código', requerido: true }, { k: 'nombre', etiqueta: 'Nombre', requerido: true },
-          { k: 'clave_publica', etiqueta: 'Clave pública de firma', tipo: 'textarea', requerido: true },
-          { k: 'modulos', etiqueta: 'Módulos que envía', tipo: 'multi', opciones: ['ventas', 'stock', 'financiero', 'contable'].map(x => [x, x]) }, { k: 'desde', etiqueta: 'Desde', tipo: 'date' },
-        ] },
-      ] },
-    { id: 'control', titulo: 'Avanzado: control', ruta: '/consolidacion/control', permiso: 'usuarios.consolidacion.ver' },
+  { id: 'sucursales', titulo: 'Sucursales', ruta: '/sucursales', permiso: ['usuarios.gestionar', 'usuarios.consolidacion.ver'], ocultar: ['central', 'activa', 'en_este_servidor', 'esta'],
+    ayuda: 'Cada sucursal tiene sus propios usuarios, cajas y carta. Sus totales de los días ya terminados llegan solos a la Casa Central. Después de crear la primera, volvé a entrar a esta pantalla para ver los informes.',
+    crear: [
+      { titulo: 'Nueva sucursal', ruta: '/sucursales', permiso: 'usuarios.gestionar', resultado: true, mensaje: 'Sucursal creada. Anotá la contraseña.', campos: [
+        { k: 'nombre', etiqueta: 'Nombre de la sucursal', requerido: true }, { k: 'admin_usuario', etiqueta: 'Usuario administrador', defecto: 'admin', requerido: true },
+        { k: 'codigo', etiqueta: 'Código (vacío = automático)' }] },
+      { titulo: 'Actualizar ahora', ruta: '/sucursales/actualizar', permiso: 'usuarios.consolidacion.gestionar', resultado: true, campos: [], mensaje: 'Actualización terminada.' },
+    ],
+    acciones: [
+      { titulo: 'Dar de baja / reactivar', ruta: (f) => `/consolidacion/sucursales/${f.codigo}/activa`, metodo: 'PUT', body: (f) => ({ activa: !f.activa }), mostrar: (f) => !f.central, permiso: 'usuarios.consolidacion.gestionar', mensaje: 'Sucursal actualizada.' },
+    ] },
+  informeConsolidado('ventas', 'Ventas consolidadas'),
+  informeConsolidado('stock', 'Stock consolidado'),
+  informeConsolidado('financiero', 'Fondos consolidados'),
 ]
 
 export const Seguridad = (p) => (

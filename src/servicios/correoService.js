@@ -6,7 +6,7 @@ const { cifrar, descifrar } = require('../utils/secretos');
 
 // Notificaciones por correo (Usuarios RF24; función USU-CORREO): las alertas del Centro de Notificaciones también se mandan por correo a los
 // roles configurados, desde cierta severidad. Sin conexión el mensaje queda en cola y se reintenta; sin la función las alertas se ven solo en
-// el Centro. Cliente SMTP propio (sin dependencias): TLS implícito (puerto 465) o STARTTLS, y autenticación PLAIN.
+// el Centro. Cliente SMTP propio (sin dependencias): TLS implícito (puerto 465) o STARTTLS, y autenticación PLAIN. Fuera del propio equipo no se envía sin cifrar.
 class CorreoInvalido extends Error {}
 const invalida = (m, status = 400) => Object.assign(new CorreoInvalido(m), { status });
 const SEVERIDADES = ['baja', 'media', 'alta', 'critica'];
@@ -40,6 +40,16 @@ const hablar = (socketInicial) => {
 const codigo = (r) => Number(r[r.length - 1].slice(0, 3));
 const esperar = async (c, ok) => { const r = await c.leer(); if (!ok.includes(codigo(r))) throw new Error(`SMTP: ${r.join(' | ')}`); return r; };
 
+const LOCALES = ['localhost', '127.0.0.1', '::1']; // lo que no sale del equipo puede ir sin cifrar
+// ¿El servidor atiende cifrado desde el arranque (puerto 465)? `sonda` se puede reemplazar en las pruebas.
+let sonda = (host) => new Promise((resolve) => {
+  const fin = (ok) => { s.destroy(); resolve(ok); };
+  const s = tls.connect({ host, port: 465, servername: host }, () => fin(true));
+  s.setTimeout(5000, () => fin(false));
+  s.once('error', () => fin(false));
+});
+const usarSonda = (fn) => { sonda = fn; };
+
 const smtpEnviar = async ({ host, puerto, seguro, usuario, remitente, password }, { para, asunto, cuerpo }) => {
   const socket = await new Promise((resolve, reject) => {
     const s = seguro ? tls.connect({ host, port: puerto, servername: host }, () => resolve(s)) : net.connect({ host, port: puerto }, () => resolve(s));
@@ -50,7 +60,9 @@ const smtpEnviar = async ({ host, puerto, seguro, usuario, remitente, password }
   try {
     await esperar(c, [220]);
     c.decir('EHLO chepola'); let ext = await esperar(c, [250]);
-    if (!seguro && ext.some((l) => /STARTTLS/i.test(l))) {
+    const cifrable = !seguro && ext.some((l) => /STARTTLS/i.test(l));
+    if (!seguro && !cifrable && !LOCALES.includes(host)) throw new Error('El servidor de correo no ofrece una conexión segura: no se envía.');
+    if (cifrable) {
       c.decir('STARTTLS'); await esperar(c, [220]);
       c.cambiar(await new Promise((resolve, reject) => { const t = tls.connect({ socket: c.socket, servername: host }, () => resolve(t)); t.once('error', reject); }));
       c.decir('EHLO chepola'); ext = await esperar(c, [250]);
@@ -80,14 +92,23 @@ const conexion = (c) => {
   return { host: c.host, puerto: c.puerto, seguro: !!c.seguro, usuario: c.usuario, remitente: c.remitente, password };
 };
 
-const configurar = async ({ host, puerto = 587, seguro = false, usuario = null, remitente, severidad_minima: sev = 'alta', activo = true, roles: rs, password }) => {
+// Sin puerto indicado se elige solo: primero cifrado directo; si no responde, se conserva lo que ya andaba con ese servidor o se usa STARTTLS.
+const elegirConexion = async (host) => {
+  if (await sonda(host)) return { puerto: 465, seguro: true };
+  const c = await config();
+  return c.host === host ? { puerto: c.puerto, seguro: !!c.seguro } : { puerto: 587, seguro: false };
+};
+
+const configurar = async ({ host, puerto, seguro = false, usuario = null, remitente, severidad_minima: sev = 'alta', activo = true, roles: rs, password }) => {
   // `password` ausente conserva la guardada; vacía la borra.
   if (password !== undefined && (typeof password !== 'string' || password.length > 500)) throw invalida('La contraseña es un texto de hasta 500 caracteres.');
   if (typeof host !== 'string' || !host.trim()) throw invalida('Falta el servidor de correo.');
-  if (!Number.isInteger(puerto) || puerto < 1 || puerto > 65535) throw invalida('El puerto es un número de 1 a 65535.');
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(remitente ?? '')) throw invalida('El remitente tiene que ser una dirección de correo.');
+  if (puerto !== undefined && (!Number.isInteger(puerto) || puerto < 1 || puerto > 65535)) throw invalida('El puerto es un número de 1 a 65535.');
+  const de = String(remitente || usuario || '').trim(); // sin remitente, firma la propia cuenta
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(de)) throw invalida('El remitente tiene que ser una dirección de correo (si el usuario no lo es, cargalo aparte).');
   if (!SEVERIDADES.includes(sev)) throw invalida(`La severidad mínima es una de: ${SEVERIDADES.join(', ')}.`);
-  await pool.query('UPDATE correo_config SET host = ?, puerto = ?, seguro = ?, usuario = ?, remitente = ?, severidad_minima = ?, activo = ? WHERE id = 1', [host.trim(), puerto, seguro ? 1 : 0, usuario, remitente, sev, activo ? 1 : 0]);
+  const con = puerto === undefined ? await elegirConexion(host.trim()) : { puerto, seguro };
+  await pool.query('UPDATE correo_config SET host = ?, puerto = ?, seguro = ?, usuario = ?, remitente = ?, severidad_minima = ?, activo = ? WHERE id = 1', [host.trim(), con.puerto, con.seguro ? 1 : 0, usuario, de, sev, activo ? 1 : 0]);
   if (password !== undefined) await pool.query('UPDATE correo_config SET password_cifrada = ? WHERE id = 1', [password ? cifrar(password) : null]);
   if (rs !== undefined) {
     if (!Array.isArray(rs)) throw invalida('"roles" es una lista de códigos de rol.');
@@ -97,6 +118,14 @@ const configurar = async ({ host, puerto = 587, seguro = false, usuario = null, 
     await pool.query('DELETE FROM correo_roles');
     if (rs.length) await pool.query('INSERT INTO correo_roles (rol_codigo) VALUES ?', [rs.map((r) => [r])]);
   }
+  return estado();
+};
+
+// Encendido y apagado del envío, sin volver a cargar la cuenta.
+const activar = async (activo) => {
+  if (typeof activo !== 'boolean') throw invalida('"activo" es verdadero o falso.');
+  if (activo && !(await config()).host) throw invalida('Primero guardá la cuenta que envía.', 409);
+  await pool.query('UPDATE correo_config SET activo = ? WHERE id = 1', [activo ? 1 : 0]);
   return estado();
 };
 
@@ -159,4 +188,4 @@ const reintentar = async (id) => {
   if (!r.affectedRows) throw invalida('Solo se reintentan los envíos fallidos.', 409);
 };
 
-module.exports = { CorreoInvalido, smtpEnviar, usarTransporte, config, estado, configurar, encolar, alEmitir, enviarCola, enviarDirecto, cola, reintentar };
+module.exports = { CorreoInvalido, smtpEnviar, usarTransporte, usarSonda, config, estado, configurar, activar, encolar, alEmitir, enviarCola, enviarDirecto, cola, reintentar };

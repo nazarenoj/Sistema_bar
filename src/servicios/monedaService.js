@@ -5,12 +5,13 @@ const Notificacion = require('../models/notificacionModel');
 // Monedas y cotizaciones (Usuarios RF14, RN17, EX12): servicio de plataforma que usan Ventas (cobro en divisa) y los módulos de arriba.
 // La moneda local es una; las extranjeras se agregan. Las cotizaciones (comprador y vendedor, con fecha y hora) son de solo agregar y la
 // vigente a una fecha es la última cargada hasta ella. Si es más vieja que la antigüedad permitida, el servicio lo dice y cada módulo decide
-// si advierte o bloquea. La actualización automática (USU-COTIZ-AUTO) queda para después: hoy la carga es manual y con permiso.
+// si advierte o bloquea. Se cargan a mano o, moneda por moneda, de forma automática desde el Banco Central (USU-COTIZ-AUTO).
 class MonedaInvalida extends Error {}
 const invalida = (m, status = 400) => Object.assign(new MonedaInvalida(m), { status });
 const LOCAL = 'ARS';
 
-const listar = async () => (await pool.query('SELECT * FROM monedas ORDER BY es_local DESC, codigo'))[0].map((m) => ({ ...m, es_local: !!m.es_local, activa: !!m.activa }));
+const listar = async () => (await pool.query('SELECT m.*, COALESCE(f.activa, 0) AS cotizacion_automatica FROM monedas m LEFT JOIN cotizacion_fuentes f ON f.moneda = m.codigo ORDER BY m.es_local DESC, m.codigo'))[0]
+  .map((m) => ({ ...m, es_local: !!m.es_local, activa: !!m.activa, cotizacion_automatica: !!m.cotizacion_automatica }));
 const obtener = async (codigo) => (await listar()).find((m) => m.codigo === String(codigo).toUpperCase()) ?? null;
 
 const crear = async ({ codigo, nombre, simbolo }) => {
@@ -69,19 +70,55 @@ const historial = async (moneda, limite = 100) => {
 };
 
 // ---- Actualización automática (RF22, EX12) ----
-// La fuente devuelve JSON; `ruta` es el camino con puntos hasta el número ("compra", "data.venta"). `traer` se puede reemplazar en las pruebas.
-let traer = async (url) => { const r = await fetch(url, { signal: AbortSignal.timeout(10000) }); if (!r.ok) throw new Error(`la fuente respondió ${r.status}`); return r.json(); };
+// La única fuente es el Banco Central, que publica un solo valor: comprador y vendedor quedan iguales. `traer` se puede reemplazar en las pruebas.
+const BCRA = 'https://api.bcra.gob.ar/estadisticascambiarias/v1.0/Cotizaciones';
+const RUTA = 'results.0.detalle.0.tipoCotizacion';
+const CODIGO_BCRA = { MXN: 'MXP' }; // donde el Banco Central no usa el código ISO
+let traer = async (url) => { const r = await fetch(url, { signal: AbortSignal.timeout(10000) }); if (!r.ok) throw Object.assign(new Error(`el Banco Central respondió ${r.status}`), { status: r.status }); return r.json(); };
 const usarFuente = (fn) => { traer = fn; };
-const leerRuta = (obj, ruta) => ruta.split('.').reduce((o, k) => (o == null ? o : o[k]), obj);
 
-const configurarFuente = async ({ moneda, url, ruta_comprador, ruta_vendedor, activa = true }) => {
-  const m = await obtener(moneda);
-  if (!m || m.es_local) throw invalida('La moneda no existe o es la local.', 404);
-  if (!/^https?:\/\//.test(url ?? '')) throw invalida('La dirección de la fuente tiene que empezar con http:// o https://.');
-  for (const r of [ruta_comprador, ruta_vendedor]) if (typeof r !== 'string' || !/^[\w.]{1,60}$/.test(r)) throw invalida('Las rutas del comprador y el vendedor van con letras, números y puntos.');
-  await pool.query('INSERT INTO cotizacion_fuentes (moneda, url, ruta_comprador, ruta_vendedor, activa) VALUES (?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE url = VALUES(url), ruta_comprador = VALUES(ruta_comprador), ruta_vendedor = VALUES(ruta_vendedor), activa = VALUES(activa)',
-    [m.codigo, url, ruta_comprador, ruta_vendedor, activa ? 1 : 0]);
-  return (await pool.query('SELECT * FROM cotizacion_fuentes WHERE moneda = ?', [m.codigo]))[0][0];
+const delBanco = async (moneda) => {
+  const codigo = CODIGO_BCRA[moneda] ?? moneda;
+  const noPublica = () => invalida(`El Banco Central no publica la cotización de ${moneda}.`, 409);
+  let json;
+  try { json = await traer(`${BCRA}/${codigo}`); } catch (err) {
+    if (err.status === 400 || err.status === 404) throw noPublica();
+    throw invalida(`No se pudo consultar al Banco Central (${err.message}).`, 502);
+  }
+  const d = json?.results?.[0]?.detalle?.find((x) => x.codigoMoneda === codigo);
+  // Algunas se publican cada 1.000 unidades (dong). Las que figuran en cero no se cotizan.
+  const valor = Math.round((Number(d?.tipoCotizacion) / (/C\/\s*1\.000/.test(d?.descripcion ?? '') ? 1000 : 1)) * 10000) / 10000;
+  if (!(valor > 0)) throw noPublica();
+  return valor;
+};
+const guardarAutomatica = (moneda, valor) => pool.query("INSERT INTO cotizaciones (moneda, comprador, vendedor, fecha_hora, origen) VALUES (?, ?, ?, NOW(), 'automatica')", [moneda, valor, valor]);
+
+// Las monedas que el Banco Central cotiza hoy, con su código y nombre, para sugerirlas al dar de alta. Sin conexión no hay sugerencias.
+const delBancoTodas = async () => {
+  let json;
+  try { json = await traer(BCRA); } catch { return []; }
+  // En la lista completa `results` es un solo objeto; consultando una moneda, una lista.
+  return ([].concat(json?.results ?? [])[0]?.detalle ?? []).filter((d) => d.codigoMoneda !== LOCAL && Number(d.tipoCotizacion) > 0)
+    .map((d) => ({ codigo: d.codigoMoneda, nombre: String(d.descripcion).trim() })).sort((a, b) => a.codigo.localeCompare(b.codigo));
+};
+
+// Activa o quita la cotización automática de una moneda. Solo se activa si el Banco Central la publica ahora, y deja cargado ese valor.
+const automatizar = async (codigo, activa) => {
+  const m = await obtener(codigo);
+  if (!m) throw invalida('Moneda no encontrada.', 404);
+  if (m.es_local) throw invalida('La moneda local no se cotiza.', 409);
+  if (!activa) {
+    await pool.query('UPDATE cotizacion_fuentes SET activa = 0 WHERE moneda = ?', [m.codigo]);
+    return obtener(m.codigo);
+  }
+  if (!(await Funciones.estaActiva('USU-COTIZ-AUTO'))) throw invalida('Primero activá la función «Actualización automática de cotizaciones».', 409);
+  if (!m.activa) throw invalida('La moneda está desactivada.', 409);
+  const valor = await delBanco(m.codigo);
+  await pool.query('INSERT INTO cotizacion_fuentes (moneda, url, ruta_comprador, ruta_vendedor, activa) VALUES (?, ?, ?, ?, 1) ON DUPLICATE KEY UPDATE url = VALUES(url), ruta_comprador = VALUES(ruta_comprador), ruta_vendedor = VALUES(ruta_vendedor), activa = 1, ultimo_error = NULL',
+    [m.codigo, `${BCRA}/${CODIGO_BCRA[m.codigo] ?? m.codigo}`, RUTA, RUTA]);
+  await guardarAutomatica(m.codigo, valor);
+  await Notificacion.resolverPorClave(`cotizacion-auto-${m.codigo}`, 'Cotización tomada del Banco Central');
+  return obtener(m.codigo);
 };
 const fuentes = async () => (await pool.query('SELECT * FROM cotizacion_fuentes ORDER BY moneda'))[0];
 
@@ -92,27 +129,25 @@ const actualizarAutomaticas = async ({ ahora = new Date(), forzar = false } = {}
   if (!forzar && (dia === 0 || dia === 6)) return []; // día hábil
   const cada = Number((await pool.query("SELECT valor FROM parametros WHERE clave = 'cotizacion_auto_horas'"))[0][0]?.valor ?? 24);
   const resultados = [];
-  for (const f of (await pool.query('SELECT * FROM cotizacion_fuentes WHERE activa = 1'))[0]) {
+  for (const f of (await pool.query('SELECT f.moneda FROM cotizacion_fuentes f JOIN monedas m ON m.codigo = f.moneda WHERE f.activa = 1 AND m.activa = 1'))[0]) {
     const ult = (await pool.query("SELECT MAX(fecha_hora) AS f FROM cotizaciones WHERE moneda = ? AND origen = 'automatica'", [f.moneda]))[0][0].f;
     if (!forzar && ult && (ahora - new Date(ult)) / 3600000 < cada) continue;
     const clave = `cotizacion-auto-${f.moneda}`;
     try {
-      const json = await traer(f.url);
-      const comprador = Number(leerRuta(json, f.ruta_comprador)), vendedor = Number(leerRuta(json, f.ruta_vendedor));
-      if (!(comprador > 0) || !(vendedor >= comprador)) throw new Error('la respuesta no trae una cotización válida');
-      await pool.query("INSERT INTO cotizaciones (moneda, comprador, vendedor, fecha_hora, origen) VALUES (?, ?, ?, NOW(), 'automatica')", [f.moneda, comprador, vendedor]);
+      const valor = await delBanco(f.moneda);
+      await guardarAutomatica(f.moneda, valor);
       await pool.query('UPDATE cotizacion_fuentes SET ultimo_intento = NOW(), ultimo_error = NULL WHERE moneda = ?', [f.moneda]);
-      await Notificacion.resolverPorClave(clave, 'La fuente volvió a responder');
-      resultados.push({ moneda: f.moneda, ok: true, comprador, vendedor });
+      await Notificacion.resolverPorClave(clave, 'El Banco Central volvió a responder');
+      resultados.push({ moneda: f.moneda, ok: true, comprador: valor, vendedor: valor });
     } catch (err) {
       await pool.query('UPDATE cotizacion_fuentes SET ultimo_intento = NOW(), ultimo_error = ? WHERE moneda = ?', [String(err.message).slice(0, 255), f.moneda]);
       const v = await vigente(f.moneda);
       if (!v || v.vencida)
-        await Notificacion.crear({ modulo: 'usuarios', tipo: 'cotizacion_vencida', severidad: 'alta', roles: ['administrador', 'gerente'], clave, mensaje: `La fuente de cotización de ${f.moneda} no responde (${err.message}) y la última cotización superó la antigüedad permitida: cargala a mano.` });
+        await Notificacion.crear({ modulo: 'usuarios', tipo: 'cotizacion_vencida', severidad: 'alta', roles: ['administrador', 'gerente'], clave, mensaje: `No se pudo actualizar la cotización de ${f.moneda} (${err.message}) y la última superó la antigüedad permitida: cargala a mano.` });
       resultados.push({ moneda: f.moneda, ok: false, error: err.message, ultima_vigente: v });
     }
   }
   return resultados;
 };
 
-module.exports = { usarFuente, configurarFuente, fuentes, actualizarAutomaticas, MonedaInvalida, LOCAL, listar, obtener, crear, activar, cargar, vigente, historial, porId };
+module.exports = { usarFuente, delBancoTodas, automatizar, fuentes, actualizarAutomaticas, MonedaInvalida, LOCAL, listar, obtener, crear, activar, cargar, vigente, historial, porId };

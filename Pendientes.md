@@ -17,6 +17,7 @@ Solo lo que falta de verdad. Lo resuelto está en el historial de commits y en `
 - **Cupón no acumulable con una promoción**: el ítem conserva su promoción y queda fuera del cupón, en vez de elegir el menor precio final entre ambos.
 - **Pesables**: el ajuste de Stock al peso real parte de que el pesable se descuenta en kilos en la unidad de Stock (la venta lo descuenta como 1 y el pesaje corrige la diferencia).
 - **Transportistas** (ONL-ENVIOS-TRANSPORTISTA): apagada y sin implementación por decisión de proyecto; solo retiro y delivery propio.
+- **Consolidación por archivo o entre servidores** (Usuarios RF20, EX24): sin pantalla porque todas las sucursales de un cliente corren en su servidor; la API (`/api/consolidacion`) sigue disponible.
 - **Sucursales creadas desde la aplicación**: nacen sin carta ni clientes (no se copian), sin facturación electrónica (el punto de venta y el certificado se cargan en `instancias.json`) y sin copias de seguridad programadas con clave propia; la Casa Central solo ve días terminados; la revisión diaria recalcula hasta un año atrás (cambios más viejos no se toman) y no se midió cuánto tarda con un año de datos reales. Si un alta falla, la base a medio crear queda en el servidor y la borra el proveedor. Los informes aparecen al volver a entrar a la pantalla después de crear la primera. No se probó en el servidor real ni con Contable iniciado en una sucursal.
 - **Devolución sin efecto** (Compras EX24): un egreso anulado en Stock antes del vínculo no existe porque Stock no anula egresos.
 
