@@ -336,3 +336,4 @@ Con una sola sucursal las existencias, los costos y los lotes tienen que dar lo 
 - [ ] **Venta:** cobrar un producto con receta → descuenta del depósito de su sector.
 - [ ] **Toma de inventario, producción y vencimientos:** una toma aprobada, una orden confirmada y la lista de lotes por vencer.
 - [ ] **Copia anterior:** restaurar una copia hecha antes de actualizar → termina bien y las existencias coinciden.
+- [ ] **Fechas tras restaurar (v113.1.0):** una venta y un movimiento anteriores conservan su fecha y hora originales.

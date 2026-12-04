@@ -106,7 +106,8 @@ const aplicar = async (copia, migracion) => {
       await c.query(`TRUNCATE TABLE \`${t}\``);
       const d = tablas[t];
       if (!d?.filas.length) continue;
-      const [cols] = await c.query("SELECT column_name AS n FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = ? AND extra NOT LIKE '%GENERATED%'", [t]);
+      // Solo se omiten las calculadas: MySQL 8 marca DEFAULT_GENERATED a las que tienen valor por defecto (las fechas de alta).
+      const [cols] = await c.query("SELECT column_name AS n FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = ? AND extra NOT LIKE '%STORED GENERATED%' AND extra NOT LIKE '%VIRTUAL GENERATED%'", [t]);
       const vigentes = new Set(cols.map((x) => x.n));
       const idx = d.columnas.map((n, i) => (vigentes.has(n) ? i : -1)).filter((i) => i >= 0);
       const lista = idx.map((i) => `\`${d.columnas[i]}\``).join(', ');

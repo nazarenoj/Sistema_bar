@@ -72,6 +72,7 @@ test('Usuarios.RF11: la retención conserva la más nueva de cada día y el avis
 
 test('Usuarios.RF12/RN14/RN15: restaurar vuelve la instancia completa, cierra sesiones, hace copia previa y bloquea la emisión fiscal', async () => {
   await api('POST', '/api/productos', { token, body: { nombre: 'Antes de la copia', precio: 100 } });
+  await pool.query("UPDATE users SET created_at = '2020-01-02 03:04:05' WHERE username = 'bea'");
   const c = (await copiar()).json;
   await api('POST', '/api/productos', { token, body: { nombre: 'Después de la copia', precio: 200 } });
   const ruta = `/api/copias/${c.id}/restaurar`;
@@ -94,6 +95,8 @@ test('Usuarios.RF12/RN14/RN15: restaurar vuelve la instancia completa, cierra se
   assert.ok(r.json.copia_previa);
   assert.equal((await api('GET', '/api/productos', { token })).status, 401); // las sesiones se cerraron
   token = await entrar('adm');
+  const [[bea]] = await pool.query("SELECT DATE_FORMAT(created_at, '%Y-%m-%d %H:%i:%s') AS alta FROM users WHERE username = 'bea'");
+  assert.equal(bea.alta, '2020-01-02 03:04:05'); // las columnas con valor por defecto se restauran, no se vuelven a generar
   const nombres = await productos();
   assert.ok(nombres.includes('Antes de la copia'));
   assert.equal(nombres.includes('Después de la copia'), false);
