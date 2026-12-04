@@ -1,7 +1,8 @@
 const Permiso = require('../models/permisoModel');
 const User = require('../models/userModel');
-const { PERMISOS, NIVELES, TIPOS_ALCANCE, existe } = require('../permisos/catalogo');
-const { permisosDe } = require('../middleware/requierePermiso');
+const { PERMISOS, DE_SUCURSAL, NIVELES, TIPOS_ALCANCE, existe } = require('../permisos/catalogo');
+const Sucursal = require('../sucursales/contexto');
+const { permisosEnTodas } = require('../middleware/requierePermiso');
 const { auditar } = require('../utils/auditar');
 const logger = require('../utils/logger');
 
@@ -46,7 +47,7 @@ const crear = async (req, res) => {
   const v = validarMapa(permisos);
   if (v.error) return res.status(400).json({ error: v.error });
   try {
-    const actor = await permisosDe(req);
+    const actor = await permisosEnTodas(req);
     if (excedeLoPropio(actor, v.mapa)) return res.status(403).json({ error: 'No podés otorgar permisos que vos no tenés.' });
     const codigo = slug(nombre);
     if (!codigo) return res.status(400).json({ error: '"nombre" necesita letras o números.' });
@@ -79,10 +80,11 @@ const actualizar = async (req, res) => {
       if (v.error) return res.status(400).json({ error: v.error });
       datos.permisos = v.mapa;
     }
-    const actor = await permisosDe(req);
+    const actor = await permisosEnTodas(req);
     if (datos.permisos && excedeLoPropio(actor, datos.permisos)) return res.status(403).json({ error: 'No podés otorgar permisos que vos no tenés.' });
     // Tampoco puede tocar un rol que él mismo tiene: sería modificar sus propios permisos (RN07).
-    if (!actor.esAdmin && actor.roles.includes(antes.codigo)) return res.status(403).json({ error: 'No podés modificar un rol que vos tenés.' });
+    const enSucursales = (await Permiso.accesosDe(req.usuario.sub)).rolesSucursal;
+    if (!actor.esAdmin && (actor.roles.includes(antes.codigo) || enSucursales.some((r) => r.rol_id === id))) return res.status(403).json({ error: 'No podés modificar un rol que vos tenés.' });
 
     await Permiso.actualizarRol(id, datos);
     await auditar(req, { modulo: 'permisos', accion: 'editar_rol', entidad: 'rol', entidad_id: id,
@@ -126,17 +128,33 @@ const accesos = async (req, res) => {
 const guardarAccesos = async (req, res) => {
   const id = parseInt(req.params.id, 10);
   if (isNaN(id)) return res.status(400).json({ error: 'El parámetro "id" debe ser un entero válido.' });
-  const { rolIds, excepciones, alcances } = req.body;
+  const { rolIds, rolesSucursal, excepciones, alcances } = req.body;
   try {
     const objetivo = await User.getById(id);
     if (!objetivo) return res.status(404).json({ error: `Usuario con id ${id} no encontrado.` });
-    const actor = await permisosDe(req);
+    const actor = await permisosEnTodas(req);
     if (!actor.esAdmin && id === req.usuario.sub) return res.status(403).json({ error: 'No podés modificar tus propios roles ni permisos.' });
 
     const roles = await Permiso.listarRoles();
     const nuevo = {};
+    const antes = await Permiso.accesosDe(id);
+    if (rolesSucursal !== undefined) {
+      const sucursales = await Sucursal.todas();
+      if (!Array.isArray(rolesSucursal) || rolesSucursal.some((x) => !roles.some((r) => r.id === x?.rol_id) || !sucursales.some((s) => s.id === x?.sucursal_id)))
+        return res.status(400).json({ error: '"rolesSucursal" debe ser una lista de { rol_id, sucursal_id } existentes.' });
+      for (const x of rolesSucursal) {
+        const rol = roles.find((r) => r.id === x.rol_id);
+        if (rol.codigo === 'administrador') return res.status(400).json({ error: 'El rol Administrador vale siempre en todas las sucursales.' });
+        const alla = await Permiso.efectivos(req.usuario.sub, req.usuario.rol, x.sucursal_id);
+        const aplican = Object.fromEntries(Object.entries(rol.permisos).filter(([p]) => DE_SUCURSAL.has(p)));
+        if (excedeLoPropio(alla, aplican)) return res.status(403).json({ error: `No podés otorgar el rol "${rol.nombre}": tiene permisos que vos no tenés.` });
+      }
+      nuevo.rolesSucursal = rolesSucursal;
+    }
+    if ((rolIds !== undefined || rolesSucursal !== undefined) && !(rolIds ?? antes.rolIds)?.length && !(rolesSucursal ?? antes.rolesSucursal)?.length)
+      return res.status(400).json({ error: '"rolIds" debe ser una lista con al menos un rol existente.' });
     if (rolIds !== undefined) {
-      if (!Array.isArray(rolIds) || !rolIds.length || rolIds.some((r) => !roles.some((x) => x.id === r)))
+      if (!Array.isArray(rolIds) || rolIds.some((r) => !roles.some((x) => x.id === r)))
         return res.status(400).json({ error: '"rolIds" debe ser una lista con al menos un rol existente.' });
       const elegidos = roles.filter((r) => rolIds.includes(r.id));
       if (!actor.esAdmin && elegidos.some((r) => r.codigo === 'administrador')) return res.status(403).json({ error: 'Solo un Administrador asigna el rol Administrador.' });
@@ -161,7 +179,6 @@ const guardarAccesos = async (req, res) => {
       nuevo.alcances = alcances;
     }
 
-    const antes = await Permiso.accesosDe(id);
     await Permiso.guardarAccesos(id, nuevo);
     // El rol cambia desde la acción siguiente (RN09); las sesiones abiertas siguen, con los permisos nuevos.
     await auditar(req, { modulo: 'permisos', accion: 'asignar_accesos', entidad: 'usuario', entidad_id: id,

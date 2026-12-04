@@ -139,7 +139,7 @@ const encolar = async ({ para, asunto, cuerpo, notificacionId = null }) => {
 
 // Una alerta nueva del Centro de Notificaciones: se manda a los usuarios habilitados de los roles configurados que figuran como destinatarios
 // (el Administrador ve todas), si la severidad alcanza el mínimo. Nunca frena a quien emitió la alerta.
-const alEmitir = async ({ id, modulo, severidad, mensaje, roles: destinatarios }) => {
+const alEmitir = async ({ id, modulo, severidad, mensaje, roles: destinatarios, sucursal = null }) => {
   try {
     if (!(await listo())) return 0;
     const c = await config();
@@ -148,8 +148,10 @@ const alEmitir = async ({ id, modulo, severidad, mensaje, roles: destinatarios }
     const alcanzan = configurados.filter((r) => r === 'administrador' || destinatarios.includes(r));
     if (!alcanzan.length) return 0;
     const [usuarios] = await pool.query(
-      `SELECT DISTINCT u.email FROM users u JOIN usuario_roles ur ON ur.user_id = u.id JOIN roles r ON r.id = ur.rol_id
-       WHERE u.activo = 1 AND (u.fecha_baja IS NULL OR u.fecha_baja > CURDATE()) AND u.email IS NOT NULL AND u.email <> '' AND r.codigo IN (?)`, [alcanzan]);
+      `SELECT DISTINCT u.email FROM users u
+       JOIN (SELECT user_id, rol_id FROM usuario_roles UNION SELECT user_id, rol_id FROM usuario_roles_sucursal WHERE ? IS NULL OR sucursal_id = ?) ur ON ur.user_id = u.id
+       JOIN roles r ON r.id = ur.rol_id
+       WHERE u.activo = 1 AND (u.fecha_baja IS NULL OR u.fecha_baja > CURDATE()) AND u.email IS NOT NULL AND u.email <> '' AND r.codigo IN (?)`, [sucursal, sucursal, alcanzan]);
     for (const u of usuarios) await encolar({ para: u.email, asunto: `[${severidad.toUpperCase()}] ${modulo}: alerta del sistema`, cuerpo: mensaje, notificacionId: id });
     return usuarios.length;
   } catch { return 0; }

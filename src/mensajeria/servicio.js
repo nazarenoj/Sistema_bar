@@ -4,6 +4,7 @@ const Modulos = require('../modulos/registro');
 const Funciones = require('../funciones/servicio');
 const Notificacion = require('../models/notificacionModel');
 const Parametro = require('../models/parametroModel');
+const Sucursal = require('../sucursales/contexto');
 const { idGlobal } = require('../utils/idGlobal');
 const { auditar } = require('../utils/auditar');
 const logger = require('../utils/logger');
@@ -45,11 +46,11 @@ const publicar = async (conn, m) => {
   const [r] = await conn.query(
     `INSERT IGNORE INTO mensajes_integracion
        (id_global, id_operacion, modulo_origen, modulo_destino, tipo, doc_tipo, doc_id_global, doc_version, secuencia,
-        ts_origen_ms, user_id, contenido, proximo_intento_ms, id_solicitud_origen, config_version, config_instantanea)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        ts_origen_ms, user_id, contenido, proximo_intento_ms, id_solicitud_origen, config_version, config_instantanea, sucursal_id)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [await idGlobal(), idOperacion, m.origen, m.destino, m.tipo, m.docTipo, m.docIdGlobal, docVersion, m.secuencia ?? 1,
       ahora, m.userId ?? null, JSON.stringify(m.contenido ?? {}), ahora, m.solicitud ?? null, cfg.version,
-      JSON.stringify(cfg.funciones.filter((f) => f.activa).map((f) => f.id))]
+      JSON.stringify(cfg.funciones.filter((f) => f.activa).map((f) => f.id)), await Sucursal.id()]
   );
   return { idOperacion, nuevo: r.affectedRows === 1 };
 };
@@ -72,16 +73,19 @@ const abrirPendiente = async (mensaje, causa, motivo) => {
   const [modulo, rol] = mensaje.modulo_destino === 'stock' ? ['stock', 'deposito'] : [mensaje.modulo_destino, 'gerente'];
   const ahora = Date.now();
   await pool.query(
-    `INSERT INTO bandeja_pendientes (mensaje_id, causa, motivo, modulo_responsable, rol_responsable, ingreso_ms, limite_ms)
-     VALUES (?, ?, ?, ?, ?, ?, ?)`,
-    [mensaje.id, causa, motivo?.slice(0, 500), modulo, rol, ahora, ahora + horas * HORA_MS]
+    `INSERT INTO bandeja_pendientes (mensaje_id, causa, motivo, modulo_responsable, rol_responsable, ingreso_ms, limite_ms, sucursal_id)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    [mensaje.id, causa, motivo?.slice(0, 500), modulo, rol, ahora, ahora + horas * HORA_MS, mensaje.sucursal_id]
   );
 };
 
+// Los pendientes que ve la sucursal en contexto: los suyos y los del cliente entero (sin sucursal).
+const DE_ESTA_SUCURSAL = '(sucursal_id IS NULL OR sucursal_id = ?)';
+
 // Los rechazos abiertos se resumen en una alerta de severidad media (RN60).
 const actualizarAlertaRechazos = async () => {
-  const [[{ n }]] = await pool.query("SELECT COUNT(*) AS n FROM bandeja_pendientes WHERE causa = 'rechazado' AND estado = 'abierto'");
-  if (n > 0) await Notificacion.crear({ modulo: 'usuarios', tipo: 'rechazos_integracion', severidad: 'media', mensaje: `Hay ${n} mensaje(s) de integración rechazado(s) en la bandeja de pendientes.`, roles: ['administrador', 'gerente'], clave: 'rechazos-abiertos' });
+  const [[{ n }]] = await pool.query("SELECT COUNT(*) AS n FROM bandeja_pendientes WHERE causa = 'rechazado' AND estado = 'abierto' AND sucursal_id = ?", [await Sucursal.id()]);
+  if (n > 0) await Notificacion.crear({ modulo: 'usuarios', deSucursal: true, tipo: 'rechazos_integracion', severidad: 'media', mensaje: `Hay ${n} mensaje(s) de integración rechazado(s) en la bandeja de pendientes.`, roles: ['administrador', 'gerente'], clave: 'rechazos-abiertos' });
   else await Notificacion.resolverPorClave('rechazos-abiertos', 'Sin rechazos abiertos');
 };
 
@@ -103,7 +107,7 @@ const confirmarResuelto = async (idOperacion, resultado) => {
   if (!m) return false;
   await pool.query('INSERT IGNORE INTO operaciones_procesadas (id_operacion, modulo_receptor, doc_id_global, ts_ms, resultado, vence_ms) VALUES (?, ?, ?, ?, ?, ?)',
     [m.id_operacion, m.modulo_destino, m.doc_id_global, Date.now(), resultado == null ? null : JSON.stringify(resultado), Date.now() + 90 * 86400000]);
-  await confirmarMensaje(m, resultado);
+  await Sucursal.en(m.sucursal_id, () => confirmarMensaje(m, resultado));
   return true;
 };
 
@@ -122,7 +126,7 @@ const falloTecnico = async (m, err) => {
   if (ahora - primero >= tope) {
     await pool.query("UPDATE mensajes_integracion SET estado = 'fallido', intentos = ?, primer_intento_ms = ?, motivo_rechazo = ? WHERE id = ?", [intentos, primero, err.message.slice(0, 500), m.id]);
     await abrirPendiente(m, 'fallido', err.message);
-    await Notificacion.crear({ modulo: 'usuarios', tipo: 'mensaje_fallido', severidad: 'critica', mensaje: `El mensaje ${m.id_operacion} agotó los reintentos y quedó Fallido.`, roles: ['administrador'], clave: `mensaje-fallido:${m.id_operacion}` });
+    await Notificacion.crear({ modulo: 'usuarios', deSucursal: true, tipo: 'mensaje_fallido', severidad: 'critica', mensaje: `El mensaje ${m.id_operacion} agotó los reintentos y quedó Fallido.`, roles: ['administrador'], clave: `mensaje-fallido:${m.id_operacion}` });
     await auditar(null, { modulo: 'mensajeria', accion: 'fallido', resultado: 'error', entidad: 'mensaje', entidad_id: m.id_operacion, detalle: err.message }, SISTEMA);
     return;
   }
@@ -210,7 +214,8 @@ const procesarPendientes = async (limite = 50) => {
       [ahora + 60000, ahora, f.id, ahora]
     );
     if (!r.affectedRows) continue;
-    resultados.push({ id_operacion: f.id_operacion, resultado: await entregar({ ...f, primer_intento_ms: f.primer_intento_ms ?? ahora }) });
+    // El receptor corre en la sucursal que emitió el mensaje, no en la de quien lo despertó.
+    resultados.push({ id_operacion: f.id_operacion, resultado: await Sucursal.en(f.sucursal_id, () => entregar({ ...f, primer_intento_ms: f.primer_intento_ms ?? ahora })) });
   }
   return resultados;
 };
@@ -219,8 +224,8 @@ const procesarPendientes = async (limite = 50) => {
 
 const estadoIntegracion = async (docIdGlobal) => {
   const [filas] = await pool.query(
-    'SELECT id_operacion, modulo_destino, tipo, estado, retenido_por_orden, descartado, motivo_rechazo FROM mensajes_integracion WHERE doc_id_global = ? ORDER BY secuencia, id',
-    [docIdGlobal]
+    'SELECT id_operacion, modulo_destino, tipo, estado, retenido_por_orden, descartado, motivo_rechazo FROM mensajes_integracion WHERE doc_id_global = ? AND sucursal_id = ? ORDER BY secuencia, id',
+    [docIdGlobal, await Sucursal.id()]
   );
   const pendientes = filas.filter((f) => f.estado !== 'confirmado' || f.descartado);
   return {
@@ -238,13 +243,13 @@ const pendientes = async ({ estado = 'abierto' } = {}) => {
   const [rows] = await pool.query(
     `SELECT b.*, m.id_operacion, m.tipo, m.doc_id_global, m.modulo_destino, m.estado AS estado_mensaje, m.retenido_por_orden
      FROM bandeja_pendientes b LEFT JOIN mensajes_integracion m ON m.id = b.mensaje_id
-     WHERE b.estado = ? ORDER BY b.vencido DESC, b.limite_ms`, [estado]);
+     WHERE b.estado = ? AND (b.sucursal_id IS NULL OR b.sucursal_id = ?) ORDER BY b.vencido DESC, b.limite_ms`, [estado, await Sucursal.id()]);
   return rows;
 };
 
 // Reintento manual: reinicia la secuencia de reintentos conservando la ID_Operacion (RN53).
 const reintentar = async (pendienteId, actor) => {
-  const [[b]] = await pool.query("SELECT * FROM bandeja_pendientes WHERE id = ? AND estado = 'abierto'", [pendienteId]);
+  const [[b]] = await pool.query(`SELECT * FROM bandeja_pendientes WHERE id = ? AND estado = 'abierto' AND ${DE_ESTA_SUCURSAL}`, [pendienteId, await Sucursal.id()]);
   if (!b || !b.mensaje_id) return { ok: false, status: 404, error: 'El pendiente no existe o ya no está abierto.' };
   const [[m]] = await pool.query('SELECT id_operacion FROM mensajes_integracion WHERE id = ?', [b.mensaje_id]);
   await pool.query("UPDATE mensajes_integracion SET estado = 'pendiente', intentos = 0, primer_intento_ms = NULL, proximo_intento_ms = ?, motivo_rechazo = NULL WHERE id = ?", [Date.now(), b.mensaje_id]);
@@ -258,7 +263,7 @@ const reintentar = async (pendienteId, actor) => {
 // su estado y su motivo; el documento sigue "Parcial" con el efecto "descartado".
 const descartar = async (pendienteId, motivo, actor, autorizante) => {
   if (typeof motivo !== 'string' || motivo.trim().length < 3) return { ok: false, status: 400, error: 'El descarte exige un motivo.' };
-  const [[b]] = await pool.query("SELECT * FROM bandeja_pendientes WHERE id = ? AND estado = 'abierto'", [pendienteId]);
+  const [[b]] = await pool.query(`SELECT * FROM bandeja_pendientes WHERE id = ? AND estado = 'abierto' AND ${DE_ESTA_SUCURSAL}`, [pendienteId, await Sucursal.id()]);
   if (!b) return { ok: false, status: 404, error: 'El pendiente no existe o ya no está abierto.' };
   if (b.mensaje_id) {
     const [[m]] = await pool.query('SELECT id_operacion FROM mensajes_integracion WHERE id = ?', [b.mensaje_id]);
@@ -288,10 +293,10 @@ const reenviarDesde = async (desdeMs, actor) => {
 
 // Un pendiente que pasó su plazo se marca vencido y se avisa al Administrador (RN85).
 const escalarVencidos = async () => {
-  const [vencidos] = await pool.query("SELECT id, causa FROM bandeja_pendientes WHERE estado = 'abierto' AND vencido = 0 AND limite_ms < ?", [Date.now()]);
+  const [vencidos] = await pool.query("SELECT id, causa, sucursal_id FROM bandeja_pendientes WHERE estado = 'abierto' AND vencido = 0 AND limite_ms < ?", [Date.now()]);
   for (const v of vencidos) {
     await pool.query('UPDATE bandeja_pendientes SET vencido = 1, escalada_ms = ? WHERE id = ?', [Date.now(), v.id]);
-    await Notificacion.crear({ modulo: 'usuarios', tipo: 'pendiente_vencido', severidad: 'alta', mensaje: `El pendiente de integración ${v.id} (${v.causa}) venció su plazo y pasó al Administrador.`, roles: ['administrador'], clave: `pendiente-vencido:${v.id}` });
+    await Sucursal.en(v.sucursal_id, () => Notificacion.crear({ modulo: 'usuarios', deSucursal: v.sucursal_id !== null, tipo: 'pendiente_vencido', severidad: 'alta', mensaje: `El pendiente de integración ${v.id} (${v.causa}) venció su plazo y pasó al Administrador.`, roles: ['administrador'], clave: `pendiente-vencido:${v.id}` }));
   }
   return vencidos.length;
 };
@@ -309,23 +314,23 @@ const archivarConfirmados = async () => {
 const conciliar = async (tipoEjecucion, actor) => {
   const dif = [];
   const [faltantes] = await pool.query(
-    `SELECT m.doc_id_global, m.modulo_destino, m.id_operacion FROM mensajes_integracion m
+    `SELECT m.doc_id_global, m.modulo_destino, m.id_operacion, m.sucursal_id FROM mensajes_integracion m
      LEFT JOIN operaciones_procesadas o ON o.id_operacion = m.id_operacion
      WHERE m.estado = 'confirmado' AND m.archivado = 0 AND o.id_operacion IS NULL`);
-  for (const f of faltantes) dif.push({ doc: f.doc_id_global, modulo: f.modulo_destino, tipo: 'efecto_faltante', esperado: f.id_operacion, aplicado: null });
+  for (const f of faltantes) dif.push({ sucursal: f.sucursal_id, doc: f.doc_id_global, modulo: f.modulo_destino, tipo: 'efecto_faltante', esperado: f.id_operacion, aplicado: null });
   const [huerfanos] = await pool.query(
     `SELECT o.doc_id_global, o.modulo_receptor, o.id_operacion FROM operaciones_procesadas o
      LEFT JOIN mensajes_integracion m ON m.id_operacion = o.id_operacion
      WHERE m.id IS NULL`);
   for (const h of huerfanos) dif.push({ doc: h.doc_id_global, modulo: h.modulo_receptor, tipo: 'efecto_sin_origen', esperado: null, aplicado: h.id_operacion });
   const [importes] = await pool.query(
-    `SELECT m.doc_id_global, m.modulo_destino, m.id_operacion, m.contenido, o.resultado FROM mensajes_integracion m
+    `SELECT m.doc_id_global, m.modulo_destino, m.id_operacion, m.sucursal_id, m.contenido, o.resultado FROM mensajes_integracion m
      JOIN operaciones_procesadas o ON o.id_operacion = m.id_operacion WHERE m.archivado = 0`);
   for (const i of importes) {
     const esperado = JSON.parse(i.contenido)?.importe;
     const aplicado = i.resultado ? JSON.parse(i.resultado)?.importe : undefined;
     if (esperado !== undefined && aplicado !== undefined && Number(esperado) !== Number(aplicado))
-      dif.push({ doc: i.doc_id_global, modulo: i.modulo_destino, tipo: 'importe_distinto', esperado: String(esperado), aplicado: String(aplicado) });
+      dif.push({ sucursal: i.sucursal_id, doc: i.doc_id_global, modulo: i.modulo_destino, tipo: 'importe_distinto', esperado: String(esperado), aplicado: String(aplicado) });
   }
 
   // Las que ya están abiertas no se repiten.
@@ -341,8 +346,8 @@ const conciliar = async (tipoEjecucion, actor) => {
     await pool.query('INSERT INTO conciliacion_diferencias (conciliacion_id, doc_id_global, modulo_efecto, tipo, esperado, aplicado) VALUES (?, ?, ?, ?, ?, ?)', [c.insertId, d.doc, d.modulo, d.tipo, d.esperado, d.aplicado]);
     const ahora = Date.now();
     const horas = (await Parametro.todos()).pendiente_plazo_horas_diferencias ?? 72;
-    await pool.query("INSERT INTO bandeja_pendientes (mensaje_id, causa, motivo, modulo_responsable, rol_responsable, ingreso_ms, limite_ms) VALUES (NULL, ?, ?, ?, 'gerente', ?, ?)",
-      [d.tipo === 'efecto_sin_origen' ? 'sin_origen' : 'diferencia', `${d.tipo}: ${d.esperado ?? d.aplicado}`, d.modulo, ahora, ahora + horas * HORA_MS]);
+    await pool.query("INSERT INTO bandeja_pendientes (mensaje_id, causa, motivo, modulo_responsable, rol_responsable, ingreso_ms, limite_ms, sucursal_id) VALUES (NULL, ?, ?, ?, 'gerente', ?, ?, ?)",
+      [d.tipo === 'efecto_sin_origen' ? 'sin_origen' : 'diferencia', `${d.tipo}: ${d.esperado ?? d.aplicado}`, d.modulo, ahora, ahora + horas * HORA_MS, d.sucursal ?? null]);
   }
   if (nuevas.length)
     await Notificacion.crear({ modulo: 'usuarios', tipo: 'conciliacion', severidad: 'alta', mensaje: `La conciliación de integración encontró ${nuevas.length} diferencia(s).`, roles: ['administrador', 'gerente'], clave: 'conciliacion-diferencias' });

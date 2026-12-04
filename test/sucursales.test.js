@@ -49,7 +49,7 @@ test('crear una sucursal la deja operativa y vinculada, sin guardar la contrase�
 });
 
 test('los días cerrados llegan solos, sin duplicarse, y una clave perdida se repone', async () => {
-  await pool.query('UPDATE sucursales SET desde = ?', [dia(3)]);
+  await pool.query('UPDATE consolidacion_sucursales SET desde = ?', [dia(3)]);
   assert.equal((await api('GET', '/api/sucursales', { token })).json[1].estado, 'faltan 3 día(s)');
   const sucursal = registro.listar().find((i) => i.codigo === 'SUC02');
   await registro.dentroDe(sucursal, () => pool.query("UPDATE consolidacion_config SET clave_privada = 'cifrada-con-otra-clave'"));
@@ -71,7 +71,7 @@ test('los días cerrados llegan solos, sin duplicarse, y una clave perdida se re
 });
 
 test('un cambio en un día de hace semanas llega a la Casa Central al revisar', async () => {
-  await pool.query('UPDATE sucursales SET desde = ?', [dia(20)]);
+  await pool.query('UPDATE consolidacion_sucursales SET desde = ?', [dia(20)]);
   await S.actualizar();
   const importe = async () => (await api('GET', `/api/consolidacion/informes/ventas?desde=${dia(15)}&hasta=${dia(15)}&sucursal=SUC02&formato=json`, { token })).json.totales[0].importe;
   assert.equal(await importe(), 0);

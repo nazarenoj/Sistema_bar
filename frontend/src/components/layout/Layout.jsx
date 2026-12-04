@@ -3,7 +3,7 @@ import Menu, { TITULOS } from './Menu'
 import Contencion from './Contencion'
 
 // Armazón de todas las pantallas: barra lateral cálida, barra superior clara, título con migas de pan y contenido en tarjeta.
-export default function Layout({ vista, setVista, usuario, enLinea, nuevasNotif, onLogout, onCambiarUsuario, onCambiarPassword, children }) {
+export default function Layout({ vista, setVista, usuario, enLinea, nuevasNotif, onLogout, onCambiarUsuario, onCambiarPassword, onCambiarSucursal, children }) {
   const esCelular = () => window.matchMedia('(max-width: 767px)').matches
   const [abierto, setAbierto] = useState(() => !esCelular())       // barra lateral visible (cerrada por defecto en celular)
   const [usuarioMenu, setUsuarioMenu] = useState(false)
@@ -37,6 +37,14 @@ export default function Layout({ vista, setVista, usuario, enLinea, nuevasNotif,
                   <p className="font-semibold truncate">{nombre}</p>
                   <p className="text-xs capitalize text-stone-500">{usuario?.roles?.[0] ?? usuario?.rol}{usuario?.terminal ? ` · ${usuario.terminal.nombre}` : ''}</p>
                 </div>
+                {usuario?.sucursales?.length > 1 && (
+                  <div className="border-b border-stone-200 py-1">
+                    <p className="px-4 py-1 text-xs text-stone-500">Sucursal: <strong className="text-stone-700">{usuario.sucursal?.nombre}</strong></p>
+                    {usuario.sucursales.filter(s => s.id !== usuario.sucursal?.id).map(s => (
+                      <button key={s.id} onClick={() => onCambiarSucursal(s.id)} className="block w-full text-left px-4 py-2 hover:bg-stone-100">Pasar a {s.nombre}</button>
+                    ))}
+                  </div>
+                )}
                 <button onClick={onCambiarUsuario} className="block w-full text-left px-4 py-2 hover:bg-stone-100">Cambiar de usuario</button>
                 <button onClick={onCambiarPassword} className="block w-full text-left px-4 py-2 hover:bg-stone-100">Cambiar contraseña</button>
                 <button onClick={onLogout} className="block w-full text-left px-4 py-2 hover:bg-stone-100 border-t">Cerrar sesión</button>

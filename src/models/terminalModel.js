@@ -18,20 +18,20 @@ const getById = async (id) => {
 
 // "segundos_sin_contacto" se calcula con la hora de la base; el controller lo compara con el
 // parámetro terminal_sin_contacto_seg.
-const listar = async () => {
+const listar = async (sucursalId) => {
   const [rows] = await pool.query(
     `SELECT t.*, TIMESTAMPDIFF(SECOND, t.ultimo_contacto, NOW()) AS segundos_sin_contacto,
             (SELECT COUNT(*) FROM sesiones s WHERE s.terminal_id = t.id AND s.fin IS NULL) AS sesiones_abiertas
-     FROM terminales t ORDER BY t.nombre`
+     FROM terminales t WHERE t.sucursal_id = ? ORDER BY t.nombre`, [sucursalId]
   );
   return rows;
 };
 
-const crear = async ({ nombre, tipo, inactividad_min }) => {
+const crear = async ({ nombre, tipo, inactividad_min, sucursal_id }) => {
   const codigo = generarCodigo();
   const [r] = await pool.query(
-    'INSERT INTO terminales (nombre, codigo, tipo, inactividad_min) VALUES (?, ?, ?, ?)',
-    [nombre, codigo, tipo, inactividad_min ?? null]
+    'INSERT INTO terminales (nombre, codigo, tipo, inactividad_min, sucursal_id) VALUES (?, ?, ?, ?, ?)',
+    [nombre, codigo, tipo, inactividad_min ?? null, sucursal_id]
   );
   return { id: r.insertId, codigo };
 };

@@ -305,3 +305,13 @@ Las cuatro que se habían detectado leyendo el código se corrigieron en las pan
 - [ ] **RF24 · Remitos a facturar** (VEN-CC): remito y factura → la venta se reconoce con la factura.
 - [ ] **RF25 · Emisión de gift card:** vender una → deuda, nunca venta. ⚠ La gift card se vende por API. 🆕 Pantalla creada: Productos › tipo «Gift card».
 - [ ] **RF26 · Ventas sin comprobante fiscal:** vender no fiscal → no genera asiento.
+
+## 9. Base única: Etapa 1 (v111.0.0)
+
+Con una sola sucursal todo tiene que verse y funcionar igual que antes. Lo de dos sucursales solo lo cubren las pruebas automáticas, porque la aplicación todavía no permite crear la segunda.
+
+- [ ] **Actualización:** hacer una copia, arrancar la versión nueva sobre la base existente → migra sola y se ingresa como siempre, sin pedir sucursal.
+- [ ] **Terminales y sesiones:** se listan las que había; crear una terminal y cerrar una sesión remota.
+- [ ] **Avisos, integración y auditoría:** los avisos y pendientes anteriores siguen visibles y Auditoría › «Verificar» dice que la cadena está íntegra.
+- [ ] **Sucursales (las de hoy):** Sistema › Sucursales sigue listando y actualizando las creadas antes.
+- [ ] **Copia anterior:** restaurar en la instancia de prueba una copia hecha antes de actualizar → termina bien y se puede ingresar.

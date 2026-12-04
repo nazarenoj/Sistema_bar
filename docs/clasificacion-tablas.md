@@ -1,12 +1,12 @@
 # Clasificación de tablas: base única por cliente
 
-Etapa 0 del paso a un servidor y una base por cliente (ver `CLAUDE.md`). La lista que vale es
+Paso a un servidor y una base por cliente (ver `CLAUDE.md`). La lista que vale es
 `src/sucursales/tablas.js`; la prueba `test/sucursales_tablas.test.js` falla si aparece una tabla sin
-declarar. Hoy son 282. Todavía no cambia nada del funcionamiento.
+declarar. Hoy son 286. Están hechas la Etapa 0 (esta clasificación) y la Etapa 1 (cimientos).
 
-## Para revisar antes de la Etapa 1
+## Criterios aplicados
 
-Propuestas ya aplicadas en la lista; si alguna no va, se cambia ahora, que no cuesta nada.
+Dados por aceptados al empezar la Etapa 1; los de stock, cajas y compras se pueden revisar antes de su etapa.
 
 1. **Stock y costos guardados en la ficha.** `productos` (stock, agotado, sector de comanda) e `insumos`
    (stock, disponible, costo) son compartidas pero hoy guardan datos de un local. Esas columnas se mudan a
@@ -23,18 +23,14 @@ Propuestas ya aplicadas en la lista; si alguna no va, se cambia ahora, que no cu
 9. **Clave de comprobante** compartida: la misma factura de proveedor no puede cargarse en dos CUIT.
 10. **Avisos** por sucursal; los generales del sistema van sin sucursal.
 
-## Notas para las etapas siguientes
+## Qué dejó la Etapa 1
 
-- Ya existe una tabla `sucursales` (registro de la consolidación): la Etapa 1 tiene que convertirla.
-- `configuracion_instancia` (razón social, CUIT, sucursal) es el origen de la empresa 1 y la sucursal 1.
-- `usuario_roles` hereda de `users`, pero en la Etapa 1 suma la sucursal en la que vale el rol.
-- Son detalle de otro documento pero no tienen clave foránea, así que figuran con marca propia:
-  `pedido_item_modificadores`, `pedido_especial_items`, `cmp_pedido_recepcion_lineas`, `comision_ventas`,
-  `comision_devoluciones`, `onl_conector_eventos`.
-
-## Listado
-
-Entre paréntesis, las tablas de detalle que heredan el alcance de la principal.
+- Tablas `empresas` y `sucursales` (la que había pasó a llamarse `consolidacion_sucursales`). La empresa 1
+  y la sucursal 1 toman sus datos de `configuracion_instancia`.
+- Tienen sucursal: terminales, sesiones, mensajes entre módulos, pendientes de integración, avisos y auditoría.
+- `usuario_roles` vale en todas las sucursales; `usuario_roles_sucursal`, en una. `parametros_sucursal`
+  cambia un parámetro para una sola.
+- `test/sucursales_rutas_pendientes.txt` lista las rutas que todavía no se probaron contra dos sucursales.
 
 ### Compartidas por todo el cliente
 
@@ -54,11 +50,13 @@ Entre paréntesis, las tablas de detalle que heredan el alcance de la principal.
 - `con_plantillas`
 - `configuracion_instancia`
 - `consolidacion_config`
+- `consolidacion_sucursales`
 - `copias_configuracion`
 - `copias_destino`
 - `copias_seguridad`
 - `correo_cola`
 - `correo_config`
+- `empresas`
 - `envases_modalidad`
 - `envios_cliente`
 - `equivalencias_stock`
@@ -85,7 +83,7 @@ Entre paréntesis, las tablas de detalle que heredan el alcance de la principal.
 - `segundo_factor_roles`
 - `solicitudes_procesadas`
 - `sucursales`
-- `users` (con `tablero_preferencias`, `tablero_usuario`, `usuario_2fa`, `usuario_alcances`, `usuario_permisos`, `usuario_roles`)
+- `users` (con `tablero_preferencias`, `tablero_usuario`, `usuario_2fa`, `usuario_alcances`, `usuario_permisos`, `usuario_roles`, `usuario_roles_sucursal`)
 - `usuario_2fa_recuperacion`
 - `ven_alergenos` (con `ven_articulo_alergenos`, `ven_opcion_alergenos`)
 - `ven_alergenos_derivados`
@@ -192,6 +190,7 @@ Entre paréntesis, las tablas de detalle que heredan el alcance de la principal.
 - `onl_reservas`
 - `onl_zonas`
 - `ordenes_produccion` (con `orden_consumos`)
+- `parametros_sucursal`
 - `pedido_especial_items`
 - `pedido_item_modificadores`
 - `pedidos` (con `pedido_productos`)

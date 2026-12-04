@@ -1,4 +1,5 @@
 const pool = require('../config/db');
+const Sucursal = require('../sucursales/contexto');
 
 // Centro de notificaciones (Usuarios RF17). `clave` identifica una alerta que debe existir una sola vez
 // mientras siga abierta (por ejemplo, "mensaje fallido X"): volver a emitirla la actualiza en vez de
@@ -7,37 +8,41 @@ const SEVERIDADES = ['baja', 'media', 'alta', 'critica'];
 
 const destinatarios = (roles) => `,${roles.join(',')},`;
 
-// Emite una alerta. `roles`: códigos de rol destinatarios (el Administrador siempre puede verlas).
-const crear = async ({ modulo, tipo, severidad, mensaje, roles, clave = null }) => {
+const enContexto = async () => (await Sucursal.actual())?.id ?? null;
+
+// Emite una alerta. `roles`: códigos de rol destinatarios (el Administrador siempre puede verlas). Es de la sucursal en contexto, salvo las de la
+// plataforma (módulo `usuarios`), que son del cliente entero (sucursal vacía) a menos que se indique `deSucursal`.
+const crear = async ({ modulo, tipo, severidad, mensaje, roles, clave = null, deSucursal = modulo !== 'usuarios' }) => {
   if (!SEVERIDADES.includes(severidad)) throw new Error(`Severidad inválida: ${severidad}`);
+  const sucursal = deSucursal ? await enContexto() : null;
   if (clave) {
-    const [[abierta]] = await pool.query("SELECT id FROM notificaciones WHERE clave = ? AND estado <> 'resuelta' LIMIT 1", [clave]);
+    const [[abierta]] = await pool.query("SELECT id FROM notificaciones WHERE clave = ? AND sucursal_id <=> ? AND estado <> 'resuelta' LIMIT 1", [clave, sucursal]);
     if (abierta) {
       await pool.query('UPDATE notificaciones SET ts_ms = ?, mensaje = ?, severidad = ? WHERE id = ?', [Date.now(), mensaje.slice(0, 500), severidad, abierta.id]);
       return abierta.id;
     }
   }
   const [r] = await pool.query(
-    'INSERT INTO notificaciones (ts_ms, modulo, tipo, severidad, mensaje, roles_destinatarios, clave) VALUES (?, ?, ?, ?, ?, ?, ?)',
-    [Date.now(), modulo, tipo, severidad, mensaje.slice(0, 500), destinatarios(roles), clave]
+    'INSERT INTO notificaciones (ts_ms, modulo, tipo, severidad, mensaje, roles_destinatarios, clave, sucursal_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+    [Date.now(), modulo, tipo, severidad, mensaje.slice(0, 500), destinatarios(roles), clave, sucursal]
   );
-  require('../servicios/correoService').alEmitir({ id: r.insertId, modulo, severidad, mensaje, roles }).catch(() => {}); // USU-CORREO (RF24): si está activo, también por correo
+  require('../servicios/correoService').alEmitir({ id: r.insertId, modulo, severidad, mensaje, roles, sucursal }).catch(() => {}); // USU-CORREO (RF24): si está activo, también por correo
   return r.insertId;
 };
 
 // Resuelve la alerta abierta de esa clave (por ejemplo, el mensaje fallido se confirmó o se descartó).
 const resolverPorClave = async (clave, resolucion) => {
   const [r] = await pool.query(
-    "UPDATE notificaciones SET estado = 'resuelta', resuelta_ms = ?, resolucion = ? WHERE clave = ? AND estado <> 'resuelta'",
-    [Date.now(), resolucion.slice(0, 200), clave]
+    "UPDATE notificaciones SET estado = 'resuelta', resuelta_ms = ?, resolucion = ? WHERE clave = ? AND (sucursal_id IS NULL OR sucursal_id <=> ?) AND estado <> 'resuelta'",
+    [Date.now(), resolucion.slice(0, 200), clave, await enContexto()]
   );
   return r.affectedRows;
 };
 
 // Las que le corresponden a una persona según sus roles (el Administrador ve las suyas y las de todos).
 const listarPara = async ({ roles, esAdmin }, { estado, limite = 50 } = {}) => {
-  const filtros = [];
-  const params = [];
+  const filtros = ['(sucursal_id IS NULL OR sucursal_id <=> ?)'];
+  const params = [await enContexto()];
   if (!esAdmin) {
     filtros.push(`(${roles.map(() => 'roles_destinatarios LIKE ?').join(' OR ') || '0'})`);
     params.push(...roles.map((r) => `%,${r},%`));

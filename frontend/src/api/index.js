@@ -141,8 +141,9 @@ const request = async (path, options = {}) => {
 
 // Auth
 export const getSucursalesIngreso = () => request('/sucursales-ingreso')
-export const login = (username, password, codigo) =>
-  request('/auth/login', { method: 'POST', body: { username, password, codigo: codigo || undefined, terminal: getTerminal() || undefined } })
+export const login = (username, password, codigo, sucursalId) =>
+  request('/auth/login', { method: 'POST', body: { username, password, codigo: codigo || undefined, terminal: getTerminal() || undefined, sucursal_id: Number(sucursalId) || undefined } })
+export const cambiarSucursal = (sucursalId) => request('/auth/sucursal', { method: 'POST', body: { sucursal_id: sucursalId } })
 export const getSesion       = () => request('/auth/sesion')
 export const cerrarSesion    = () => request('/auth/logout', { method: 'POST' })
 export const cambiarPassword = (actual, nueva) => request('/auth/cambiar-password', { method: 'POST', body: { actual, nueva } })

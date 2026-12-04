@@ -14,6 +14,9 @@ const permisosDe = async (req) => {
   return req.permisos;
 };
 
+// Solo lo que vale en todas las sucursales: es lo que hace falta tener para otorgar algo que vale en todas.
+const permisosEnTodas = (req) => Permiso.efectivos(req.usuario.sub, req.usuario.rol, null);
+
 // Identifica al supervisor con PIN/tarjeta (`credencial`) o con usuario + contraseña. Devuelve el
 // usuario o null; no dice cuál de las dos cosas falló.
 const identificarSupervisor = async ({ usuario, credencial }) => {
@@ -80,4 +83,4 @@ const requierePermiso = (permiso) => async (req, res, next) => {
   }
 };
 
-module.exports = { requierePermiso, permisosDe, validarAutorizacion };
+module.exports = { requierePermiso, permisosDe, permisosEnTodas, validarAutorizacion };

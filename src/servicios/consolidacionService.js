@@ -164,26 +164,26 @@ const registrarSucursal = async ({ codigo, nombre, clave_publica, modulos, desde
   if (!Array.isArray(modulos) || !modulos.length) throw invalida('Indicá los módulos que publica la sucursal.');
   if (desde !== undefined && !esFecha(desde)) throw invalida('"desde" va como AAAA-MM-DD.');
   try {
-    await pool.query('INSERT INTO sucursales (codigo, nombre, clave_publica, modulos, desde) VALUES (?, ?, ?, ?, ?)', [codigo, nombre.trim(), pem, modulos.join(','), desde ?? new Date().toISOString().slice(0, 10)]);
+    await pool.query('INSERT INTO consolidacion_sucursales (codigo, nombre, clave_publica, modulos, desde) VALUES (?, ?, ?, ?, ?)', [codigo, nombre.trim(), pem, modulos.join(','), desde ?? new Date().toISOString().slice(0, 10)]);
   } catch (err) { if (err.code === 'ER_DUP_ENTRY') throw invalida('Ya hay una sucursal con ese código.', 409); throw err; }
   return (await sucursales()).find((s) => s.codigo === codigo);
 };
-const sucursales = async () => (await pool.query('SELECT id, codigo, nombre, modulos, activa, desde FROM sucursales ORDER BY codigo'))[0].map((s) => ({ ...s, activa: !!s.activa, modulos: s.modulos.split(',') }));
+const sucursales = async () => (await pool.query('SELECT id, codigo, nombre, modulos, activa, desde FROM consolidacion_sucursales ORDER BY codigo'))[0].map((s) => ({ ...s, activa: !!s.activa, modulos: s.modulos.split(',') }));
 const activarSucursal = async (codigo, activa) => {
-  const [r] = await pool.query('UPDATE sucursales SET activa = ? WHERE codigo = ?', [activa ? 1 : 0, codigo]);
+  const [r] = await pool.query('UPDATE consolidacion_sucursales SET activa = ? WHERE codigo = ?', [activa ? 1 : 0, codigo]);
   if (!r.affectedRows) throw invalida('Sucursal no encontrada.', 404);
   return (await sucursales()).find((s) => s.codigo === codigo);
 };
 
 // Sucursal del mismo servidor: su clave y sus módulos se leen de su propia base.
 const actualizarSucursal = async (codigo, { clave_publica, modulos }) => {
-  await pool.query('UPDATE sucursales SET clave_publica = ?, modulos = ? WHERE codigo = ?', [clave_publica, modulos.join(','), codigo]);
+  await pool.query('UPDATE consolidacion_sucursales SET clave_publica = ?, modulos = ? WHERE codigo = ?', [clave_publica, modulos.join(','), codigo]);
 };
 // Antes de entregar un paquete local, el módulo puede dejar lista a la Casa Central (Contable: equivalencias de cuentas iguales).
 const prepararImportacion = async (sobre) => generadores.get(sobre.modulo)?.preparar?.(sobre);
 
 const cambiarClaveSucursal = async (codigo, texto) => {
-  const [r] = await pool.query('UPDATE sucursales SET clave_publica = ? WHERE codigo = ?', [clavePublica(texto), codigo]);
+  const [r] = await pool.query('UPDATE consolidacion_sucursales SET clave_publica = ? WHERE codigo = ?', [clavePublica(texto), codigo]);
   if (!r.affectedRows) throw invalida('Sucursal no encontrada.', 404);
   return (await sucursales()).find((s) => s.codigo === codigo);
 };
@@ -200,7 +200,7 @@ const importar = async (s) => {
   const c = await config();
   if (!c.es_casa_central) throw invalida('Esta instancia no está marcada como Casa Central.', 409);
   if (!s || typeof s !== 'object') return rechazar(s, 'el paquete no tiene el formato esperado');
-  const suc = (await pool.query('SELECT * FROM sucursales WHERE codigo = ?', [s.sucursal]))[0][0];
+  const suc = (await pool.query('SELECT * FROM consolidacion_sucursales WHERE codigo = ?', [s.sucursal]))[0][0];
   if (!suc || !suc.activa) return rechazar(s, 'la sucursal no está registrada o está dada de baja');
   let firmaOk = false;
   try { firmaOk = crypto.verify(null, Buffer.from(firmado(s)), suc.clave_publica, Buffer.from(String(s.firma), 'base64')); } catch { /* firma mal formada */ }

@@ -82,6 +82,16 @@ export default function App() {
     setUsuario(null)
   }
 
+  // Al cambiar de sucursal se recarga: todas las pantallas tienen que volver a pedir sus datos.
+  const handleCambioDeSucursal = async (id) => {
+    try {
+      const data = await api.cambiarSucursal(id)
+      api.setToken(data.token)
+      api.setUsuario(data.usuario)
+      window.location.reload()
+    } catch (err) { addToast(err.message, 'error') }
+  }
+
   const handleCambioDeUsuario = (nuevo) => {
     setModalUsuario(false)
     setVista('inicio')
@@ -108,7 +118,7 @@ export default function App() {
     )}
     <Layout
       vista={vista} setVista={setVista} usuario={usuario} enLinea={enLinea} nuevasNotif={nuevasNotif}
-      onLogout={handleLogout} onCambiarUsuario={() => setModalUsuario(true)} onCambiarPassword={() => setModalPassword(true)}
+      onLogout={handleLogout} onCambiarUsuario={() => setModalUsuario(true)} onCambiarPassword={() => setModalPassword(true)} onCambiarSucursal={handleCambioDeSucursal}
     >
       {vista === 'productos' && <ProductoTabla addToast={addToast} confirm={confirm} onProductosChange={fetchProductos} />}
       {vista === 'insumos' && <InsumoTabla addToast={addToast} confirm={confirm} />}

@@ -179,4 +179,22 @@ const TIPOS_ALCANCE = ['propias', 'turno', 'caja', 'deposito', 'sector', 'otro']
 const ids = new Set(PERMISOS.map((p) => p.id));
 const existe = (id) => ids.has(id);
 
-module.exports = { PERMISOS, NIVELES, TIPOS_ALCANCE, existe };
+// Acciones sobre datos de una sucursal (y las consultas de datos comunes que hacen falta para operarla): las puede dar un rol asignado
+// a esa sola sucursal. Todo lo demás toca datos del cliente entero o de la empresa y exige un rol que valga en todas.
+const DE_SUCURSAL = new Set(`
+  ventas.pedidos.operar ventas.cuenta.cobrar ventas.pedidos.quitar_enviado ventas.pedidos.anular ventas.descuentos.aplicar
+  ventas.salon.configurar ventas.catalogo.ver ventas.devoluciones.crear ventas.reimprimir ventas.cocina.retroceder
+  ventas.agotados.marcar ventas.agotados.vender ventas.movil.supervisar ventas.historial.ver ventas.historial.exportar
+  ventas.remitos.emitir ventas.remitos.facturar ventas.credito.autorizar facturacion.ver facturacion.reintentar
+  stock.movimientos.ver stock.movimientos.registrar stock.inventario.aprobar stock.produccion.gestionar stock.trazabilidad.ver
+  stock.trazabilidad.retirar stock.temperaturas.registrar stock.temperaturas.configurar stock.series.gestionar stock.series.baja
+  stock.etiquetas.gestionar stock.insumos.ver clientes.ver
+  compras.proveedores.ver compras.pedidos.ver compras.pedidos.armar compras.pedidos.confirmar compras.pedidos.enviar compras.devoluciones.ver
+  financiero.cajas.ver financiero.movimientos.ver financiero.turnos.operar financiero.movimientos.registrar
+  financiero.diferencias.autorizar financiero.turnos.reabrir financiero.gastos.ver financiero.gastos.registrar financiero.gastos.anular
+  ventas_online.pedidos.ver ventas_online.pedidos.gestionar ventas_online.envios.despachar ventas_online.pesaje.registrar
+  ventas_online.pesaje.manual ventas_online.reservas.gestionar
+  integracion.pendientes.ver integracion.pendientes.reintentar integracion.pendientes.descartar
+`.trim().split(/\s+/));
+
+module.exports = { DE_SUCURSAL, PERMISOS, NIVELES, TIPOS_ALCANCE, existe };

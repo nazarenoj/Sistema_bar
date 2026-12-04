@@ -1,10 +1,10 @@
 const pool = require('../config/db');
 const Parametro = require('./parametroModel');
 
-const crear = async ({ user_id, terminal_id, ip }) => {
+const crear = async ({ user_id, terminal_id, sucursal_id, ip }) => {
   const [r] = await pool.query(
-    'INSERT INTO sesiones (user_id, terminal_id, inicio, ultimo_acceso, ip) VALUES (?, ?, NOW(), NOW(), ?)',
-    [user_id, terminal_id ?? null, ip ?? null]
+    'INSERT INTO sesiones (user_id, terminal_id, sucursal_id, inicio, ultimo_acceso, ip) VALUES (?, ?, ?, NOW(), NOW(), ?)',
+    [user_id, terminal_id ?? null, sucursal_id, ip ?? null]
   );
   return r.insertId;
 };
@@ -34,8 +34,10 @@ const tocar = async (id) => {
   await pool.query('UPDATE sesiones SET ultimo_acceso = NOW() WHERE id = ? AND fin IS NULL', [id]);
 };
 
-const cerrar = async (id, motivo) => {
-  const [r] = await pool.query('UPDATE sesiones SET fin = NOW(), motivo_fin = ? WHERE id = ? AND fin IS NULL', [motivo, id]);
+// Con `sucursalId`, solo si la sesión es de esa sucursal.
+const cerrar = async (id, motivo, sucursalId = null) => {
+  const [r] = await pool.query(`UPDATE sesiones SET fin = NOW(), motivo_fin = ? WHERE id = ? AND fin IS NULL${sucursalId ? ' AND sucursal_id = ?' : ''}`,
+    sucursalId ? [motivo, id, sucursalId] : [motivo, id]);
   return r.affectedRows;
 };
 
@@ -47,9 +49,9 @@ const cerrarDeUsuario = async (user_id, motivo, exceptoId = 0) => {
   );
 };
 
-// Sesiones abiertas para la pantalla del Administrador. Las que ya vencieron por inactividad se
+// Sesiones abiertas de una sucursal para la pantalla del Administrador. Las que ya vencieron por inactividad se
 // cierran acá mismo, así la lista nunca muestra una sesión que en realidad ya no sirve.
-const listarActivas = async () => {
+const listarActivas = async (sucursalId) => {
   const [rows] = await pool.query(
     `SELECT s.id, s.user_id, u.username, u.nombre, u.rol, s.terminal_id, t.nombre AS terminal, s.inicio,
             s.ultimo_acceso, s.ip, t.inactividad_min AS inactividad_terminal,
@@ -57,7 +59,7 @@ const listarActivas = async () => {
      FROM sesiones s
      JOIN users u ON u.id = s.user_id
      LEFT JOIN terminales t ON t.id = s.terminal_id
-     WHERE s.fin IS NULL ORDER BY s.inicio DESC`
+     WHERE s.fin IS NULL AND s.sucursal_id = ? ORDER BY s.inicio DESC`, [sucursalId]
   );
   const params = await Parametro.todos();
   const vigentes = [];

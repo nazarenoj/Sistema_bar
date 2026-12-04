@@ -51,8 +51,12 @@ Con esto termina el plan de módulos de `plan-checkpoints-opcionales.md`. Lo que
   sucursal); son por sucursal salones, ventas, stock, cajas y puntos de venta. El precio es uno para
   todas, con excepciones por sucursal. La clasificación tabla por tabla está en `src/sucursales/tablas.js`
   (explicada en `docs/clasificacion-tablas.md`): **toda tabla nueva se declara ahí**.
-  **Se implementa por etapas; solo está hecha la Etapa 0** (documentos y clasificación): el código
-  todavía usa una base por instancia. Cada etapa se confirma antes de empezar: 1 cimientos (empresas,
+  **Se implementa por etapas; están hechas la Etapa 0** (documentos y clasificación) **y la Etapa 1**
+  (cimientos, v111.0.0): las tablas de plataforma ya distinguen sucursal; lo demás todavía usa una base
+  por instancia. La sucursal viaja en `src/sucursales/contexto.js` y sin ella en contexto, habiendo más
+  de una, la operación falla; los roles por sucursal van en `usuario_roles_sucursal`, y las acciones que
+  puede dar un rol de sucursal son `DE_SUCURSAL` en el catálogo de permisos. Toda ruta nueva se prueba en
+  `test/sucursales_separacion.test.js` o se anota como pendiente. Cada etapa se confirma antes de empezar: 1 cimientos (empresas,
   sucursales, contexto, rol por sucursal, ID_Global con el código de sucursal, pruebas de que no se
   mezclan datos) · 2 ventas y facturación · 3 stock · 4 financiero · 5 clientes y compras ·
   6 contable · 7 tienda online · 8 cierre (pantallas, informes «sucursal / todas», quitar

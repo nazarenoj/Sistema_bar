@@ -6,7 +6,7 @@ const lista = (texto) => texto.trim().split(/\s+/);
 const CLIENTE = lista(`
   auditoria auditoria_cadena copias_configuracion copias_destino copias_seguridad correo_cola correo_config
   estado_funcionalidades modulos_instalados schema_migrations version_configuracion configuracion_instancia
-  consolidacion_config paquetes_publicados paquetes_recibidos sucursales
+  consolidacion_config consolidacion_sucursales paquetes_publicados paquetes_recibidos empresas sucursales
   users roles segundo_factor_roles usuario_2fa_recuperacion
   operaciones_procesadas solicitudes_procesadas secuenciador_claves
   claves_comprobante clave_distintas clave_intentos equivalencias_stock equivalencias_terceros lectura_comprobantes_config
@@ -36,7 +36,7 @@ const EMPRESA = lista(`
 
 // Una por sucursal.
 const SUCURSAL = lista(`
-  salones terminales sectores_comanda depositos sesiones notificaciones
+  salones terminales sectores_comanda depositos sesiones notificaciones parametros_sucursal
   mensajes_integracion bandeja_pendientes reservas conciliaciones conciliacion_diferencias diferencias_integracion
   pedidos pedido_item_modificadores item_anulaciones comandas movil_operaciones promociones_aplicadas descuentos_manuales
   ventas devoluciones ventas_series ventas_online_movs ventas_pedidos_online
@@ -59,7 +59,7 @@ const EXCEPCION = lista(`
 // No llevan marca propia: la heredan de la tabla madre por su clave foránea.
 const HIJAS = {
   // Usuarios y plataforma
-  rol_permisos: 'roles', usuario_roles: 'users', usuario_permisos: 'users', usuario_alcances: 'users', usuario_2fa: 'users',
+  rol_permisos: 'roles', usuario_roles: 'users', usuario_permisos: 'users', usuario_alcances: 'users', usuario_2fa: 'users', usuario_roles_sucursal: 'users',
   tablero_preferencias: 'users', tablero_usuario: 'users', clave_vinculos: 'claves_comprobante',
   cotizaciones: 'monedas', cotizacion_fuentes: 'monedas',
   // Carta

@@ -1,6 +1,7 @@
 const Terminal = require('../models/terminalModel');
 const Sesion = require('../models/sesionModel');
 const Parametro = require('../models/parametroModel');
+const Sucursal = require('../sucursales/contexto');
 const logger = require('../utils/logger');
 const { auditar } = require('../utils/auditar');
 
@@ -43,7 +44,7 @@ const mensajeDuplicado = (err) => (err.code === 'ER_DUP_ENTRY' ? 'Ya existe una 
 const listar = async (req, res) => {
   try {
     const { terminal_sin_contacto_seg: limite = 90 } = await Parametro.todos();
-    const filas = await Terminal.listar();
+    const filas = await Terminal.listar(await Sucursal.id());
     res.json(filas.map((t) => ({
       ...t,
       estado_conexion: t.segundos_sin_contacto !== null && t.segundos_sin_contacto <= limite ? 'en_linea' : 'sin_conexion',
@@ -57,7 +58,7 @@ const crear = async (req, res) => {
   try {
     const { errores, datos } = validar(req.body, { alta: true });
     if (errores.length) return res.status(400).json({ errores });
-    const { id, codigo } = await Terminal.crear(datos);
+    const { id, codigo } = await Terminal.crear({ ...datos, sucursal_id: await Sucursal.id() });
     await auditar(req, { modulo: 'terminales', accion: 'crear', entidad: 'terminal', entidad_id: id, valor_nuevo: datos });
     res.status(201).json({ id, codigo, message: 'Terminal creada. Cargá el código en el equipo desde la pantalla de ingreso.' });
   } catch (err) {
@@ -72,7 +73,7 @@ const actualizar = async (req, res) => {
   if (isNaN(id)) return res.status(400).json({ error: 'El parámetro "id" debe ser un entero válido.' });
   try {
     const antes = await Terminal.getById(id);
-    if (!antes) return res.status(404).json({ error: `Terminal con id ${id} no encontrada.` });
+    if (!antes || antes.sucursal_id !== await Sucursal.id()) return res.status(404).json({ error: `Terminal con id ${id} no encontrada.` });
     const { errores, datos } = validar(req.body, { alta: false });
     if (errores.length) return res.status(400).json({ errores });
     await Terminal.actualizar(id, datos);
@@ -100,7 +101,7 @@ const ping = async (req, res) => {
 // Sesiones abiertas (Usuarios RF06): el Administrador las ve y puede cerrarlas.
 const sesiones = async (req, res) => {
   try {
-    res.json(await Sesion.listarActivas());
+    res.json(await Sesion.listarActivas(await Sucursal.id()));
   } catch (err) {
     falla500(req, res, err);
   }
@@ -110,7 +111,7 @@ const cerrarSesion = async (req, res) => {
   const id = parseInt(req.params.id, 10);
   if (isNaN(id)) return res.status(400).json({ error: 'El parámetro "id" debe ser un entero válido.' });
   try {
-    const cerradas = await Sesion.cerrar(id, 'forzado');
+    const cerradas = await Sesion.cerrar(id, 'forzado', await Sucursal.id());
     if (!cerradas) return res.status(404).json({ error: 'La sesión no existe o ya estaba cerrada.' });
     await auditar(req, { modulo: 'sesiones', accion: 'cierre_forzado', entidad: 'sesion', entidad_id: id });
     res.json({ message: 'Sesión cerrada.' });

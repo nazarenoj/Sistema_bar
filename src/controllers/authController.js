@@ -5,6 +5,7 @@ const Sesion = require('../models/sesionModel');
 const Terminal = require('../models/terminalModel');
 const Parametro = require('../models/parametroModel');
 const Permiso = require('../models/permisoModel');
+const Sucursal = require('../sucursales/contexto');
 const { hashCodigo } = require('../utils/credenciales');
 const throttle = require('../utils/throttle');
 const logger = require('../utils/logger');
@@ -28,16 +29,32 @@ const actorIngreso = (req, user, terminal) => ({
   id: user?.id, username: user?.username, rol: user?.rol, terminal_id: terminal?.id, ip: req.ip,
 });
 
-const datosUsuario = (u, terminal, permisos) => ({
+const resumen = (s) => ({ id: s.id, nombre: s.nombre });
+
+const datosUsuario = (u, terminal, permisos, sucursal, sucursales) => ({
   id: u.id, username: u.username, rol: u.rol, nombre: u.nombre,
   roles: permisos?.roles, permisos: permisos?.niveles,
   debe_cambiar_password: !!u.debe_cambiar_password,
   terminal: terminal ? { id: terminal.id, nombre: terminal.nombre } : null,
+  sucursal: resumen(sucursal), sucursales: sucursales.map(resumen),
 });
 
-// Abre una sesión nueva y devuelve el token. `terminal` puede ser null (equipo sin registrar).
-const abrirSesion = async (req, res, user, terminal) => {
-  const sid = await Sesion.crear({ user_id: user.id, terminal_id: terminal?.id, ip: req.ip });
+// En qué sucursal se entra: la de la terminal; si no hay terminal, la pedida; si el usuario alcanza una sola, esa.
+// Devuelve { sucursal } o la respuesta de rechazo { status, cuerpo }.
+const elegirSucursal = (permitidas, terminal, pedida) => {
+  const buscada = terminal?.sucursal_id ?? (pedida ? Number(pedida) : null);
+  if (buscada) {
+    const s = permitidas.find((x) => x.id === buscada);
+    return s ? { sucursal: s } : { status: 403, cuerpo: { error: terminal ? 'Tu usuario no tiene acceso a la sucursal de esta terminal.' : 'No tenés acceso a esa sucursal.' } };
+  }
+  if (permitidas.length === 1) return { sucursal: permitidas[0] };
+  if (!permitidas.length) return { status: 403, cuerpo: { error: 'Tu usuario no tiene acceso a ninguna sucursal.' } };
+  return { status: 409, cuerpo: { error: 'Elegí la sucursal.', requiere_sucursal: true, sucursales: permitidas.map(resumen) } };
+};
+
+// Abre una sesión nueva en `sucursal` y devuelve el token. `terminal` puede ser null (equipo sin registrar).
+const abrirSesion = (req, res, user, terminal, sucursal, permitidas) => Sucursal.dentroDe(sucursal, async () => {
+  const sid = await Sesion.crear({ user_id: user.id, terminal_id: terminal?.id, sucursal_id: sucursal.id, ip: req.ip });
   if (terminal) await Terminal.tocar(terminal.id);
   await User.registrarLoginOk(user.id);
   await auditar(req, { modulo: 'sesiones', accion: 'ingreso', entidad: 'sesion', entidad_id: sid }, actorIngreso(req, user, terminal));
@@ -48,8 +65,8 @@ const abrirSesion = async (req, res, user, terminal) => {
   );
   const params = await Parametro.todos();
   const minutos = terminal?.inactividad_min ?? params[`inactividad_min_${user.rol}`] ?? 10;
-  res.json({ token, usuario: datosUsuario(user, terminal, await Permiso.efectivos(user.id, user.rol)), inactividad_min: minutos, ...(req.segundoFactor?.debe_enlazar && { debe_enlazar_2fa: true }), ...(req.segundoFactor?.recuperacion && { codigos_recuperacion_restantes: req.segundoFactor.restantes }) });
-};
+  res.json({ token, usuario: datosUsuario(user, terminal, await Permiso.efectivos(user.id, user.rol), sucursal, permitidas), inactividad_min: minutos, ...(req.segundoFactor?.debe_enlazar && { debe_enlazar_2fa: true }), ...(req.segundoFactor?.recuperacion && { codigos_recuperacion_restantes: req.segundoFactor.restantes }) });
+});
 
 // Rechazo de un usuario que ya se identificó bien (contraseña, PIN o tarjeta correctos): ahí sí se
 // puede decir el motivo sin regalarle información a quien adivina.
@@ -95,6 +112,11 @@ const login = async (req, res) => {
       return res.status(rechazo.status).json({ error: rechazo.error });
     }
 
+    // La sucursal se elige antes del segundo factor: un código ya usado no sirve para el segundo intento.
+    const permitidas = await Permiso.sucursalesDe(user.id);
+    const eleccion = elegirSucursal(permitidas, terminalRow, req.body.sucursal_id);
+    if (!eleccion.sucursal) return res.status(eleccion.status).json(eleccion.cuerpo);
+
     // Segundo factor (RF21): a los roles que lo exigen se les pide el código después de la contraseña. Uno equivocado cuenta como intento fallido (RN04, EX26).
     const sf = await SegundoFactor.controlarIngreso(user, req.body.codigo);
     if (!sf.ok && sf.motivo === 'falta_codigo') return res.status(401).json({ error: 'Ingresá el código de tu aplicación de autenticación.', requiere_2fa: true });
@@ -107,7 +129,7 @@ const login = async (req, res) => {
     if (sf.recuperacion) await auditar(req, { modulo: 'sesiones', accion: '2fa_recuperacion_usada', entidad: 'usuario', entidad_id: String(user.id), detalle: `quedan ${sf.restantes}` }, actorIngreso(req, user, terminalRow));
 
     req.segundoFactor = sf;
-    await abrirSesion(req, res, user, terminalRow);
+    await abrirSesion(req, res, user, terminalRow, eleccion.sucursal, permitidas);
   } catch (err) {
     falla500(req, res, err);
   }
@@ -131,7 +153,7 @@ const sesionActual = async (req, res) => {
     const terminal = sesion.terminal_id ? await Terminal.getById(sesion.terminal_id) : null;
     const params = await Parametro.todos();
     res.json({
-      usuario: datosUsuario(user, terminal, await Permiso.efectivos(user.id, user.rol)),
+      usuario: datosUsuario(user, terminal, await Permiso.efectivos(user.id, user.rol), req.sucursal, await Permiso.sucursalesDe(user.id)),
       inactividad_min: Sesion.minutosInactividad(sesion, params),
     });
   } catch (err) {
@@ -191,14 +213,35 @@ const cambiarUsuario = async (req, res) => {
     const rechazo = motivoRechazo(user);
     if (rechazo) return res.status(rechazo.status).json({ error: rechazo.error });
 
+    const permitidas = await Permiso.sucursalesDe(user.id);
+    if (!permitidas.some((s) => s.id === req.sucursal.id)) return res.status(403).json({ error: 'Ese usuario no tiene acceso a esta sucursal.' });
+
     throttle.limpiar(clave);
     await Sesion.cerrar(req.usuario.sid, 'cambio_usuario');
     await auditar(req, { modulo: 'sesiones', accion: 'cambio_usuario', entidad: 'usuario', entidad_id: user.id, detalle: `de ${req.usuario.username} a ${user.username}` });
     const terminal = req.usuario.terminal_id ? await Terminal.getById(req.usuario.terminal_id) : null;
-    await abrirSesion(req, res, user, terminal);
+    await abrirSesion(req, res, user, terminal, req.sucursal, permitidas);
   } catch (err) {
     falla500(req, res, err);
   }
 };
 
-module.exports = { login, logout, sesionActual, cambiarPassword, cambiarUsuario };
+// Pasar a otra sucursal sin volver a ingresar: cierra la sesión y abre otra allá. Desde una terminal no se puede, porque la terminal es de una sucursal.
+const cambiarSucursal = async (req, res) => {
+  try {
+    const user = await User.getById(req.usuario.sub);
+    const permitidas = await Permiso.sucursalesDe(user.id);
+    const destino = permitidas.find((s) => s.id === Number(req.body.sucursal_id));
+    if (!destino) return res.status(403).json({ error: 'No tenés acceso a esa sucursal.' });
+    if (destino.id === req.sucursal.id) return res.status(409).json({ error: 'Ya estás en esa sucursal.' });
+    const terminal = req.usuario.terminal_id ? await Terminal.getById(req.usuario.terminal_id) : null;
+    if (terminal && terminal.sucursal_id !== destino.id) return res.status(409).json({ error: 'Esta terminal es de otra sucursal: ingresá desde un equipo de esa sucursal.' });
+    await Sesion.cerrar(req.usuario.sid, 'cambio_sucursal');
+    await auditar(req, { modulo: 'sesiones', accion: 'cambio_sucursal', entidad: 'sucursal', entidad_id: destino.id, detalle: `a ${destino.nombre}` });
+    await abrirSesion(req, res, user, terminal, destino, permitidas);
+  } catch (err) {
+    falla500(req, res, err);
+  }
+};
+
+module.exports = { login, logout, sesionActual, cambiarPassword, cambiarUsuario, cambiarSucursal };

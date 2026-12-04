@@ -1,6 +1,7 @@
 const crypto = require('crypto');
 const pool = require('../config/db');
 const { idGlobal } = require('../utils/idGlobal');
+const Sucursal = require('../sucursales/contexto');
 
 // Auditoría de solo agregar y encadenada (A6). Nada de este módulo modifica ni borra filas.
 const CERO = '0'.repeat(64);
@@ -21,7 +22,8 @@ const CAMPOS = ['id_global', 'ts_ms', 'user_id', 'username', 'rol', 'terminal_id
 
 const calcularHash = (previo, fila, clave = SECRETO()) =>
   crypto.createHmac('sha256', clave)
-    .update(previo + JSON.stringify(CAMPOS.map((c) => fila[c] ?? null)))
+    // La sucursal entra al sello solo si el evento la tiene: lo anterior a las sucursales sigue verificando.
+    .update(previo + JSON.stringify(CAMPOS.map((c) => fila[c] ?? null)) + (fila.sucursal_id == null ? '' : `:${fila.sucursal_id}`))
     .digest('hex');
 
 // Agrega un evento al final de la cadena. `e`: { modulo, accion, resultado, entidad, entidad_id,
@@ -37,6 +39,7 @@ const registrar = async (e) => {
     entidad: e.entidad ?? null, entidad_id: e.entidad_id != null ? String(e.entidad_id) : null,
     valor_anterior: limpiar(e.valor_anterior), valor_nuevo: limpiar(e.valor_nuevo),
     detalle: e.detalle ? String(e.detalle).slice(0, 500) : null,
+    sucursal_id: (await Sucursal.actual())?.id ?? null,
   };
   const conn = await pool.getConnection();
   try {
@@ -62,7 +65,7 @@ const listar = async (f = {}) => {
   const where = [];
   const params = [];
   const igual = (col, v) => { if (v !== undefined && v !== '') { where.push(`${col} = ?`); params.push(v); } };
-  igual('user_id', f.user_id); igual('modulo', f.modulo); igual('accion', f.accion);
+  igual('user_id', f.user_id); igual('modulo', f.modulo); igual('accion', f.accion); igual('sucursal_id', f.sucursal_id);
   igual('resultado', f.resultado); igual('entidad', f.entidad); igual('entidad_id', f.entidad_id);
   if (f.desde) { where.push('ts_ms >= ?'); params.push(Number(f.desde)); }
   if (f.hasta) { where.push('ts_ms <= ?'); params.push(Number(f.hasta)); }
@@ -70,7 +73,7 @@ const listar = async (f = {}) => {
   const limite = Math.min(Math.max(parseInt(f.limite, 10) || 50, 1), f.maximo || 200);
   const [rows] = await pool.query(
     `SELECT id, id_global, ts_ms, user_id, username, rol, terminal_id, ip, modulo, accion, resultado,
-            entidad, entidad_id, valor_anterior, valor_nuevo, detalle
+            entidad, entidad_id, valor_anterior, valor_nuevo, detalle, sucursal_id
      FROM auditoria ${where.length ? 'WHERE ' + where.join(' AND ') : ''}
      ORDER BY id DESC LIMIT ?`,
     [...params, limite]

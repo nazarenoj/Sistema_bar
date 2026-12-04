@@ -138,7 +138,7 @@ test('Usuarios.EX22: un paquete de una versión más nueva queda pendiente y se 
 });
 
 test('Usuarios.RN42/EX23: el control marca faltantes y alerta; el informe consolidado marca Incompleto y suma la operación propia de la Casa Central', async () => {
-  await pool.query("UPDATE sucursales SET desde = ? WHERE codigo = 'SUC02'", [dia(10)]);
+  await pool.query("UPDATE consolidacion_sucursales SET desde = ? WHERE codigo = 'SUC02'", [dia(10)]);
   const ctl = (await api('GET', '/api/consolidacion/control', { token })).json.find((c) => c.sucursal === 'SUC02' && c.modulo === 'ventas');
   assert.equal(ctl.recibidos, 1);
   assert.ok(ctl.faltantes.length >= 8 && !ctl.faltantes.includes(AYER)); // de hace 10 días a anteanoche; ayer llegó

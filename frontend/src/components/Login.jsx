@@ -13,6 +13,8 @@ export default function Login({ onLogin }) {
   const [aviso] = useState(api.getAviso())
   const [submitting, setSubmitting] = useState(false)
   const [sucursales, setSucursales] = useState([])
+  const [locales, setLocales] = useState([]) // sucursales entre las que elegir, si el usuario entra en más de una
+  const [local, setLocal] = useState('')
 
   // La primera es la Casa Central: es la que atiende cuando no se indica ninguna, por eso su valor queda vacío.
   const elegir = (valor) => { api.setInstancia(valor); setInstancia(valor); setTerminal(api.getTerminal()) }
@@ -30,13 +32,14 @@ export default function Login({ onLogin }) {
     try {
       api.setInstancia(instancia.trim().toUpperCase())
       api.setTerminal(terminal.trim().toUpperCase())
-      const data = await api.login(username.trim(), password, codigo.trim())
+      const data = await api.login(username.trim(), password, codigo.trim(), local)
       api.clearAviso()
       api.setToken(data.token)
       api.setUsuario(data.usuario)
       onLogin(data.usuario)
     } catch (err) {
       if (err.detalle?.requiere_2fa) setPide2fa(true)
+      if (err.detalle?.requiere_sucursal) { setLocales(err.detalle.sucursales); setLocal(String(err.detalle.sucursales[0].id)) }
       setError(err.message)
     } finally {
       setSubmitting(false)
@@ -70,7 +73,7 @@ export default function Login({ onLogin }) {
         <input
           type="text"
           value={username}
-          onChange={(e) => setUsername(e.target.value)}
+          onChange={(e) => { setUsername(e.target.value); setLocales([]); setLocal('') }}
           autoFocus
           required
           className="w-full border rounded-lg px-3 py-2 mb-4 text-sm focus:outline-none focus:ring-2 focus:ring-marca-500"
@@ -86,6 +89,15 @@ export default function Login({ onLogin }) {
           required
           className="w-full border rounded-lg px-3 py-2 mb-4 text-sm focus:outline-none focus:ring-2 focus:ring-marca-500"
         />
+
+        {locales.length > 0 && (
+          <label className="block text-xs font-semibold text-stone-500 uppercase tracking-wide mb-1">
+            Sucursal
+            <select value={local} onChange={(e) => setLocal(e.target.value)} className="w-full border rounded-lg px-3 py-2 mt-1 mb-4 text-sm bg-white normal-case focus:outline-none focus:ring-2 focus:ring-marca-500">
+              {locales.map(s => <option key={s.id} value={s.id}>{s.nombre}</option>)}
+            </select>
+          </label>
+        )}
 
         {pide2fa && (
           <>

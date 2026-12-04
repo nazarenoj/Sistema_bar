@@ -3,7 +3,7 @@ const User = require('../models/userModel');
 const Sesion = require('../models/sesionModel');
 const Parametro = require('../models/parametroModel');
 const Permiso = require('../models/permisoModel');
-const { permisosDe } = require('../middleware/requierePermiso');
+const { permisosDe, permisosEnTodas } = require('../middleware/requierePermiso');
 const { hashCodigo } = require('../utils/credenciales');
 const { esFechaISO } = require('../utils/validaciones');
 const logger = require('../utils/logger');
@@ -121,7 +121,7 @@ const crear = async (req, res) => {
     if (errores.length) return res.status(400).json({ errores });
 
     // RN07: quien no es Administrador no puede crear Administradores ni darles permisos que no tiene.
-    const actor = await permisosDe(req);
+    const actor = await permisosEnTodas(req);
     const rolIds = await rolesParaAlta(req.body, datos, actor);
     if (rolIds.error) return res.status(rolIds.status).json({ error: rolIds.error });
     datos.rol = rolIds.rol;

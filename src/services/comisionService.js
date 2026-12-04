@@ -100,7 +100,7 @@ const calcular = async (conn, desde, hasta) => {
      AND NOT EXISTS (SELECT 1 FROM comision_ventas cv WHERE cv.venta_id = v.id) ORDER BY v.id`, [d, h]);
   const rolesDe = new Map();
   const roles = async (u) => {
-    if (!rolesDe.has(u)) rolesDe.set(u, (await conn.query('SELECT r.codigo FROM usuario_roles ur JOIN roles r ON r.id = ur.rol_id WHERE ur.user_id = ?', [u]))[0].map((x) => x.codigo));
+    if (!rolesDe.has(u)) rolesDe.set(u, (await conn.query('SELECT r.codigo FROM (SELECT user_id, rol_id FROM usuario_roles UNION SELECT user_id, rol_id FROM usuario_roles_sucursal) ur JOIN roles r ON r.id = ur.rol_id WHERE ur.user_id = ?', [u]))[0].map((x) => x.codigo));
     return rolesDe.get(u);
   };
   const alicuotas = new Map((await conn.query('SELECT id, alicuota_iva FROM productos'))[0].map((p) => [p.id, Number(p.alicuota_iva)]));

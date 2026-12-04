@@ -6,6 +6,7 @@ const mysql = require('mysql2/promise');
 const pool = require('../config/db');
 const Funciones = require('../funciones/servicio');
 const registro = require('../instancias/registro');
+const Sucursal = require('../sucursales/contexto');
 const Notificacion = require('../models/notificacionModel');
 const { version: VERSION } = require('../../package.json');
 
@@ -86,7 +87,15 @@ const volcar = async () => {
   } finally { await c.end(); }
 };
 
-const aplicar = async (tablas) => {
+// Una copia anterior a las sucursales dentro de la base (migración 119) trae en `sucursales` el registro de la consolidación.
+const adaptar = (tablas, migracion) => {
+  if (migracion === undefined || Number(migracion) >= 119) return tablas;
+  const { sucursales, ...resto } = tablas;
+  return sucursales ? { ...resto, consolidacion_sucursales: sucursales } : resto;
+};
+
+const aplicar = async (copia, migracion) => {
+  const tablas = adaptar(copia, migracion);
   const c = await conexionPropia();
   try {
     await c.query('SET FOREIGN_KEY_CHECKS = 0');
@@ -104,8 +113,11 @@ const aplicar = async (tablas) => {
       for (let o = 0; o < d.filas.length; o += LOTE)
         await c.query(`INSERT INTO \`${t}\` (${lista}) VALUES ?`, [d.filas.slice(o, o + LOTE).map((f) => idx.map((i) => decodificar(f[i])))]);
     }
+    // Una copia sin empresas ni sucursales deja la 1, que es de la que son todos sus datos.
+    await c.query('INSERT IGNORE INTO empresas (id) VALUES (1)');
+    await c.query('INSERT IGNORE INTO sucursales (id, empresa_id) VALUES (1, 1)');
     await c.query('SET FOREIGN_KEY_CHECKS = 1');
-  } finally { await c.end(); }
+  } finally { await c.end(); Sucursal.invalidar(); }
 };
 
 // ---- archivo ----
@@ -306,7 +318,7 @@ const restaurar = async ({ id, clave, confirmacion, actor = {} }) => {
   try {
     await pool.query("UPDATE sesiones SET fin = NOW(), motivo_fin = 'forzado' WHERE fin IS NULL");
     previa = await generar({ tipo: 'previa', clave: k, userId: actor.id ?? null });
-    try { await aplicar(datos.tablas); } catch (err) {
+    try { await aplicar(datos.tablas, cabecera.migracion); } catch (err) {
       await aplicar(descifrar(fs.readFileSync(ruta(previa)), k).datos.tablas); // vuelve a como estaba
       throw invalida(`No se pudo restaurar (${err.message}); la instancia volvió al estado anterior.`, 500);
     }
@@ -324,4 +336,4 @@ const restaurar = async ({ id, clave, confirmacion, actor = {} }) => {
   return { restaurada: c.nombre, fecha_copia: cabecera.fecha, version_copia: cabecera.version_sistema, copia_previa: previa.nombre, operaciones_posteriores_perdidas: perdidas, reingresar: true, emision_fiscal_bloqueada: true };
 };
 
-module.exports = { programacion, configurarProgramacion, usarTransporteExterno, configurarDestino, destinoExterno, enviarExterna, enviarExternas, CopiaInvalida, configurarClave, claveConfigurada, generar, verificar, listar, detalle, archivo, retener, aplicarRetencion, mantenimiento, restaurar };
+module.exports = { adaptar, programacion, configurarProgramacion, usarTransporteExterno, configurarDestino, destinoExterno, enviarExterna, enviarExternas, CopiaInvalida, configurarClave, claveConfigurada, generar, verificar, listar, detalle, archivo, retener, aplicarRetencion, mantenimiento, restaurar };

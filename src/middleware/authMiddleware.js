@@ -1,6 +1,8 @@
 const jwt = require('jsonwebtoken');
 const Sesion = require('../models/sesionModel');
 const Parametro = require('../models/parametroModel');
+const Permiso = require('../models/permisoModel');
+const Sucursal = require('../sucursales/contexto');
 const logger = require('../utils/logger');
 const { auditar } = require('../utils/auditar');
 
@@ -36,7 +38,15 @@ const crear = (refrescar) => async (req, res, next) => {
       return respuesta401(res, 'Tu usuario fue desactivado.');
     }
 
-    const minutos = Sesion.minutosInactividad(sesion, await Parametro.todos());
+    // La sucursal es la de la sesión. Con más de una, además se comprueba que el usuario siga pudiendo entrar ahí.
+    const activas = await Sucursal.activas();
+    const sucursal = activas.find((s) => s.id === sesion.sucursal_id);
+    if (!sucursal || (activas.length > 1 && !(await Permiso.sucursalesDe(sesion.user_id)).some((s) => s.id === sucursal.id))) {
+      await Sesion.cerrar(sesion.id, 'forzado');
+      return respuesta401(res, 'Ya no tenés acceso a esta sucursal. Iniciá sesión de nuevo.');
+    }
+
+    const minutos = Sesion.minutosInactividad(sesion, await Sucursal.dentroDe(sucursal, () => Parametro.todos()));
     if (sesion.inactivo_seg > minutos * 60) {
       await Sesion.cerrar(sesion.id, 'inactividad');
       await auditar(req, { modulo: 'sesiones', accion: 'vencida_inactividad', entidad: 'sesion', entidad_id: sesion.id },
@@ -51,9 +61,10 @@ const crear = (refrescar) => async (req, res, next) => {
 
     req.usuario = {
       sub: sesion.user_id, username: sesion.username, rol: sesion.rol,
-      sid: sesion.id, terminal_id: sesion.terminal_id,
+      sid: sesion.id, terminal_id: sesion.terminal_id, sucursal_id: sucursal.id,
     };
-    next();
+    req.sucursal = sucursal;
+    Sucursal.dentroDe(sucursal, next);
   } catch (err) {
     logger.error(`auth ${req.method} ${req.originalUrl} - ${err.message}`, { stack: err.stack });
     res.status(500).json({ error: 'Error interno del servidor' });

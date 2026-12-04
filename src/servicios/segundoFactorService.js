@@ -29,7 +29,7 @@ const verificarTotp = (secreto, codigo, ahora = Date.now()) => {
 };
 
 const huella = (c) => crypto.createHash('sha256').update(String(c).toUpperCase().replace(/[^A-Z0-9]/g, '')).digest('hex');
-const rolesDe = async (userId) => (await pool.query('SELECT r.codigo FROM usuario_roles ur JOIN roles r ON r.id = ur.rol_id WHERE ur.user_id = ?', [userId]))[0].map((r) => r.codigo);
+const rolesDe = async (userId) => (await pool.query('SELECT r.codigo FROM (SELECT user_id, rol_id FROM usuario_roles UNION SELECT user_id, rol_id FROM usuario_roles_sucursal) ur JOIN roles r ON r.id = ur.rol_id WHERE ur.user_id = ?', [userId]))[0].map((r) => r.codigo);
 const rolesExigidos = async () => (await pool.query('SELECT rol_codigo FROM segundo_factor_roles ORDER BY rol_codigo'))[0].map((r) => r.rol_codigo);
 const fila = async (userId) => (await pool.query('SELECT * FROM usuario_2fa WHERE user_id = ?', [userId]))[0][0] ?? null;
 
