@@ -61,8 +61,8 @@ function CampoCliente({ campo, valor, onChange }) {
 }
 
 function Entrada({ campo, valor, onChange }) {
-  if (campo.tipo === 'cliente') return <CampoCliente campo={campo} valor={valor} onChange={onChange} />
   const opciones = useFuente(campo)
+  if (campo.tipo === 'cliente') return <CampoCliente campo={campo} valor={valor} onChange={onChange} />
   const comun = { required: campo.requerido, className: 'campo w-full' }
   if (campo.tipo === 'filas') return <Renglones campo={campo} valor={valor} onChange={onChange} />
   if (campo.tipo === 'multi') {

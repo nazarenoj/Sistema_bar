@@ -79,7 +79,8 @@ const reabrir = (id, motivo, usuarioId) => {
 const historial = async (id) => (await pool.query('SELECT accion, motivo, usuario_id, ms FROM con_periodo_log WHERE periodo_id = ? ORDER BY id', [id]))[0];
 
 // El período que recibe un asiento de esa fecha (RN05, EX03): el de su mes si está abierto y, si está cerrado, el primer período abierto con la leyenda de la fecha original. Si la fecha cae
-// después del último ejercicio se agregan ejercicios calendario hasta cubrirla. `exacto` (asientos manuales) rechaza un período cerrado en vez de desplazarlo.
+// después del último ejercicio se agregan ejercicios calendario hasta cubrirla, y si no queda ningún período abierto (se cerró el último mes) se agrega el siguiente. `exacto` (asientos
+// manuales) rechaza un período cerrado en vez de desplazarlo.
 // shortcut: se crean ejercicios de año calendario sin avisar, cuando haya cierres de ejercicio reales (J8) conviene exigir que el anterior esté cerrado.
 const periodoPara = async (db, fecha, { exacto = false, ignorarCierre = false } = {}) => {
   const f = iso(fecha);
@@ -96,8 +97,9 @@ const periodoPara = async (db, fecha, { exacto = false, ignorarCierre = false } 
   }
   if (p.estado === 'abierto' || ignorarCierre) return { periodo: p, desplazado: false, fechaOriginal: f };
   if (exacto) throw invalida('El período de esa fecha está cerrado.', 409, { codigo: 'PERIODO_CERRADO' });
-  const [[abierto]] = await db.query("SELECT p.* FROM con_periodos p JOIN con_ejercicios e ON e.id = p.ejercicio_id WHERE p.estado = 'abierto' AND e.estado = 'abierto' ORDER BY p.anio, p.mes LIMIT 1");
-  if (!abierto) throw invalida('No hay períodos abiertos.', 409, { codigo: 'SIN_PERIODO_ABIERTO' });
+  const primerAbierto = async () => (await db.query("SELECT p.* FROM con_periodos p JOIN con_ejercicios e ON e.id = p.ejercicio_id WHERE p.estado = 'abierto' AND e.estado = 'abierto' ORDER BY p.anio, p.mes LIMIT 1"))[0][0];
+  let abierto = await primerAbierto();
+  if (!abierto) { await crearEjercicio({}, db); abierto = await primerAbierto(); }
   return { periodo: abierto, desplazado: true, fechaOriginal: f };
 };
 

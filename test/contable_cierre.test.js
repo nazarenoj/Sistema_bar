@@ -5,6 +5,7 @@ const { preparar } = require('./ayudas_contable');
 const { usuario } = require('./ayudas_financiero');
 const Plantillas = require('../src/contable/plantillaService');
 const Libros = require('../src/contable/libroService');
+const Periodos = require('../src/contable/periodoService');
 
 let api, pool, cerrar, c, k = 0, contador;
 before(async () => {
@@ -119,6 +120,9 @@ test('Contable.RN08: un período no se cierra con pendientes de imputar salvo qu
 
 test('Contable.RN12/EX09: el ejercicio no se cierra con períodos abiertos, pendientes o balance descuadrado y la vista previa lista lo que falta', async () => {
   const [ej] = (await api('GET', '/api/contable/ejercicios', g())).json;
+  // Si la contabilidad empezó en el último mes del ejercicio, la prueba anterior cerró su único período.
+  const suyos = (await periodos()).filter((p) => p.ejercicio_id === ej.id);
+  if (suyos.every((p) => p.estado === 'cerrado')) assert.equal((await api('POST', `/api/contable/periodos/${suyos.at(-1).id}/reabrir`, { ...ct(), body: { motivo: 'Para probar el cierre' } })).status, 200);
   const previa = (await api('GET', `/api/contable/ejercicios/${ej.id}/cierre`, g())).json;
   assert.equal(previa.puede_cerrar, false);
   assert.ok(previa.faltan.periodos_abiertos.length >= 1);
@@ -132,7 +136,7 @@ test('Contable.RF10: el cierre genera la refundición de resultados, el cierre p
   // Un gasto manual en un período todavía abierto, para tener resultado negativo además de las ventas.
   const [primero] = (await api('GET', '/api/contable/ejercicios', g())).json;
   const abierto = (await periodos()).find((p) => p.ejercicio_id === primero.id && p.estado === 'abierto');
-  if (abierto) assert.equal((await manual('Compra de insumos', [{ cuenta_id: c.clave('compras').id, debe: 100 }, { cuenta_id: c.clave('caja').id, haber: 100 }], `${mes(abierto)}-01`)).status, 201);
+  if (abierto) assert.equal((await manual('Compra de insumos', [{ cuenta_id: c.clave('compras').id, debe: 100 }, { cuenta_id: c.clave('caja').id, haber: 100 }], mes(abierto) === c.hoy.slice(0, 7) ? c.hoy : `${mes(abierto)}-01`)).status, 201);
   const [ej] = (await api('GET', '/api/contable/ejercicios', g())).json;
   const balanceAntes = (await api('GET', `/api/contable/libros/balance?desde=${ej.desde}&hasta=${ej.hasta}`, g())).json;
   assert.equal(balanceAntes.cuadra, true);
@@ -141,6 +145,9 @@ test('Contable.RF10: el cierre genera la refundición de resultados, el cierre p
   for (const p of (await periodos()).filter((x) => x.ejercicio_id === ej.id && x.estado === 'abierto')) assert.equal((await api('POST', `/api/contable/periodos/${p.id}/cerrar`, { ...g(), body: {} })).status, 200);
   assert.equal((await api('GET', `/api/contable/ejercicios/${ej.id}/cierre`, g())).json.puede_cerrar, true);
   assert.equal((await api('POST', `/api/contable/ejercicios/${ej.id}/cerrar`, { token: c.cajero.token, headers: sol(), body: {} })).status, 403);
+  // Saldo de caja acumulado hasta fin del año siguiente: puede haber movimientos ahí si lo atrasado se corrió de año.
+  const caja = async () => { const f = (await api('GET', `/api/contable/libros/balance?hasta=${Number(ej.hasta.slice(0, 4)) + 1}-12-31`, g())).json.filas.find((x) => x.cuenta_id === c.clave('caja').id); return f.saldo_deudor - f.saldo_acreedor; };
+  const cajaAntes = await caja();
   const cierre = await api('POST', `/api/contable/ejercicios/${ej.id}/cerrar`, { ...ct(), headers: sol(), body: {} });
   assert.equal(cierre.status, 200, JSON.stringify(cierre.json));
   assert.equal(cierre.json.resultado, resultadoEsperado);
@@ -159,10 +166,18 @@ test('Contable.RF10: el cierre genera la refundición de resultados, el cierre p
   // El balance acumulado a mitad del ejercicio siguiente conserva los saldos.
   const sig = (await api('GET', `/api/contable/libros/balance?hasta=${cierre.json.siguiente_ejercicio.hasta}`, g())).json;
   assert.equal(sig.cuadra, true);
-  assert.equal(sig.filas.find((f) => f.cuenta_id === c.clave('caja').id).saldo_deudor, balanceAntes.filas.find((f) => f.cuenta_id === c.clave('caja').id).saldo_deudor);
+  assert.equal(await caja(), cajaAntes);
   // Solo se consulta: no se reabre un período ni se cierra dos veces.
   const periodoViejo = (await periodos()).find((p) => p.ejercicio_id === ej.id);
   assert.equal((await api('POST', `/api/contable/periodos/${periodoViejo.id}/reabrir`, { ...ct(), body: { motivo: 'Quiero corregir algo' } })).json.codigo, 'EJERCICIO_CERRADO');
   assert.equal((await api('POST', `/api/contable/ejercicios/${ej.id}/cerrar`, { ...ct(), headers: sol(), body: {} })).status, 409);
   assert.equal((await manual('En el ejercicio cerrado', [{ cuenta_id: c.clave('caja').id, debe: 1 }, { cuenta_id: c.clave('capital').id, haber: 1 }], c.hoy)).status, 409);
+});
+
+test('Contable.RN05/EX03: si no queda ningún período abierto, lo atrasado entra en el primer mes de un ejercicio nuevo', async () => {
+  await pool.query("UPDATE con_periodos SET estado = 'cerrado'");
+  const ultimo = (await api('GET', '/api/contable/ejercicios', g())).json.at(-1);
+  const r = await Periodos.periodoPara(pool, c.hoy);
+  assert.equal(r.desplazado, true);
+  assert.deepEqual([r.periodo.anio, r.periodo.mes, r.periodo.estado], [Number(ultimo.hasta.slice(0, 4)) + 1, 1, 'abierto']);
 });
