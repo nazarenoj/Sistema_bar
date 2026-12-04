@@ -5,6 +5,8 @@ const Parametro = require('../models/parametroModel');
 const Notificacion = require('../models/notificacionModel');
 const { enAlcance, TomaBloqueada } = require('./tomaAlcance');
 const { idGlobal } = require('../utils/idGlobal');
+const Sucursal = require('../sucursales/contexto');
+const Deposito = require('../models/depositoModel');
 
 // Toma de inventario (Stock RF14, RN20, RN67, RN68, EX50 a EX52). Se cuenta, se ve la diferencia contra el stock teórico del
 // momento del conteo y, al aprobar, cada línea genera un AJUSTE DELTA (contado − teórico al conteo) sobre el saldo vigente:
@@ -15,18 +17,18 @@ const TABLA = { insumo: 'insumos', producto: 'productos' };
 
 const crear = async ({ alcance = {}, congelar_manual = false }, { userId } = {}) => {
   if (alcance.deposito_id !== undefined && alcance.deposito_id !== null) {
-    const [[d]] = await pool.query('SELECT id FROM depositos WHERE id = ? AND activo = 1', [alcance.deposito_id]);
-    if (!d) throw invalida('El depósito del alcance no existe o está inactivo.');
+    const d = await Deposito.getById(alcance.deposito_id);
+    if (!d?.activo) throw invalida('El depósito del alcance no existe o está inactivo.');
   }
   if (alcance.items !== undefined && (!Array.isArray(alcance.items) || !alcance.items.length || alcance.items.some((i) => !COL[i.tipo] || !Number.isInteger(i.id))))
     throw invalida('"items" debe ser una lista de { tipo: insumo | producto, id }.');
   const id_global = await idGlobal();
-  const [r] = await pool.query('INSERT INTO tomas_inventario (id_global, alcance, congelar_manual, creada_por) VALUES (?, ?, ?, ?)', [id_global, JSON.stringify(alcance), congelar_manual ? 1 : 0, userId ?? null]);
+  const [r] = await pool.query('INSERT INTO tomas_inventario (sucursal_id, id_global, alcance, congelar_manual, creada_por) VALUES (?, ?, ?, ?, ?)', [await Sucursal.id(), id_global, JSON.stringify(alcance), congelar_manual ? 1 : 0, userId ?? null]);
   return obtener(r.insertId);
 };
 
 const obtener = async (id) => {
-  const [[t]] = await pool.query(typeof id === 'number' ? 'SELECT * FROM tomas_inventario WHERE id = ?' : 'SELECT * FROM tomas_inventario WHERE id_global = ?', [id]);
+  const [[t]] = await pool.query(`SELECT * FROM tomas_inventario WHERE sucursal_id = ? AND ${typeof id === 'number' ? 'id' : 'id_global'} = ?`, [await Sucursal.id(), id]);
   if (!t) return null;
   const [lineas] = await pool.query(
     `SELECT l.*, d.nombre AS deposito, COALESCE(i.nombre, p.nombre) AS nombre FROM toma_lineas l JOIN depositos d ON d.id = l.deposito_id
@@ -37,7 +39,7 @@ const obtener = async (id) => {
   };
 };
 
-const listar = async (estado) => (await pool.query(`SELECT id, id_global, estado, alcance, congelar_manual, created_at, aprobada_at FROM tomas_inventario ${estado ? 'WHERE estado = ?' : ''} ORDER BY id DESC LIMIT 100`, estado ? [estado] : []))[0]
+const listar = async (estado) => (await pool.query(`SELECT id, id_global, estado, alcance, congelar_manual, created_at, aprobada_at FROM tomas_inventario WHERE sucursal_id = ? ${estado ? 'AND estado = ?' : ''} ORDER BY id DESC LIMIT 100`, estado ? [await Sucursal.id(), estado] : [await Sucursal.id()]))[0]
   .map((t) => ({ ...t, alcance: JSON.parse(t.alcance) }));
 
 // Carga (o recarga: recontar) la cantidad contada de un ítem en un depósito. Guarda el stock teórico y la marca del último
@@ -46,15 +48,14 @@ const cargarLinea = async (tomaId, { item, deposito_id: depositoId, cantidad }) 
   const conn = await pool.getConnection();
   try {
     await conn.beginTransaction();
-    const [[t]] = await conn.query('SELECT * FROM tomas_inventario WHERE id = ? FOR UPDATE', [tomaId]);
+    const [[t]] = await conn.query('SELECT * FROM tomas_inventario WHERE id = ? AND sucursal_id = ? FOR UPDATE', [tomaId, await Sucursal.id()]);
     if (!t) throw invalida('Toma no encontrada.', 404);
     if (t.estado !== 'en_curso') throw invalida(`La toma está ${t.estado}.`, 409);
     if (!item || !COL[item.tipo] || !Number.isInteger(item.id)) throw invalida('Ítem inválido: indicá { tipo: "insumo" | "producto", id }.');
     if (!(Number(cantidad) >= 0) || !Number.isFinite(Number(cantidad))) throw invalida('La cantidad contada debe ser un número mayor o igual a cero.');
     const [[existe]] = await conn.query(`SELECT id FROM ${TABLA[item.tipo]} WHERE id = ?`, [item.id]);
     if (!existe) throw invalida(`El ${item.tipo} ${item.id} no existe.`, 404);
-    const [[dep]] = await conn.query('SELECT id FROM depositos WHERE id = ? AND activo = 1', [depositoId]);
-    if (!dep) throw invalida('El depósito no existe o está inactivo.');
+    if (!(await Deposito.getById(depositoId, conn))?.activo) throw invalida('El depósito no existe o está inactivo.');
     if (!(await enAlcance(conn, JSON.parse(t.alcance), item.tipo, item.id, depositoId))) throw invalida('Ese ítem o depósito no está en el alcance de la toma.');
     const [[s]] = await conn.query(`SELECT COALESCE(SUM(cantidad), 0) AS saldo, COALESCE(MAX(id), 0) AS ultimo FROM stock_movimientos WHERE ${COL[item.tipo]} = ? AND deposito_id = ?`, [item.id, depositoId]);
     await conn.query(
@@ -68,14 +69,14 @@ const cargarLinea = async (tomaId, { item, deposito_id: depositoId, cantidad }) 
 };
 
 const cancelar = async (tomaId) => {
-  const [r] = await pool.query("UPDATE tomas_inventario SET estado = 'cancelada' WHERE id = ? AND estado = 'en_curso'", [tomaId]);
+  const [r] = await pool.query("UPDATE tomas_inventario SET estado = 'cancelada' WHERE id = ? AND sucursal_id = ? AND estado = 'en_curso'", [tomaId, await Sucursal.id()]);
   return r.affectedRows > 0;
 };
 
 // Mensajes de integración sin aplicar que hacen que los saldos todavía no sean los reales (EX51).
 const pendientesDeIntegracion = async (conn) => (await conn.query(
   `SELECT id_operacion, tipo, estado, retenido_por_orden FROM mensajes_integracion
-   WHERE modulo_destino = 'stock' AND descartado = 0 AND (estado <> 'confirmado' OR retenido_por_orden = 1) ORDER BY id LIMIT 50`))[0];
+   WHERE modulo_destino = 'stock' AND (sucursal_id IS NULL OR sucursal_id = ?) AND descartado = 0 AND (estado <> 'confirmado' OR retenido_por_orden = 1) ORDER BY id LIMIT 50`, [await Sucursal.id()]))[0];
 
 // Aprueba la toma (una sola vez). `confirmaciones`: { [lineaId]: motivo } para las líneas que lo exigen; `aceptarPendientes`:
 // motivo para aprobar con mensajes de integración sin aplicar; `autorizar`: callback que valida a un supervisor (ajustes que
@@ -85,7 +86,7 @@ const aprobar = async (tomaId, { confirmaciones = {}, aceptarPendientes = null, 
   let resultado;
   try {
     await conn.beginTransaction();
-    const [[t]] = await conn.query('SELECT * FROM tomas_inventario WHERE id = ? FOR UPDATE', [tomaId]);
+    const [[t]] = await conn.query('SELECT * FROM tomas_inventario WHERE id = ? AND sucursal_id = ? FOR UPDATE', [tomaId, await Sucursal.id()]);
     if (!t) throw invalida('Toma no encontrada.', 404);
     if (t.estado === 'aprobada') { await conn.rollback(); return { ...JSON.parse(t.resultado), repetida: true }; } // aprobación única (RN68)
     if (t.estado !== 'en_curso') throw invalida(`La toma está ${t.estado}.`, 409);

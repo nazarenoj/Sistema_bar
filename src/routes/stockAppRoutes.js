@@ -11,6 +11,8 @@ const { auditar } = require('../utils/auditar');
 // App móvil de inventario (Stock RF28), con la función STK-APP: lo que el celular necesita sobre los servicios de Stock, con sus mismos
 // permisos y auditoría. Requiere conexión: el servidor no guarda nada por el dispositivo (Usuarios RN80). Conteo, recepción y registro
 // de temperaturas usan las rutas de siempre (`/api/inventario`, `/api/stock/ingresos`, `/api/temperaturas`) con `origen: app`.
+const Saldo = require('../stock/saldoSucursal');
+
 const router = Router();
 const FUNCION = requiereFuncion('STK-APP');
 const VER = [FUNCION, requierePermiso('stock.movimientos.ver')];
@@ -34,7 +36,7 @@ router.get('/buscar', ...VER, manejar(async (req, res) => {
   const [productos] = await pool.query(
     "SELECT 'producto' AS tipo, id, nombre, stock FROM productos WHERE (codigo_barras = ? OR nombre LIKE ?) ORDER BY nombre LIMIT 20", [q, `%${q}%`]);
   const [insumos] = await pool.query("SELECT 'insumo' AS tipo, id, nombre, stock FROM insumos WHERE nombre LIKE ? ORDER BY nombre LIMIT 20", [`%${q}%`]);
-  res.json([...productos, ...insumos].map((i) => ({ ...i, stock: Number(i.stock) })));
+  res.json([...(await Saldo.aplicar('producto', productos)), ...(await Saldo.aplicar('insumo', insumos))].map((i) => ({ ...i, stock: Number(i.stock) })));
 }));
 
 // Consulta de stock de un ítem por depósito, con lo comprometido y lo disponible.

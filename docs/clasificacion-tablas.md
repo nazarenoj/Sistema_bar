@@ -2,8 +2,8 @@
 
 Paso a un servidor y una base por cliente (ver `CLAUDE.md`). La lista que vale es
 `src/sucursales/tablas.js`; la prueba `test/sucursales_tablas.test.js` falla si aparece una tabla sin
-declarar. Hoy son 288. Están hechas la Etapa 0 (esta clasificación), la 1 (cimientos) y la 2 (ventas y
-facturación).
+declarar. Hoy son 289. Están hechas la Etapa 0 (esta clasificación), la 1 (cimientos), la 2 (ventas y
+facturación) y la 3 (stock).
 
 ## Criterios aplicados
 
@@ -43,6 +43,16 @@ Dados por aceptados al empezar la Etapa 1; los de stock, cajas y compras se pued
   no heredan nada y sin esos datos no emiten.
 - La carta sigue compartida: `producto_sucursal` guarda precio propio, sector y agotado, y `sucursal_exclusiones`
   las listas, promociones y franjas que una sucursal no usa.
+
+## Qué dejó la Etapa 3
+
+- Tienen sucursal: depósitos, lotes, tomas, órdenes de producción, fraccionamientos, ingresos y sus fotos, costos y
+  capas, pedidos en tránsito, agotados, diferencias de integración, devoluciones a proveedor, series vendidas,
+  etiquetas impresas, puntos de control y verificaciones.
+- Los movimientos heredan la sucursal de su depósito. La existencia de una sucursal es la suma de los suyos;
+  `productos.stock` e `insumos.stock` quedan como total del cliente.
+- La definición de insumos, recetas, presentaciones, alérgenos y modificadores sigue compartida;
+  `item_reposicion_sucursal` guarda los mínimos propios de una sucursal.
 
 ### Compartidas por todo el cliente
 
@@ -189,6 +199,7 @@ Dados por aceptados al empezar la Etapa 1; los de stock, cajas y compras se pued
 - `intento_emision`
 - `item_agotado`
 - `item_anulaciones`
+- `item_reposicion_sucursal`
 - `lineas_costo`
 - `lotes` (con `retiro_lineas`, `retiro_lotes`, `retiros_lote`)
 - `mensajes_integracion`

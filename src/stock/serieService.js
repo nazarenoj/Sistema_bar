@@ -5,6 +5,8 @@ const Funciones = require('../funciones/servicio');
 const Claves = require('../servicios/comprobanteTerceroService');
 const M = require('../mensajeria/servicio');
 const { idGlobal } = require('../utils/idGlobal');
+const Sucursal = require('../sucursales/contexto');
+const Saldo = require('./saldoSucursal');
 
 // Artículos con número de serie (Stock RF26, RF37, RF41, RN05, RN71, RN79). Cada unidad es una serie: Disponible → Comprometida →
 // Vendida (cada paso atómico, con un UPDATE condicionado al estado), o Baja. El stock por cantidad sigue saliendo de los movimientos;
@@ -40,8 +42,9 @@ const exigirSerializado = async (conn, id) => {
   return p;
 };
 
+// La unidad está en un depósito: desde otra sucursal no existe.
 const serie = async (conn, productoId, numero, bloquear = false) => {
-  const [[s]] = await conn.query(`SELECT * FROM series WHERE producto_id = ? AND numero_serie = ?${bloquear ? ' FOR UPDATE' : ''}`, [productoId, String(numero ?? '').trim()]);
+  const [[s]] = await conn.query(`SELECT * FROM series WHERE producto_id = ? AND numero_serie = ? AND ${Saldo.deSucursal()}${bloquear ? ' FOR UPDATE' : ''}`, [productoId, String(numero ?? '').trim(), await Sucursal.id()]);
   if (!s) throw invalida('La serie no existe para ese artículo.', 404);
   return s;
 };
@@ -173,14 +176,17 @@ const convertir = async (productoId, { userId } = {}) => nuevoConn(async (conn) 
   return { producto_id: productoId, convertidas: disp.length };
 });
 
-// Series vigentes por artículo (RF37c): lo que Usuarios y Auditoría consulta para validar la desactivación de VEN-SERIE.
-const vigentes = async () => (await pool.query(
+// Series vigentes por artículo (RF37c): lo que Usuarios y Auditoría consulta para validar la desactivación de VEN-SERIE (de todas las
+// sucursales) y lo que cada sucursal ve de las suyas.
+const vigentes = async ({ propias = false } = {}) => (await pool.query(
   `SELECT s.producto_id, p.nombre, SUM(s.estado = 'disponible') AS disponibles, SUM(s.estado = 'comprometida') AS comprometidas, SUM(s.estado = 'vendida') AS vendidas
-   FROM series s JOIN productos p ON p.id = s.producto_id WHERE s.estado IN ('disponible', 'comprometida', 'vendida') GROUP BY s.producto_id, p.nombre`))[0]
+   FROM series s JOIN productos p ON p.id = s.producto_id WHERE s.estado IN ('disponible', 'comprometida', 'vendida') ${propias ? `AND ${Saldo.deSucursal('s.deposito_id')}` : ''} GROUP BY s.producto_id, p.nombre`,
+  propias ? [await Sucursal.id()] : []))[0]
   .map((r) => ({ ...r, disponibles: Number(r.disponibles), comprometidas: Number(r.comprometidas), vendidas: Number(r.vendidas) }));
 
 const listar = async (productoId, estado) => (await pool.query(
-  `SELECT s.*, d.nombre AS deposito FROM series s JOIN depositos d ON d.id = s.deposito_id WHERE s.producto_id = ? ${estado ? 'AND s.estado = ?' : ''} ORDER BY s.numero_serie`, estado ? [productoId, estado] : [productoId]))[0];
+  `SELECT s.*, d.nombre AS deposito FROM series s JOIN depositos d ON d.id = s.deposito_id WHERE s.producto_id = ? AND d.sucursal_id = ? ${estado ? 'AND s.estado = ?' : ''} ORDER BY s.numero_serie`,
+  estado ? [productoId, await Sucursal.id(), estado] : [productoId, await Sucursal.id()]))[0];
 
 // Historial de una serie, para consultar compra, venta con garantía, devolución y baja (RF41).
 const historial = async (productoId, numero) => {
@@ -191,6 +197,7 @@ const historial = async (productoId, numero) => {
 
 // Conteo por serie (RF14): compara lo contado con las Disponibles del depósito y deja la constancia en cada historial.
 const contar = async (productoId, depositoId, contadas, { userId } = {}) => nuevoConn(async (conn) => {
+  if (!(await Deposito.getById(depositoId, conn))) throw invalida('El depósito no existe.', 404);
   const [disp] = await conn.query("SELECT id, numero_serie FROM series WHERE producto_id = ? AND deposito_id = ? AND estado = 'disponible'", [productoId, depositoId]);
   const vistas = new Set((contadas ?? []).map((c) => String(c).trim()));
   const faltantes = disp.filter((s) => !vistas.has(s.numero_serie));
@@ -207,7 +214,7 @@ const controla = async (conn, productoId) => (await Funciones.estaActiva('STK-SE
 // Estado de una serie para decirle al vendedor por qué no se puede vender (EX33).
 const estadoParaVenta = async (productoId, numero) => {
   if (!(await controla(pool, productoId))) return { controlada: false };
-  const [[s]] = await pool.query('SELECT estado FROM series WHERE producto_id = ? AND numero_serie = ?', [productoId, String(numero ?? '').trim()]);
+  const [[s]] = await pool.query(`SELECT estado FROM series WHERE producto_id = ? AND numero_serie = ? AND ${Saldo.deSucursal()}`, [productoId, String(numero ?? '').trim(), await Sucursal.id()]);
   return { controlada: true, existe: !!s, estado: s?.estado ?? null };
 };
 

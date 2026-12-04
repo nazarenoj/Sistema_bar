@@ -4,6 +4,8 @@ const Notificacion = require('../models/notificacionModel');
 const Modulos = require('../modulos/registro');
 const Deposito = require('../models/depositoModel');
 const Receta = require('./recetaService');
+const Sucursal = require('../sucursales/contexto');
+const Saldo = require('./saldoSucursal');
 
 // Diferencias de integración, vendido contra descontado (Stock RF35). Por venta, ítem y depósito compara lo que la venta
 // debería haber descontado (la línea expandida, RF09) con lo que quedó en los movimientos. No corrige: se corrige reprocesando
@@ -14,8 +16,7 @@ const redondear = (n) => Math.round(n * 1000) / 1000;
 const esperado = async (conn, lineas) => {
   const m = new Map(); // 'tipo:id:deposito' -> cantidad
   for (const l of lineas) {
-    const [[p]] = await conn.query('SELECT sector_id FROM productos WHERE id = ?', [l.producto_id]);
-    const dep = await Deposito.depositoDeSector(p?.sector_id ?? null, conn);
+    const dep = await Deposito.depositoDeProducto(l.producto_id, conn);
     for (const [k, q] of await Receta.hojas(conn, l.producto_id, l.cantidad)) m.set(`${k}:${dep.id}`, (m.get(`${k}:${dep.id}`) ?? 0) + q);
   }
   return m;
@@ -29,11 +30,12 @@ const calcular = async ({ desde, hasta } = {}) => {
   const d = (venta, tipo, id, dep, vendido, descontado, causa, estadoMensaje = null, detalle = null) =>
     dif.push({ doc_id_global: venta, item_tipo: tipo, item_id: id, deposito_id: dep, vendido: redondear(vendido), descontado: redondear(descontado), causa, estado_mensaje: estadoMensaje, detalle });
 
-  const donde = [];
-  const params = [];
+  const sucursal = await Sucursal.id();
+  const donde = ['sucursal_id = ?'];
+  const params = [sucursal];
   if (desde) { donde.push('created_at >= ?'); params.push(`${desde} 00:00:00`); }
   if (hasta) { donde.push('created_at <= ?'); params.push(`${hasta} 23:59:59`); }
-  const [ventas] = await pool.query(`SELECT id_global, detalle FROM ventas ${donde.length ? `WHERE ${donde.join(' AND ')}` : ''} ORDER BY id LIMIT 5000`, params);
+  const [ventas] = await pool.query(`SELECT id_global, detalle FROM ventas WHERE ${donde.join(' AND ')} ORDER BY id LIMIT 5000`, params);
   const ids = new Set(ventas.map((v) => v.id_global));
 
   for (const v of ventas) {
@@ -64,11 +66,11 @@ const calcular = async ({ desde, hasta } = {}) => {
   }
 
   // Anulaciones o devoluciones que esperan a su venta original (RN51).
-  const [retenidas] = await pool.query("SELECT doc_id_global FROM mensajes_integracion WHERE modulo_destino = 'stock' AND tipo = 'reingreso_stock' AND retenido_por_orden = 1 AND descartado = 0");
+  const [retenidas] = await pool.query("SELECT doc_id_global FROM mensajes_integracion WHERE modulo_destino = 'stock' AND (sucursal_id IS NULL OR sucursal_id = ?) AND tipo = 'reingreso_stock' AND retenido_por_orden = 1 AND descartado = 0", [sucursal]);
   for (const r of retenidas) d(r.doc_id_global, null, null, null, 0, 0, 'anulacion_retenida', 'pendiente');
 
   // Movimientos de venta cuyo documento de origen no existe.
-  const [huerfanos] = await pool.query("SELECT DISTINCT documento FROM stock_movimientos WHERE tipo = 'venta' AND documento_tipo = 'venta'");
+  const [huerfanos] = await pool.query(`SELECT DISTINCT documento FROM stock_movimientos WHERE tipo = 'venta' AND documento_tipo = 'venta' AND ${Saldo.deSucursal()}`, [sucursal]);
   for (const h of huerfanos) if (!ids.has(h.documento) && !(desde || hasta)) {
     const [[existe]] = await pool.query('SELECT 1 AS si FROM ventas WHERE id_global = ?', [h.documento]);
     if (!existe) d(h.documento, null, null, null, 0, 0, 'movimiento_sin_venta');
@@ -84,16 +86,16 @@ const ejecutar = async (rango = {}) => {
     const clave = [x.doc_id_global, x.item_tipo, x.item_id, x.deposito_id, x.causa].join('|');
     vigentes.add(clave);
     await pool.query(
-      `INSERT INTO diferencias_integracion (clave, doc_id_global, item_tipo, item_id, deposito_id, vendido, descontado, causa, estado_mensaje, detalle)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `INSERT INTO diferencias_integracion (sucursal_id, clave, doc_id_global, item_tipo, item_id, deposito_id, vendido, descontado, causa, estado_mensaje, detalle)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON DUPLICATE KEY UPDATE vendido = VALUES(vendido), descontado = VALUES(descontado), estado_mensaje = VALUES(estado_mensaje), detalle = VALUES(detalle),
-         estado = 'abierta', resuelta_at = NULL`, [clave, x.doc_id_global, x.item_tipo, x.item_id, x.deposito_id, x.vendido, x.descontado, x.causa, x.estado_mensaje, x.detalle]);
+         estado = 'abierta', resuelta_at = NULL`, [await Sucursal.id(), clave, x.doc_id_global, x.item_tipo, x.item_id, x.deposito_id, x.vendido, x.descontado, x.causa, x.estado_mensaje, x.detalle]);
     if (ALERTAN(x.causa))
       await Notificacion.crear({ modulo: 'stock', tipo: 'diferencia_integracion', severidad: 'critica', roles: ['administrador'], clave: `dif-integracion:${clave}`.slice(0, 120),
         mensaje: `Diferencia de integración (${x.causa}) en la venta ${x.doc_id_global}${x.item_tipo ? `, ${x.item_tipo} ${x.item_id}` : ''}: vendido ${x.vendido}, descontado ${x.descontado}.` });
   }
   // Se resuelven solo las que caen dentro de lo consultado (con rango, las demás no se evaluaron).
-  const [abiertas] = await pool.query("SELECT id, clave, doc_id_global FROM diferencias_integracion WHERE estado = 'abierta'");
+  const [abiertas] = await pool.query("SELECT id, clave, doc_id_global FROM diferencias_integracion WHERE sucursal_id = ? AND estado = 'abierta'", [await Sucursal.id()]);
   let resueltas = 0;
   for (const a of abiertas) {
     if (vigentes.has(a.clave)) continue;
@@ -113,12 +115,12 @@ const enRango = async (doc, { desde, hasta }) => {
 };
 
 const listar = async ({ estado, causa, deposito_id } = {}) => {
-  const donde = [];
-  const params = [];
+  const donde = ['sucursal_id = ?'];
+  const params = [await Sucursal.id()];
   if (estado) { donde.push('estado = ?'); params.push(estado); }
   if (causa) { donde.push('causa = ?'); params.push(causa); }
   if (deposito_id) { donde.push('deposito_id = ?'); params.push(deposito_id); }
-  return (await pool.query(`SELECT * FROM diferencias_integracion ${donde.length ? `WHERE ${donde.join(' AND ')}` : ''} ORDER BY id DESC LIMIT 500`, params))[0]
+  return (await pool.query(`SELECT * FROM diferencias_integracion WHERE ${donde.join(' AND ')} ORDER BY id DESC LIMIT 500`, params))[0]
     .map((r) => ({ ...r, vendido: Number(r.vendido), descontado: Number(r.descontado), diferencia: Number(r.vendido) - Number(r.descontado) }));
 };
 

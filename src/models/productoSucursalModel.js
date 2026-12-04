@@ -1,5 +1,6 @@
 const pool = require('../config/db');
 const Sucursal = require('../sucursales/contexto');
+const puertos = require('../modulos/puertos');
 
 // La carta es de todo el cliente; acá, lo que la sucursal en contexto cambia.
 
@@ -18,6 +19,7 @@ const aplicar = async (filas, conn = pool, clave = 'id') => {
     if (propio.sector_id !== null && 'sector_id' in f) f.sector_base = f.sector_id;
     for (const c of COLUMNAS) if (propio[c] !== null && c in f) f[c] = propio[c];
   }
+  if ('stock' in filas[0]) await (await puertos.obtener('stock')).existencias(filas, conn, clave); // la existencia es de la sucursal
   return filas;
 };
 

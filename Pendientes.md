@@ -39,7 +39,15 @@ Solo lo que falta de verdad. Lo resuelto está en el historial de commits y en `
 - **Precio propio de una sucursal:** vale sobre el precio del catálogo; los precios de las demás listas son iguales en todas. Se carga por API.
 - **Tienda online y etiquetas de góndola:** toman el precio de la ficha, no el propio de la sucursal (Etapas 3 y 7).
 - **Devolver en otra sucursal del mismo CUIT:** se puede por API; no hay pantalla para buscar la venta de otro local (Etapa 8).
-- **Productos:** sus rutas siguen pendientes de verificar porque el stock todavía es común (Etapa 3).
+
+## Base única: lo que dejó la Etapa 3
+
+- **Existencia por sucursal calculada:** con más de una sucursal se suma el libro de movimientos en cada lectura; si el volumen lo pide, guardar el saldo por sucursal.
+- **Mínimos de reposición automática propios de una sucursal** (`solo_sucursal`): se cargan por API, sin pantalla.
+- **Números de serie:** activar y convertir un artículo valen para todo el cliente, porque la marca está en la ficha compartida.
+- **Alcance por depósito:** el formulario de Alcances solo ofrece los depósitos de la sucursal en la que se está; para limitar los de otra hay que ingresar en ella (Etapa 8).
+- **Copia hacia Casa Central:** el paquete de stock sigue sumando todo; se quita en la Etapa 8.
+- **Tienda online:** la disponibilidad todavía no es por sucursal (Etapa 7).
 
 ## Para correr las pruebas
 

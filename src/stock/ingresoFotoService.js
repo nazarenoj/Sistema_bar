@@ -2,6 +2,7 @@ const pool = require('../config/db');
 const Mov = require('./movimientoService');
 const Presentacion = require('../models/presentacionModel');
 const { idGlobal } = require('../utils/idGlobal');
+const Sucursal = require('../sucursales/contexto');
 const Lectura = require('../servicios/lecturaComprobanteService');
 const Equiv = require('../servicios/equivalenciaTerceroService');
 
@@ -25,7 +26,7 @@ const enBorrador = (f, conImagen = false) => ({
   ...(conImagen && { imagen: f.imagen }),
 });
 const cargar = async (id, conn = pool, bloquear = false) => {
-  const [[f]] = await conn.query(`SELECT * FROM ingreso_borradores WHERE id = ? ${bloquear ? 'FOR UPDATE' : ''}`, [id]);
+  const [[f]] = await conn.query(`SELECT * FROM ingreso_borradores WHERE id = ? AND sucursal_id = ? ${bloquear ? 'FOR UPDATE' : ''}`, [id, await Sucursal.id()]);
   if (!f) throw invalido('Borrador no encontrado.', 404);
   return f;
 };
@@ -55,15 +56,16 @@ const crear = async ({ imagen, tipo, nombre, deposito_id }, { userId } = {}) => 
   try { lectura = await lector({ imagen, tipo }); } catch { lectura = null; } // servicio caído: igual que sin servicio (EX03)
   const lineas = lectura ? await proponer(lectura.encabezado, lectura.lineas ?? []) : null;
   const [r] = await pool.query(
-    'INSERT INTO ingreso_borradores (id_global, estado, imagen, imagen_tipo, imagen_nombre, encabezado, lineas, deposito_id, user_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
-    [await idGlobal(), lectura ? 'borrador' : 'pendiente_lectura', imagen, tipo, nombre ?? null, lectura ? JSON.stringify(lectura.encabezado ?? {}) : null, lineas ? JSON.stringify(lineas) : null, deposito_id ?? null, userId ?? null]);
+    'INSERT INTO ingreso_borradores (sucursal_id, id_global, estado, imagen, imagen_tipo, imagen_nombre, encabezado, lineas, deposito_id, user_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    [await Sucursal.id(), await idGlobal(), lectura ? 'borrador' : 'pendiente_lectura', imagen, tipo, nombre ?? null, lectura ? JSON.stringify(lectura.encabezado ?? {}) : null, lineas ? JSON.stringify(lineas) : null, deposito_id ?? null, userId ?? null]);
   return obtener(r.insertId);
 };
 
 const obtener = async (id) => enBorrador(await cargar(id));
 const imagen = async (id) => { const f = await cargar(id); return { imagen: f.imagen, tipo: f.imagen_tipo, nombre: f.imagen_nombre }; };
 const listar = async ({ estado } = {}) => (await pool.query(
-  `SELECT id, id_global, estado, imagen_tipo, imagen_nombre, deposito_id, created_at FROM ingreso_borradores ${estado ? 'WHERE estado = ?' : ''} ORDER BY id DESC LIMIT 200`, estado ? [estado] : []))[0];
+  `SELECT id, id_global, estado, imagen_tipo, imagen_nombre, deposito_id, created_at FROM ingreso_borradores WHERE sucursal_id = ? ${estado ? 'AND estado = ?' : ''} ORDER BY id DESC LIMIT 200`,
+  estado ? [await Sucursal.id(), estado] : [await Sucursal.id()]))[0];
 
 // Carga el resultado de la lectura (o el encabezado y las líneas a mano, o desde el QR): deja el borrador listo para revisar.
 const cargarLectura = async (id, { encabezado, lineas }) => {

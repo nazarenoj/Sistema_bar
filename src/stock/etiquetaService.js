@@ -2,6 +2,8 @@ const pool = require('../config/db');
 const Funciones = require('../funciones/servicio');
 const Alergenos = require('./alergenoService');
 const Lotes = require('./loteService');
+const Sucursal = require('../sucursales/contexto');
+const PorSucursal = require('../models/productoSucursalModel');
 
 // Etiquetas (Stock RF27, RN82; Ventas RN71), con la función STK-ETIQUETAS. Dos tipos de etiqueta (góndola y elaborado) con plantilla
 // por impresora, códigos internos y códigos de peso embebido de 13 dígitos: prefijo propio (2) + artículo (5) + peso (5, en la unidad
@@ -22,7 +24,7 @@ const prefijo = async () => {
 };
 
 const producto = async (id) => {
-  const [[p]] = await pool.query('SELECT id, nombre, precio, codigo_barras, codigo_etiqueta, peso_porcion, conservacion FROM productos WHERE id = ?', [id]);
+  const [p] = await PorSucursal.aplicar((await pool.query('SELECT id, nombre, precio, codigo_barras, codigo_etiqueta, peso_porcion, conservacion FROM productos WHERE id = ?', [id]))[0]); // el precio de la sucursal
   if (!p) throw invalida('El artículo no existe.', 404);
   return p;
 };
@@ -66,7 +68,7 @@ const generarPeso = async (productoId, peso, { userId } = {}) => {
   const { codigo_etiqueta } = p.codigo_etiqueta ? p : await asignarCodigo(productoId);
   const doce = `${await prefijo()}${codigo_etiqueta}${String(Number(peso)).padStart(5, '0')}`;
   const codigo = `${doce}${verificador(doce)}`;
-  await pool.query("INSERT INTO etiquetas_impresas (tipo, producto_id, codigo, user_id) VALUES ('peso', ?, ?, ?)", [productoId, codigo, userId ?? null]);
+  await pool.query("INSERT INTO etiquetas_impresas (sucursal_id, tipo, producto_id, codigo, user_id) VALUES (?, 'peso', ?, ?, ?)", [await Sucursal.id(), productoId, codigo, userId ?? null]);
   return { codigo, producto_id: productoId, peso: Number(peso) };
 };
 
@@ -118,7 +120,7 @@ const gondola = async (productoId, { impresora } = {}, { userId } = {}) => {
   const p = await producto(productoId);
   const t = await plantillaDe('gondola', impresora);
   const datos = { nombre: p.nombre, precio: Number(p.precio).toFixed(2), codigo_barras: p.codigo_barras, porcion: p.peso_porcion === null ? null : Number(p.peso_porcion) };
-  await pool.query("INSERT INTO etiquetas_impresas (tipo, producto_id, precio, codigo, plantilla_id, user_id) VALUES ('gondola', ?, ?, ?, ?, ?)", [p.id, p.precio, p.codigo_barras, t?.id ?? null, userId ?? null]);
+  await pool.query("INSERT INTO etiquetas_impresas (sucursal_id, tipo, producto_id, precio, codigo, plantilla_id, user_id) VALUES (?, 'gondola', ?, ?, ?, ?, ?)", [await Sucursal.id(), p.id, p.precio, p.codigo_barras, t?.id ?? null, userId ?? null]);
   return respuesta('gondola', datos, t);
 };
 
@@ -140,15 +142,16 @@ const elaborado = async (productoId, { lote, impresora } = {}, { userId } = {}) 
     alergenos_incompletos: alerg ? alerg.incompletos : null, conservacion: p.conservacion, peso_neto: p.peso_porcion === null ? null : Number(p.peso_porcion),
     qr: `P:${p.id}${l ? `|L:${l.codigo}` : ''}`, codigo_barras: p.codigo_barras,
   };
-  await pool.query("INSERT INTO etiquetas_impresas (tipo, producto_id, lote_id, precio, codigo, plantilla_id, user_id) VALUES ('elaborado', ?, ?, ?, ?, ?, ?)", [p.id, l?.id ?? null, p.precio, datos.qr, t?.id ?? null, userId ?? null]);
+  await pool.query("INSERT INTO etiquetas_impresas (sucursal_id, tipo, producto_id, lote_id, precio, codigo, plantilla_id, user_id) VALUES (?, 'elaborado', ?, ?, ?, ?, ?, ?)", [await Sucursal.id(), p.id, l?.id ?? null, p.precio, datos.qr, t?.id ?? null, userId ?? null]);
   return respuesta('elaborado', datos, t);
 };
 
 // Etiquetas de góndola impresas a un precio que ya no es el vigente en Ventas (RN40). Las de peso no llevan precio: no se desactualizan.
 const desactualizadas = async () => (await pool.query(
-  `SELECT e.producto_id, p.nombre, e.precio AS precio_impreso, p.precio AS precio_vigente, e.created_at AS impresa
-   FROM etiquetas_impresas e JOIN productos p ON p.id = e.producto_id
-   WHERE e.tipo = 'gondola' AND e.id = (SELECT MAX(x.id) FROM etiquetas_impresas x WHERE x.producto_id = e.producto_id AND x.tipo = 'gondola') AND e.precio <> p.precio
-   ORDER BY p.nombre`))[0].map((r) => ({ ...r, precio_impreso: Number(r.precio_impreso), precio_vigente: Number(r.precio_vigente) }));
+  `SELECT e.producto_id, p.nombre, e.precio AS precio_impreso, COALESCE(ps.precio, p.precio) AS precio_vigente, e.created_at AS impresa
+   FROM etiquetas_impresas e JOIN productos p ON p.id = e.producto_id LEFT JOIN producto_sucursal ps ON ps.producto_id = p.id AND ps.sucursal_id = e.sucursal_id
+   WHERE e.sucursal_id = ? AND e.tipo = 'gondola' AND e.id = (SELECT MAX(x.id) FROM etiquetas_impresas x WHERE x.sucursal_id = e.sucursal_id AND x.producto_id = e.producto_id AND x.tipo = 'gondola')
+     AND e.precio <> COALESCE(ps.precio, p.precio)
+   ORDER BY p.nombre`, [await Sucursal.id()]))[0].map((r) => ({ ...r, precio_impreso: Number(r.precio_impreso), precio_vigente: Number(r.precio_vigente) }));
 
 module.exports = { EtiquetaInvalida, verificador, configurarPrefijo, asignarCodigo, generarPeso, generarInterno, validar, guardarPlantilla, plantillas, gondola, elaborado, desactualizadas };

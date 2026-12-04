@@ -3,6 +3,8 @@ const M = require('../mensajeria/servicio');
 const Funciones = require('../funciones/servicio');
 const { hojasDeLinea } = require('./lineaVentaService');
 const { idGlobal } = require('../utils/idGlobal');
+const Sucursal = require('../sucursales/contexto');
+const Saldo = require('./saldoSucursal');
 
 // Ítems agotados automáticos (Stock RF32), con VEN-KDS: cuando un artículo se queda sin lo necesario para venderse (existencias de algún
 // insumo de su receta menores o iguales al umbral, o a lo que pide una unidad), Stock avisa a Ventas por mensaje (dentro de la misma
@@ -14,7 +16,8 @@ const { idGlobal } = require('../utils/idGlobal');
 const sinStock = async (conn, productoId, umbral) => {
   for (const [k, q] of await hojasDeLinea(conn, { producto_id: productoId, cantidad: 1 })) {
     const [tipo, id] = k.split(':');
-    const [[f]] = await conn.query(`SELECT stock, controla_stock, permite_negativo${tipo === 'producto' ? ', tipo' : ''} FROM ${tipo === 'insumo' ? 'insumos' : 'productos'} WHERE id = ?`, [id]);
+    const [filas] = await conn.query(`SELECT id, stock, controla_stock, permite_negativo${tipo === 'producto' ? ', tipo' : ''} FROM ${tipo === 'insumo' ? 'insumos' : 'productos'} WHERE id = ?`, [id]);
+    const [f] = await Saldo.aplicar(tipo, filas, conn);
     if (!f || !f.controla_stock || f.permite_negativo || f.tipo === 'servicio' || f.tipo === 'gift_card') continue;
     if (Number(f.stock) <= umbral || Number(f.stock) < q) return true;
   }
@@ -25,8 +28,9 @@ const sinStock = async (conn, productoId, umbral) => {
 const evaluar = async (conn, item = null) => {
   const [[u]] = await conn.query("SELECT valor FROM parametros WHERE clave = 'agotado_umbral'");
   const umbral = Number(u?.valor ?? 0);
+  const sucursal = await Sucursal.id();
   const [candidatos] = await conn.query(
-    "SELECT id, EXISTS(SELECT 1 FROM item_agotado a WHERE a.producto_id = productos.id) AS previo FROM productos WHERE tipo IN ('elaborado', 'combo') OR id IN (SELECT producto_id FROM porciones) OR id = ? OR controla_stock = 1", [item?.tipo === 'producto' ? item.id : 0]);
+    "SELECT id, EXISTS(SELECT 1 FROM item_agotado a WHERE a.producto_id = productos.id AND a.sucursal_id = ?) AS previo FROM productos WHERE tipo IN ('elaborado', 'combo') OR id IN (SELECT producto_id FROM porciones) OR id = ? OR controla_stock = 1", [sucursal, item?.tipo === 'producto' ? item.id : 0]);
   let cambios = 0;
   for (const p of candidatos) {
     if (item) { // solo los que usan el ítem que se movió
@@ -35,7 +39,7 @@ const evaluar = async (conn, item = null) => {
     }
     const agotado = await sinStock(conn, p.id, umbral);
     if (agotado === !!p.previo) continue;
-    if (agotado) await conn.query('INSERT IGNORE INTO item_agotado (producto_id) VALUES (?)', [p.id]); else await conn.query('DELETE FROM item_agotado WHERE producto_id = ?', [p.id]);
+    if (agotado) await conn.query('INSERT IGNORE INTO item_agotado (sucursal_id, producto_id) VALUES (?, ?)', [sucursal, p.id]); else await conn.query('DELETE FROM item_agotado WHERE sucursal_id = ? AND producto_id = ?', [sucursal, p.id]);
     await M.publicar(conn, { origen: 'stock', destino: 'ventas', tipo: 'disponibilidad_item', docTipo: 'disponibilidad', docIdGlobal: await idGlobal(), contenido: { producto_id: p.id, agotado } });
     cambios++;
   }

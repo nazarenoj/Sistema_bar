@@ -1,6 +1,7 @@
 const pool = require('../config/db');
 const Funciones = require('../funciones/servicio');
 const { idGlobal } = require('../utils/idGlobal');
+const Sucursal = require('../sucursales/contexto');
 
 // Lotes y vencimiento (Stock RF20, RN06, RN73, RN74), con la función STK-LOTES. FEFO: se egresa primero el lote que vence antes.
 // Sin la función los ítems se manejan por cantidad y los lotes ya registrados se conservan.
@@ -21,13 +22,14 @@ const vencido = (l) => !!l.fecha_vencimiento && fecha(l.fecha_vencimiento) < hoy
 // Un lote bloqueado nunca se usa; uno vencido, solo si el ítem lo admite (advertir).
 const usable = (l, politica) => !l.bloqueado && (politica === 'advertir' || !vencido(l));
 
-const porCodigo = async (conn, item, codigo) => (await conn.query(`SELECT * FROM lotes WHERE ${COL[item.tipo]} = ? AND codigo = ?`, [item.id, codigo]))[0][0] ?? null;
-const porId = async (conn, id) => (await conn.query('SELECT * FROM lotes WHERE id = ?', [id]))[0][0] ?? null;
+// Los lotes son de la sucursal que los recibió o produjo.
+const porCodigo = async (conn, item, codigo) => (await conn.query(`SELECT * FROM lotes WHERE sucursal_id = ? AND ${COL[item.tipo]} = ? AND codigo = ?`, [await Sucursal.id(), item.id, codigo]))[0][0] ?? null;
+const porId = async (conn, id) => (await conn.query('SELECT * FROM lotes WHERE id = ? AND sucursal_id = ?', [id, await Sucursal.id()]))[0][0] ?? null;
 
 // Lotes del ítem con saldo en un depósito, en orden FEFO (vencimiento más próximo primero; sin vencimiento al final).
 const conSaldo = async (conn, item, deposito) => (await conn.query(
   `SELECT l.*, COALESCE(SUM(m.cantidad), 0) AS saldo FROM lotes l LEFT JOIN stock_movimientos m ON m.lote_id = l.id AND m.deposito_id = ?
-   WHERE l.${COL[item.tipo]} = ? GROUP BY l.id HAVING saldo > 0 ORDER BY (l.fecha_vencimiento IS NULL), l.fecha_vencimiento, l.id`, [deposito, item.id]))[0]
+   WHERE l.${COL[item.tipo]} = ? AND l.sucursal_id = ? GROUP BY l.id HAVING saldo > 0 ORDER BY (l.fecha_vencimiento IS NULL), l.fecha_vencimiento, l.id`, [deposito, item.id, await Sucursal.id()]))[0]
   .map((l) => ({ ...l, saldo: Number(l.saldo) }));
 
 // Datos del lote para un ingreso: lo crea si es nuevo o valida que coincida con el que ya existe. El vencimiento sale de la
@@ -50,7 +52,7 @@ const paraIngreso = async (conn, item, datos) => {
     return existente;
   }
   const id_global = await idGlobal();
-  const [r] = await conn.query(`INSERT INTO lotes (id_global, ${COL[item.tipo]}, codigo, fecha_elaboracion, fecha_vencimiento) VALUES (?, ?, ?, ?, ?)`, [id_global, item.id, codigo, datos.fecha_elaboracion ?? null, venc]);
+  const [r] = await conn.query(`INSERT INTO lotes (sucursal_id, id_global, ${COL[item.tipo]}, codigo, fecha_elaboracion, fecha_vencimiento) VALUES (?, ?, ?, ?, ?, ?)`, [await Sucursal.id(), id_global, item.id, codigo, datos.fecha_elaboracion ?? null, venc]);
   return porId(conn, r.insertId);
 };
 
@@ -118,8 +120,8 @@ const proximosAVencer = async (dias = 0) => {
     `SELECT l.id, l.codigo, l.fecha_vencimiento, l.bloqueado, l.insumo_id, l.producto_id, COALESCE(i.nombre, p.nombre) AS nombre, m.deposito_id, d.nombre AS deposito, SUM(m.cantidad) AS saldo
      FROM lotes l JOIN stock_movimientos m ON m.lote_id = l.id JOIN depositos d ON d.id = m.deposito_id
      LEFT JOIN insumos i ON i.id = l.insumo_id LEFT JOIN productos p ON p.id = l.producto_id
-     WHERE l.fecha_vencimiento IS NOT NULL AND l.fecha_vencimiento <= ?
-     GROUP BY l.id, l.codigo, l.fecha_vencimiento, l.bloqueado, l.insumo_id, l.producto_id, nombre, m.deposito_id, d.nombre HAVING saldo > 0 ORDER BY l.fecha_vencimiento, l.id`, [limite]);
+     WHERE l.sucursal_id = ? AND l.fecha_vencimiento IS NOT NULL AND l.fecha_vencimiento <= ?
+     GROUP BY l.id, l.codigo, l.fecha_vencimiento, l.bloqueado, l.insumo_id, l.producto_id, nombre, m.deposito_id, d.nombre HAVING saldo > 0 ORDER BY l.fecha_vencimiento, l.id`, [await Sucursal.id(), limite]);
   return filas.map((f) => ({ ...f, saldo: Number(f.saldo), fecha_vencimiento: fecha(f.fecha_vencimiento), vencido: fecha(f.fecha_vencimiento) < hoy() }));
 };
 

@@ -326,3 +326,13 @@ Igual que la anterior: con una sola sucursal nada tiene que cambiar.
 - [ ] **Devolución** de una venta facturada → nota de crédito en el mismo punto de venta.
 - [ ] **Agotados:** marcar y quitar en cocina; editar el precio de un producto y ver que el pedido nuevo lo toma.
 - [ ] **Reservas:** una reserva, un turno y un pedido especial anteriores siguen listados.
+
+## 11. Base única: Etapa 3, stock (v113.0.0)
+
+Con una sola sucursal las existencias, los costos y los lotes tienen que dar lo mismo que antes.
+
+- [ ] **Actualización:** anotar existencias y valorizado, arrancar la versión nueva → dan lo mismo.
+- [ ] **Movimientos:** un ingreso, un egreso y una transferencia entre depósitos; el kardex anterior sigue completo.
+- [ ] **Venta:** cobrar un producto con receta → descuenta del depósito de su sector.
+- [ ] **Toma de inventario, producción y vencimientos:** una toma aprobada, una orden confirmada y la lista de lotes por vencer.
+- [ ] **Copia anterior:** restaurar una copia hecha antes de actualizar → termina bien y las existencias coinciden.

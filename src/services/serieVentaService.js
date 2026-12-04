@@ -3,6 +3,7 @@ const puertos = require('../modulos/puertos');
 const llamar = require('../modulos/llamar');
 const Funciones = require('../funciones/servicio');
 const Notificacion = require('../models/notificacionModel');
+const Sucursal = require('../sucursales/contexto');
 
 // Artículos con número de serie en Ventas (RF33, RN05, RN79, EX33), con VEN-SERIE. Un artículo "serializado" exige indicar la serie en cada
 // venta (una unidad por línea) y una misma serie no se vende dos veces sin una devolución previa. Con Stock y STK-SERIE la serie además tiene
@@ -47,8 +48,8 @@ const registrarVenta = async (conn, items, ventaIdGlobal) => {
     if (!i.serie) { salida.push(i); continue; }
     const [[p]] = await conn.query('SELECT plazo_garantia_dias AS plazo FROM productos WHERE id = ?', [i.producto_id]);
     const [[f]] = await conn.query('SELECT IF(? > 0, DATE_FORMAT(DATE_ADD(CURDATE(), INTERVAL ? DAY), \'%Y-%m-%d\'), NULL) AS fin', [p?.plazo ?? 0, p?.plazo ?? 0]);
-    await conn.query('INSERT INTO ventas_series (producto_id, numero_serie, venta_id_global, nombre, fecha_venta, fecha_fin_garantia) VALUES (?, ?, ?, ?, NOW(), ?)',
-      [i.producto_id, i.serie, ventaIdGlobal, i.nombre, f.fin]);
+    await conn.query('INSERT INTO ventas_series (sucursal_id, producto_id, numero_serie, venta_id_global, nombre, fecha_venta, fecha_fin_garantia) VALUES (?, ?, ?, ?, ?, NOW(), ?)',
+      [await Sucursal.id(), i.producto_id, i.serie, ventaIdGlobal, i.nombre, f.fin]);
     salida.push({ ...i, fecha_fin_garantia: f.fin });
   }
   return salida;
@@ -65,7 +66,7 @@ const devolver = async (conn, { producto_id, serie, venta_id_global, falla, moti
 };
 
 // Consulta de una serie vendida: venta, garantía y devolución (RF20, RN79).
-const consultar = async (productoId, numero) => (await pool.query('SELECT * FROM ventas_series WHERE producto_id = ? AND numero_serie = ? ORDER BY id DESC', [productoId, numero]))[0];
+const consultar = async (productoId, numero) => (await pool.query('SELECT * FROM ventas_series WHERE producto_id = ? AND numero_serie = ? AND sucursal_id = ? ORDER BY id DESC', [productoId, numero, await Sucursal.id()]))[0];
 
 // Datos vigentes que impiden desactivar VEN-SERIE (EX34): artículos serializados activos y series Disponibles o Comprometidas en Stock.
 const datosVigentes = async () => {

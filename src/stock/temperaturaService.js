@@ -2,6 +2,7 @@ const pool = require('../config/db');
 const Notificacion = require('../models/notificacionModel');
 const Funciones = require('../funciones/servicio');
 const { idGlobal } = require('../utils/idGlobal');
+const Sucursal = require('../sucursales/contexto');
 
 // Temperaturas e inocuidad (Stock RF25, EX26), con la función STK-TEMP. Un punto de control tiene rango y frecuencia; una lectura
 // fuera de rango, o un registro omitido pasada la frecuencia, alerta en el Centro de Notificaciones y deja el control "pendiente de
@@ -15,7 +16,8 @@ const ACCIONES = ['mover_mercaderia', 'egreso_vencimiento', 'retiro_lote', 'otra
 const ORIGENES = ['terminal', 'app'];
 const num = (x) => Number(x);
 
-const punto = async (id) => (await pool.query('SELECT * FROM puntos_control WHERE id = ?', [id]))[0][0] ?? null;
+// Los puntos de control, sus lecturas y las verificaciones son de cada sucursal; las listas de verificación, de todas.
+const punto = async (id) => (await pool.query('SELECT * FROM puntos_control WHERE id = ? AND sucursal_id = ?', [id, await Sucursal.id()]))[0][0] ?? null;
 
 const crearPunto = async ({ nombre, tipo = 'heladera', rango_min, rango_max, frecuencia_horas = 12 }) => {
   if (!String(nombre ?? '').trim()) throw invalida('El nombre del punto de control es obligatorio.');
@@ -23,7 +25,7 @@ const crearPunto = async ({ nombre, tipo = 'heladera', rango_min, rango_max, fre
   if (!Number.isFinite(num(rango_min)) || !Number.isFinite(num(rango_max)) || rango_min === null || rango_max === null || num(rango_min) > num(rango_max)) throw invalida('El rango aceptable necesita un mínimo y un máximo (mínimo ≤ máximo).');
   if (!(num(frecuencia_horas) > 0)) throw invalida('La frecuencia de registro debe ser mayor que cero.');
   try {
-    const [r] = await pool.query('INSERT INTO puntos_control (nombre, tipo, rango_min, rango_max, frecuencia_horas) VALUES (?, ?, ?, ?, ?)', [String(nombre).trim(), tipo, num(rango_min), num(rango_max), num(frecuencia_horas)]);
+    const [r] = await pool.query('INSERT INTO puntos_control (sucursal_id, nombre, tipo, rango_min, rango_max, frecuencia_horas) VALUES (?, ?, ?, ?, ?, ?)', [await Sucursal.id(), String(nombre).trim(), tipo, num(rango_min), num(rango_max), num(frecuencia_horas)]);
     return punto(r.insertId);
   } catch (err) {
     if (err.code === 'ER_DUP_ENTRY') throw invalida('Ya existe un punto de control con ese nombre.', 409);
@@ -36,7 +38,7 @@ const listarPuntos = async () => {
   const [filas] = await pool.query(
     `SELECT p.*, (SELECT MAX(r.created_at) FROM registros_temperatura r WHERE r.punto_id = p.id) AS ultimo_registro,
             (SELECT COUNT(*) FROM registros_temperatura r WHERE r.punto_id = p.id AND r.accion_estado = 'pendiente') AS acciones_pendientes
-     FROM puntos_control p ORDER BY p.nombre`);
+     FROM puntos_control p WHERE p.sucursal_id = ? ORDER BY p.nombre`, [await Sucursal.id()]);
   const ahora = Date.now();
   return filas.map((f) => {
     const desde = new Date(f.ultimo_registro ?? f.created_at).getTime();
@@ -59,7 +61,7 @@ const modificarPunto = async (id, c) => {
 const claveFuera = (registroId) => `temp-fuera:${registroId}`;
 const claveOmitido = (puntoId) => `temp-omitido:${puntoId}`;
 
-const registro = async (id) => (await pool.query('SELECT r.*, p.nombre AS punto FROM registros_temperatura r JOIN puntos_control p ON p.id = r.punto_id WHERE r.id = ?', [id]))[0][0] ?? null;
+const registro = async (id) => (await pool.query('SELECT r.*, p.nombre AS punto FROM registros_temperatura r JOIN puntos_control p ON p.id = r.punto_id WHERE r.id = ? AND p.sucursal_id = ?', [id, await Sucursal.id()]))[0][0] ?? null;
 
 const registrar = async (puntoId, valor, { userId, origen = 'terminal' } = {}) => {
   if (valor === null || valor === undefined || valor === '' || !Number.isFinite(num(valor))) throw invalida('El valor de la lectura es obligatorio.');
@@ -92,14 +94,14 @@ const accionCorrectiva = async (registroId, { tipo, detalle } = {}, { userId } =
 };
 
 const registros = async ({ punto_id, fuera_de_rango, pendientes, desde, hasta } = {}) => {
-  const donde = [];
-  const params = [];
+  const donde = ['p.sucursal_id = ?'];
+  const params = [await Sucursal.id()];
   if (punto_id) { donde.push('r.punto_id = ?'); params.push(punto_id); }
   if (fuera_de_rango) donde.push('r.fuera_de_rango = 1');
   if (pendientes) donde.push("r.accion_estado = 'pendiente'");
   if (desde) { donde.push('r.created_at >= ?'); params.push(`${desde} 00:00:00`); }
   if (hasta) { donde.push('r.created_at <= ?'); params.push(`${hasta} 23:59:59`); }
-  return (await pool.query(`SELECT r.*, p.nombre AS punto FROM registros_temperatura r JOIN puntos_control p ON p.id = r.punto_id ${donde.length ? `WHERE ${donde.join(' AND ')}` : ''} ORDER BY r.id DESC LIMIT 500`, params))[0];
+  return (await pool.query(`SELECT r.*, p.nombre AS punto FROM registros_temperatura r JOIN puntos_control p ON p.id = r.punto_id WHERE ${donde.join(' AND ')} ORDER BY r.id DESC LIMIT 500`, params))[0];
 };
 
 // Trabajo periódico: alerta por cada punto con el registro omitido; la alerta se cierra con la próxima lectura.
@@ -142,7 +144,7 @@ const verificar = async (listaId, respuestas, { userId, origen = 'terminal' } = 
   if (respuestas.some((r) => r.ok !== true && !String(r.observacion ?? '').trim())) throw invalida('Un ítem no cumplido exige una observación.');
   const guardadas = l.items.map((texto, i) => ({ texto, ok: respuestas[i].ok === true, observacion: respuestas[i].observacion ?? null }));
   const completa = guardadas.every((g) => g.ok);
-  const [r] = await pool.query('INSERT INTO verificaciones (lista_id, user_id, respuestas, completa, origen) VALUES (?, ?, ?, ?, ?)', [listaId, userId ?? null, JSON.stringify(guardadas), completa ? 1 : 0, origen]);
+  const [r] = await pool.query('INSERT INTO verificaciones (sucursal_id, lista_id, user_id, respuestas, completa, origen) VALUES (?, ?, ?, ?, ?, ?)', [await Sucursal.id(), listaId, userId ?? null, JSON.stringify(guardadas), completa ? 1 : 0, origen]);
   return { id: r.insertId, lista_id: listaId, completa, respuestas: guardadas };
 };
 

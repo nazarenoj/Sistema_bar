@@ -45,7 +45,7 @@ const SUCURSAL = lista(`
   recibos recibo_numeracion remitos
   comision_liquidaciones comision_ventas comision_devoluciones
   lotes lineas_costo fraccionamientos ordenes_produccion stock_ingresos ingreso_borradores tomas_inventario
-  stock_capas stock_costos stock_costo_referencia stock_pedidos_transito item_agotado etiquetas_impresas
+  stock_capas stock_costos stock_costo_referencia stock_pedidos_transito item_agotado item_reposicion_sucursal etiquetas_impresas
   cmp_pedidos cmp_pedido_recepcion_lineas cmp_devoluciones devoluciones_proveedor
   fin_destino_forma_pago fin_turnos_servicio fin_gastos fin_gastos_recurrentes
   onl_pedidos onl_zonas onl_disponibilidad onl_conectores onl_conector_eventos onl_reservas

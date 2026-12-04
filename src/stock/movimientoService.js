@@ -4,6 +4,8 @@ const Presentacion = require('../models/presentacionModel');
 const Costos = require('./costoService');
 const Compromiso = require('./compromisoService');
 const Lotes = require('./loteService');
+const Saldo = require('./saldoSucursal');
+const Sucursal = require('../sucursales/contexto');
 const { exigirLibre } = require('./tomaAlcance');
 const { idGlobal } = require('../utils/idGlobal');
 const Claves = require('../servicios/comprobanteTerceroService');
@@ -34,7 +36,11 @@ const registrar = async (conn, m) => {
   const cantidad = Number(m.cantidad);
   if (!Number.isFinite(cantidad) || cantidad === 0) throw invalido('La cantidad del movimiento no puede ser cero.');
   const fila = await itemValido(conn, m.item, true);
-  const deposito = m.deposito_id ?? (await Deposito.getPredeterminado(conn)).id;
+  const dep = m.deposito_id ? await Deposito.getById(m.deposito_id, conn) : await Deposito.getPredeterminado(conn);
+  if (!dep) throw invalido(`El depósito ${m.deposito_id} no existe.`, 404); // tampoco el de otra sucursal
+  if (m.lote_id && !(await Lotes.porId(conn, m.lote_id))) throw invalido('El lote no existe.', 404);
+  const deposito = dep.id;
+  await Saldo.aplicar(m.item.tipo, [fila], conn); // el costo promedio pondera lo que la sucursal tenía antes de este movimiento
   const id_global = await idGlobal();
   // El costo queda congelado en el movimiento (RN63). Un egreso se valoriza según el método de la instancia y consume las
   // capas de PEPS (una transferencia no cambia lo que hay: no las consume); un ingreso trae su costo.
@@ -148,9 +154,9 @@ const ingresarConClave = async ({ deposito_id, motivo, proveedor, comprobante, l
     const id_global = await idGlobal();
     try {
       await conn.query(
-        `INSERT INTO stock_ingresos (id_global, deposito_id, motivo, proveedor, comprobante_cuit, comprobante_clase, comprobante_tipo, comprobante_pto, comprobante_numero, comprobante_cae, clave_comprobante, user_id)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        [id_global, dep.id, m.codigo, proveedor ?? null, comprobante?.cuit ?? null, comprobante?.clase ?? null, comprobante?.tipo ?? null, comprobante?.punto_venta ?? null, comprobante?.numero ?? null, comprobante?.cae ?? null, reserva ? null : clave, userId ?? null]); // con la identificación de F6 la unicidad es de la clave de plataforma, que permite volver a cargar uno anulado
+        `INSERT INTO stock_ingresos (sucursal_id, id_global, deposito_id, motivo, proveedor, comprobante_cuit, comprobante_clase, comprobante_tipo, comprobante_pto, comprobante_numero, comprobante_cae, clave_comprobante, user_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [dep.sucursal_id, id_global, dep.id, m.codigo, proveedor ?? null, comprobante?.cuit ?? null, comprobante?.clase ?? null, comprobante?.tipo ?? null, comprobante?.punto_venta ?? null, comprobante?.numero ?? null, comprobante?.cae ?? null, reserva ? null : clave, userId ?? null]); // con la identificación de F6 la unicidad es de la clave de plataforma, que permite volver a cargar uno anulado
     } catch (err) {
       if (err.code === 'ER_DUP_ENTRY') throw invalido('Ese comprobante de origen ya fue registrado: un ingreso físico se registra una sola vez.', 409);
       throw err;
@@ -246,7 +252,7 @@ const transferir = async ({ origen_id, destino_id, lineas, observacion }, { user
 const corregir = async (movimientoId, observacion, { userId } = {}) => {
   if (!String(observacion ?? '').trim()) throw invalido('El motivo de la corrección es obligatorio.');
   return conTransaccion(async (conn) => {
-    const [[o]] = await conn.query('SELECT * FROM stock_movimientos WHERE id = ? FOR UPDATE', [movimientoId]);
+    const [[o]] = await conn.query(`SELECT * FROM stock_movimientos WHERE id = ? AND ${Saldo.deSucursal()} FOR UPDATE`, [movimientoId, await Sucursal.id()]);
     if (!o) throw invalido('Movimiento no encontrado.', 404);
     if (o.movimiento_original_id) throw invalido('Una corrección no se vuelve a corregir: registrá un movimiento nuevo.');
     const [[ya]] = await conn.query('SELECT id FROM stock_movimientos WHERE movimiento_original_id = ?', [o.id]);
@@ -265,27 +271,31 @@ const colItem = (tipo) => COL[tipo] ?? null;
 
 // Saldo de un ítem, sumando movimientos (en un depósito, o en todos).
 const saldo = async (item, deposito_id, conn = pool) => {
-  const [[r]] = await conn.query(`SELECT COALESCE(SUM(cantidad), 0) AS saldo FROM stock_movimientos WHERE ${COL[item.tipo]} = ? ${deposito_id ? 'AND deposito_id = ?' : ''}`, deposito_id ? [item.id, deposito_id] : [item.id]);
+  const [[r]] = await conn.query(`SELECT COALESCE(SUM(cantidad), 0) AS saldo FROM stock_movimientos WHERE ${COL[item.tipo]} = ? AND ${Saldo.deSucursal()} ${deposito_id ? 'AND deposito_id = ?' : ''}`,
+    deposito_id ? [item.id, await Sucursal.id(), deposito_id] : [item.id, await Sucursal.id()]);
   return Number(r.saldo);
 };
 
 // Existencias por ítem y depósito: físico, comprometido por ventas en curso y disponible = físico − comprometido (RF18).
 // El reservado de Ventas Online no existe sin ese módulo.
 // `depositos` (alcance): null = todos.
-const enDepositos = (donde, params, depositos) => { if (depositos) { donde.push('m.deposito_id IN (?)'); params.push(depositos.length ? depositos : [0]); } };
+const enDepositos = async (donde, params, depositos) => {
+  donde.push(Saldo.deSucursal('m.deposito_id')); params.push(await Sucursal.id());
+  if (depositos) { donde.push('m.deposito_id IN (?)'); params.push(depositos.length ? depositos : [0]); }
+};
 
 const existencias = async ({ deposito_id, tipo } = {}, depositos = null) => {
   const donde = [];
   const params = [];
-  enDepositos(donde, params, depositos);
+  await enDepositos(donde, params, depositos);
   if (deposito_id) { donde.push('m.deposito_id = ?'); params.push(deposito_id); }
-  const filtro = donde.length ? `WHERE ${donde.join(' AND ')}` : '';
+  const filtro = `WHERE ${donde.join(' AND ')}`;
   const filas = [];
   const tomados = await Compromiso.comprometidos();
   for (const t of tipo ? [tipo] : ['insumo', 'producto']) {
     const [rows] = await pool.query(
       `SELECT '${t}' AS tipo, x.id AS item_id, x.nombre, ${t === 'insumo' ? 'x.unidad' : "'unidad'"} AS unidad, d.id AS deposito_id, d.nombre AS deposito, SUM(m.cantidad) AS fisico
-       FROM stock_movimientos m JOIN ${TABLA[t]} x ON x.id = m.${COL[t]} JOIN depositos d ON d.id = m.deposito_id ${filtro ? `${filtro} AND` : 'WHERE'} m.${COL[t]} IS NOT NULL
+       FROM stock_movimientos m JOIN ${TABLA[t]} x ON x.id = m.${COL[t]} JOIN depositos d ON d.id = m.deposito_id ${filtro} AND m.${COL[t]} IS NOT NULL
        GROUP BY x.id, x.nombre, d.id, d.nombre ${t === 'insumo' ? ', x.unidad' : ''} ORDER BY x.nombre, d.nombre`, params);
     filas.push(...rows.map((r) => {
       const fisico = Number(r.fisico);
@@ -302,7 +312,7 @@ const kardex = async ({ item, deposito_id, desde, hasta }, depositos = null) => 
   const donde = [`m.${COL[item.tipo]} = ?`];
   const params = [item.id];
   if (deposito_id) { donde.push('m.deposito_id = ?'); params.push(deposito_id); }
-  enDepositos(donde, params, depositos);
+  await enDepositos(donde, params, depositos);
   const [filas] = await pool.query(
     `SELECT m.id, m.id_global, m.created_at, m.tipo, m.motivo, m.cantidad, m.costo_unitario, m.deposito_id, d.nombre AS deposito, m.documento_tipo, m.documento,
             m.movimiento_original_id, m.user_id, m.observacion, SUM(m.cantidad) OVER (ORDER BY m.id) AS saldo
@@ -317,7 +327,7 @@ const mermas = async ({ desde, hasta } = {}, depositos = null) => {
   const params = [];
   if (desde) { donde.push('m.created_at >= ?'); params.push(`${desde} 00:00:00`); }
   if (hasta) { donde.push('m.created_at <= ?'); params.push(`${hasta} 23:59:59`); }
-  enDepositos(donde, params, depositos);
+  await enDepositos(donde, params, depositos);
   const [rows] = await pool.query(
     `SELECT m.motivo, ms.nombre AS motivo_nombre, COUNT(*) AS movimientos, -SUM(m.cantidad) AS cantidad FROM stock_movimientos m JOIN motivos_stock ms ON ms.codigo = m.motivo
      WHERE ${donde.join(' AND ')} GROUP BY m.motivo, ms.nombre ORDER BY cantidad DESC`, params);

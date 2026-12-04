@@ -6,6 +6,8 @@ const requiereFuncion = require('../middleware/requiereFuncion');
 const { auditar } = require('../utils/auditar');
 
 // Venta por porción, fraccionamiento, envases por modalidad, insumos por modificador y agotados (Stock RF30, RF31, RF32, RF38).
+const Sucursal = require('../sucursales/contexto');
+
 const router = Router();
 const CONFIGURAR = requierePermiso('stock.insumos.editar');
 const manejar = (fn) => async (req, res, next) => {
@@ -32,6 +34,6 @@ router.get('/modificadores/:opcionId', requiereFuncion('VEN-MODIF'), requierePer
 router.put('/modificadores/:opcionId', requiereFuncion('VEN-MODIF'), CONFIGURAR, manejar(async (req, res) => res.json(await Porciones.fijarModificador(req.params.opcionId, req.body.lineas))));
 
 router.get('/agotados', requiereFuncion('VEN-KDS'), requierePermiso('stock.movimientos.ver'), manejar(async (req, res) =>
-  res.json((await pool.query('SELECT a.producto_id, p.nombre, a.desde FROM item_agotado a JOIN productos p ON p.id = a.producto_id ORDER BY p.nombre'))[0])));
+  res.json((await pool.query('SELECT a.producto_id, p.nombre, a.desde FROM item_agotado a JOIN productos p ON p.id = a.producto_id WHERE a.sucursal_id = ? ORDER BY p.nombre', [await Sucursal.id()]))[0])));
 
 module.exports = router;

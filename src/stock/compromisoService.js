@@ -3,6 +3,8 @@ const R = require('../reservas/servicio');
 const Deposito = require('../models/depositoModel');
 const { hojasDeLinea } = require('./lineaVentaService');
 const Lotes = require('./loteService');
+const Sucursal = require('../sucursales/contexto');
+const Saldo = require('./saldoSucursal');
 const { idGlobal } = require('../utils/idGlobal');
 
 // Compromiso de venta, "última unidad" (Stock RF36, RN59, RN60; Ventas RN63). Ventas pide, antes de confirmar, un
@@ -27,8 +29,7 @@ const comprometido = async (conn, recurso) => {
 const requerimientos = async (conn, lineas) => {
   const req = new Map();
   for (const l of lineas) {
-    const [[p]] = await conn.query('SELECT sector_id FROM productos WHERE id = ?', [l.producto_id]);
-    const dep = await Deposito.depositoDeSector(p?.sector_id ?? null, conn);
+    const dep = await Deposito.depositoDeProducto(l.producto_id, conn);
     for (const [k, q] of await hojasDeLinea(conn, { producto_id: l.producto_id, cantidad: l.cantidad, opciones: l.opciones, modalidad: l.modalidad })) {
       const [tipo, id] = k.split(':');
       const clave = recursoDe(tipo, id, dep.id);
@@ -47,8 +48,10 @@ const bloqueante = async (conn, e) => {
   return { ...e, nombre: f.nombre };
 };
 
+// Las del compromiso sobre depósitos de la sucursal: el de otra no se toca desde acá.
 const reservasDe = async (idCompromiso, conn = pool) =>
-  (await conn.query("SELECT * FROM reservas WHERE tipo = 'compromiso_stock' AND contenido LIKE ? ORDER BY creada_ms, id_reserva", [`%"compromiso":"${idCompromiso}"%`]))[0];
+  (await conn.query(`SELECT * FROM reservas WHERE tipo = 'compromiso_stock' AND contenido LIKE ? AND ${Saldo.deSucursal("SUBSTRING_INDEX(recurso, ':', -1)")} ORDER BY creada_ms, id_reserva`,
+    [`%"compromiso":"${idCompromiso}"%`, await Sucursal.id()]))[0];
 
 // Lo que no alcanza entre los ítems bloqueantes (disponible = físico − comprometido).
 const faltantes = async (bloqueantes) => {
@@ -79,8 +82,7 @@ const comprometer = async ({ idSolicitud, lineas, reemplazaA = null, userId = nu
   // Lote indicado en la línea (Ventas RF48): si no sirve, se rechaza informando el motivo para elegir otro o dejar FEFO (EX57).
   const loteNo = [];
   for (const l of lineas.filter((x) => x.lote_indicado)) {
-    const [[p]] = await pool.query('SELECT sector_id FROM productos WHERE id = ?', [l.producto_id]);
-    const dep = await Deposito.depositoDeSector(p?.sector_id ?? null, pool);
+    const dep = await Deposito.depositoDeProducto(l.producto_id, pool);
     const item = { tipo: 'producto', id: l.producto_id };
     if (!(await Lotes.controla(pool, item))) continue; // un ítem sin control de lote ignora el lote indicado
     const motivo = await Lotes.motivoNoDisponible(pool, item, dep.id, l.lote_indicado, l.cantidad);

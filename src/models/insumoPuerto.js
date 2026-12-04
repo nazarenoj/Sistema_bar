@@ -6,6 +6,7 @@ require('../stock/descuentoReceptor'); // Stock aplica los mensajes de descuento
 const Alergenos = require('../stock/alergenoService');
 const Etiquetas = require('../stock/etiquetaService');
 const Series = require('../stock/serieService');
+const Saldo = require('../stock/saldoSucursal');
 const puertos = require('../modulos/puertos');
 
 // Implementación de Stock del puerto "stock" que define Ventas (Índice B.2): el descuento de
@@ -16,6 +17,8 @@ puertos.registrar('costoInventario', { costo: (productoId) => Costos.costoArticu
 
 puertos.registrar('stock', {
   disponibilidad: async () => ({ bloqueado: false }), // el bloqueo por existencias llega con Stock C3
+  // Pone en filas de productos la existencia de la sucursal en contexto.
+  existencias: (filas, conn, clave) => Saldo.aplicar('producto', filas, conn, clave),
   recetaCambiada: (productoId, userId) => Receta.snapshot(productoId, userId),
   // Compromiso de venta (RF36): items = filas con producto_id y cantidad, en el orden de la venta.
   comprometer: async (items, ctx) => {

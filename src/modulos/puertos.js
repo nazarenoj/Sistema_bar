@@ -14,7 +14,7 @@ const PUERTOS = {
   // Ventas define; Stock implementa. La venta nunca se bloquea por falta de existencias.
   stock: {
     define: 'ventas', implementa: 'stock',
-    nula: { disponibilidad: async () => ({ bloqueado: false }), saldoInicial: async () => {}, recetaCambiada: async () => {},
+    nula: { disponibilidad: async () => ({ bloqueado: false }), saldoInicial: async () => {}, recetaCambiada: async () => {}, existencias: async (filas) => filas,
       disponibleUnidades: async () => ({ cantidad: null }), firmarCompromiso: async () => 0,
       comprometer: async () => ({ ok: true, id_compromiso: null, sin_compromiso: true }), verificar: async () => ({ ok: true }), renovarCompromiso: async () => null, liberarCompromiso: async () => 0,
       alergenosLinea: async () => ({ alergenos: [], incompletos: false, disponible: false }),

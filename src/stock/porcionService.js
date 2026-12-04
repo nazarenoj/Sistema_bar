@@ -65,8 +65,8 @@ const fraccionar = async ({ producto_id, piezas, deposito_id }, { userId } = {})
       if (e.costo_unitario === null) conCosto = false; else costoTotal += a.cantidad * e.costo_unitario;
     }
     const porciones = Number(piezas) * cfg.porciones_por_pieza;
-    const [r] = await conn.query('INSERT INTO fraccionamientos (id_global, producto_id, origen_producto_id, piezas, porciones, deposito_id, costo_porcion, user_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-      [documento, producto_id, pieza.id, piezas, porciones, dep.id, conCosto ? redondear(costoTotal / porciones) : null, userId ?? null]);
+    const [r] = await conn.query('INSERT INTO fraccionamientos (sucursal_id, id_global, producto_id, origen_producto_id, piezas, porciones, deposito_id, costo_porcion, user_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      [dep.sucursal_id, documento, producto_id, pieza.id, piezas, porciones, dep.id, conCosto ? redondear(costoTotal / porciones) : null, userId ?? null]);
     await conn.commit();
     return (await pool.query('SELECT * FROM fraccionamientos WHERE id = ?', [r.insertId]))[0][0];
   } catch (err) { await conn.rollback(); throw err; } finally { conn.release(); }

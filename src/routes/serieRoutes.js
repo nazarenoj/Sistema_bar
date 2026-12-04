@@ -29,7 +29,7 @@ router.post('/:productoId/:numero/liberar', ...GESTIONAR, manejar(async (req, re
 router.post('/:productoId/:numero/vender', ...GESTIONAR, manejar(async (req, res) => res.json(await Series.vender(pid(req), req.params.numero, req.body, { userId: req.usuario?.sub }))));
 router.post('/:productoId/:numero/devolver', ...GESTIONAR, manejar(async (req, res) => res.json(await Series.devolver(pid(req), req.params.numero, req.body, { userId: req.usuario?.sub }))));
 
-router.get('/vigentes', VER, manejar(async (req, res) => res.json(await Series.vigentes())));
+router.get('/vigentes', VER, manejar(async (req, res) => res.json(await Series.vigentes({ propias: true }))));
 router.get('/:productoId', VER, manejar(async (req, res) => res.json(await Series.listar(pid(req), req.query.estado))));
 router.get('/:productoId/:numero/historial', VER, manejar(async (req, res) => res.json(await Series.historial(pid(req), req.params.numero))));
 

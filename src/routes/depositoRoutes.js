@@ -20,6 +20,7 @@ router.get('/', VER, manejar(async (req, res) => {
 router.get('/sectores', VER, manejar(async (req, res) => res.json(await Deposito.sectores())));
 router.put('/sectores/:sectorId', EDITAR, manejar(async (req, res) => {
   const sector = Number(req.params.sectorId);
+  if (!(await Deposito.esSectorPropio(sector))) return res.status(404).json({ error: 'Sector de comanda no encontrado.' });
   if (req.body.deposito_id === null) return res.json({ sector_id: sector, quitado: await Deposito.quitarSector(sector) });
   const d = await Deposito.getById(req.body.deposito_id);
   if (!d || !d.activo) return res.status(400).json({ error: 'El depósito no existe o está inactivo.' });

@@ -6,6 +6,8 @@ const { requierePermiso } = require('../middleware/requierePermiso');
 const { auditar } = require('../utils/auditar');
 
 // Lotes y vencimiento (Stock RF20, RN06): consulta, configuración del ítem, bloqueo y merma de fin de día.
+const Sucursal = require('../sucursales/contexto');
+
 const router = Router();
 const VER = requierePermiso('stock.movimientos.ver');
 const REGISTRAR = requierePermiso('stock.movimientos.registrar');
@@ -26,7 +28,7 @@ router.get('/', VER, manejar(async (req, res) => {
   const [rows] = await pool.query(
     `SELECT l.id, l.codigo, l.fecha_elaboracion, l.fecha_vencimiento, l.bloqueado, l.motivo_bloqueo, m.deposito_id, d.nombre AS deposito, COALESCE(SUM(m.cantidad), 0) AS saldo
      FROM lotes l LEFT JOIN stock_movimientos m ON m.lote_id = l.id LEFT JOIN depositos d ON d.id = m.deposito_id
-     WHERE l.${col} = ? ${dep ? 'AND m.deposito_id = ?' : ''} GROUP BY l.id, m.deposito_id, d.nombre ORDER BY (l.fecha_vencimiento IS NULL), l.fecha_vencimiento, l.id`, dep ? [id, dep] : [id]);
+     WHERE l.${col} = ? AND l.sucursal_id = ? ${dep ? 'AND m.deposito_id = ?' : ''} GROUP BY l.id, m.deposito_id, d.nombre ORDER BY (l.fecha_vencimiento IS NULL), l.fecha_vencimiento, l.id`, dep ? [id, await Sucursal.id(), dep] : [id, await Sucursal.id()]);
   res.json(rows.map((r) => ({ ...r, saldo: Number(r.saldo), vencido: Lotes.vencido(r) })));
 }));
 
@@ -52,7 +54,7 @@ router.put('/configuracion/:tipo/:id', REGISTRAR, manejar(async (req, res) => {
 router.put('/:id/bloqueo', REGISTRAR, manejar(async (req, res) => {
   if (typeof req.body.bloqueado !== 'boolean') return res.status(400).json({ error: '"bloqueado" debe ser true o false.' });
   if (req.body.bloqueado && !String(req.body.motivo ?? '').trim()) return res.status(400).json({ error: 'El motivo del bloqueo es obligatorio.' });
-  const [r] = await pool.query('UPDATE lotes SET bloqueado = ?, motivo_bloqueo = ? WHERE id = ?', [req.body.bloqueado ? 1 : 0, req.body.bloqueado ? String(req.body.motivo).trim() : null, req.params.id]);
+  const [r] = await pool.query('UPDATE lotes SET bloqueado = ?, motivo_bloqueo = ? WHERE id = ? AND sucursal_id = ?', [req.body.bloqueado ? 1 : 0, req.body.bloqueado ? String(req.body.motivo).trim() : null, req.params.id, await Sucursal.id()]);
   if (!r.affectedRows) return res.status(404).json({ error: 'Lote no encontrado.' });
   await auditar(req, { modulo: 'stock', accion: req.body.bloqueado ? 'lote_bloqueado' : 'lote_liberado', entidad: 'lote', entidad_id: String(req.params.id), detalle: req.body.motivo });
   res.json(await Lotes.porId(pool, Number(req.params.id)));

@@ -6,6 +6,8 @@ const Lotes = require('./loteService');
 const Mov = require('./movimientoService');
 const { exigirLibre } = require('./tomaAlcance');
 const { idGlobal } = require('../utils/idGlobal');
+const Sucursal = require('../sucursales/contexto');
+const PorSucursal = require('../models/productoSucursalModel');
 
 // Producción por tanda (Stock RF10, RF11, RF23, RF24, RN15, RN37, RN72). Una orden planifica una cantidad de un elaborado (o el
 // armado de un kit), el usuario ajusta lo realmente consumido y, al confirmar, se descuentan los insumos y se ingresa el terminado
@@ -38,8 +40,8 @@ const crear = async ({ tipo = 'produccion', producto_id, cantidad, deposito_insu
     const dest = await dep(deposito_destino_id);
     const id_global = await idGlobal();
     const [r] = await conn.query(
-      `INSERT INTO ordenes_produccion (id_global, tipo, producto_id, cantidad_planificada, deposito_insumos_id, deposito_destino_id, turno, tolerancia_pct, creada_por)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`, [id_global, tipo, p.id, num(cantidad), ins, dest, turno ?? null, tolerancia_pct ?? await tolerancia(), userId ?? null]);
+      `INSERT INTO ordenes_produccion (sucursal_id, id_global, tipo, producto_id, cantidad_planificada, deposito_insumos_id, deposito_destino_id, turno, tolerancia_pct, creada_por)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, [await Sucursal.id(), id_global, tipo, p.id, num(cantidad), ins, dest, turno ?? null, tolerancia_pct ?? await tolerancia(), userId ?? null]);
     for (const [k, q] of hojas) {
       const [t, id] = k.split(':');
       await conn.query('INSERT INTO orden_consumos (orden_id, item_tipo, item_id, cantidad_teorica, cantidad_real) VALUES (?, ?, ?, ?, ?)', [r.insertId, t, Number(id), q, q]);
@@ -51,7 +53,7 @@ const crear = async ({ tipo = 'produccion', producto_id, cantidad, deposito_insu
 
 const obtener = async (id, conn = pool) => {
   const [[o]] = await conn.query(
-    `SELECT o.*, p.nombre AS producto FROM ordenes_produccion o JOIN productos p ON p.id = o.producto_id WHERE o.id = ?`, [id]);
+    `SELECT o.*, p.nombre AS producto FROM ordenes_produccion o JOIN productos p ON p.id = o.producto_id WHERE o.id = ? AND o.sucursal_id = ?`, [id, await Sucursal.id()]);
   if (!o) return null;
   const [consumos] = await conn.query(
     `SELECT c.item_tipo, c.item_id, c.cantidad_teorica, c.cantidad_real, COALESCE(i.nombre, p.nombre) AS nombre
@@ -62,7 +64,7 @@ const obtener = async (id, conn = pool) => {
 
 const listar = async ({ estado } = {}) => (await pool.query(
   `SELECT o.id, o.id_global, o.tipo, o.estado, o.producto_id, p.nombre AS producto, o.cantidad_planificada, o.cantidad_real, o.rendimiento_pct, o.turno, o.created_at
-   FROM ordenes_produccion o JOIN productos p ON p.id = o.producto_id ${estado ? 'WHERE o.estado = ?' : ''} ORDER BY o.id DESC`, estado ? [estado] : []))[0];
+   FROM ordenes_produccion o JOIN productos p ON p.id = o.producto_id WHERE o.sucursal_id = ? ${estado ? 'AND o.estado = ?' : ''} ORDER BY o.id DESC`, estado ? [await Sucursal.id(), estado] : [await Sucursal.id()]))[0];
 
 // Lo realmente consumido por ítem, antes de confirmar: [{ item_tipo, item_id, cantidad_real }].
 const ajustar = async (id, consumos) => {
@@ -83,7 +85,7 @@ const confirmar = async (id, { cantidad_real, peso_crudo, peso_final, lote_codig
   const conn = await pool.getConnection();
   try {
     await conn.beginTransaction();
-    const [[o]] = await conn.query('SELECT * FROM ordenes_produccion WHERE id = ? FOR UPDATE', [id]);
+    const [[o]] = await conn.query('SELECT * FROM ordenes_produccion WHERE id = ? AND sucursal_id = ? FOR UPDATE', [id, await Sucursal.id()]);
     if (!o) throw invalida('Orden no encontrada.', 404);
     if (o.estado !== 'borrador') throw invalida('La orden ya fue confirmada o cancelada.', 409);
     const producida = num(cantidad_real ?? o.cantidad_planificada);
@@ -137,14 +139,14 @@ const confirmar = async (id, { cantidad_real, peso_crudo, peso_final, lote_codig
 };
 
 const cancelar = async (id) => {
-  const [r] = await pool.query("UPDATE ordenes_produccion SET estado = 'cancelada' WHERE id = ? AND estado = 'borrador'", [id]);
+  const [r] = await pool.query("UPDATE ordenes_produccion SET estado = 'cancelada' WHERE id = ? AND sucursal_id = ? AND estado = 'borrador'", [id, await Sucursal.id()]);
   return r.affectedRows > 0;
 };
 
 // Rendimiento teórico vs real por producto en un período (RF23).
 const informe = async ({ desde, hasta } = {}) => {
-  const donde = ["o.estado = 'confirmada'"];
-  const params = [];
+  const donde = ['o.sucursal_id = ?', "o.estado = 'confirmada'"];
+  const params = [await Sucursal.id()];
   if (desde) { donde.push('o.confirmada_at >= ?'); params.push(`${desde} 00:00:00`); }
   if (hasta) { donde.push('o.confirmada_at <= ?'); params.push(`${hasta} 23:59:59`); }
   const [rows] = await pool.query(
@@ -157,7 +159,7 @@ const informe = async ({ desde, hasta } = {}) => {
 
 // Ficha técnica (RF24): componentes, procedimiento, rendimiento, porción, conservación, costo de receta y margen teórico.
 const fichaTecnica = async (productoId) => {
-  const [[p]] = await pool.query('SELECT id, nombre, tipo, precio, modo_produccion, costo_adicional, procedimiento, peso_porcion, conservacion, vida_util_dias FROM productos WHERE id = ?', [productoId]);
+  const [p] = await PorSucursal.aplicar((await pool.query('SELECT id, nombre, tipo, precio, modo_produccion, costo_adicional, procedimiento, peso_porcion, conservacion, vida_util_dias FROM productos WHERE id = ?', [productoId]))[0]);
   if (!p) return null;
   const receta = await Receta.obtener(productoId);
   let costo = 0;
@@ -168,7 +170,7 @@ const fichaTecnica = async (productoId) => {
     if (c.costo === null) parcial = true; else costo += q * c.costo;
   }
   costo += num(p.costo_adicional);
-  const [[r]] = await pool.query("SELECT AVG(rendimiento_pct) AS rend FROM ordenes_produccion WHERE producto_id = ? AND estado = 'confirmada'", [productoId]);
+  const [[r]] = await pool.query("SELECT AVG(rendimiento_pct) AS rend FROM ordenes_produccion WHERE sucursal_id = ? AND producto_id = ? AND estado = 'confirmada'", [await Sucursal.id(), productoId]);
   const precio = num(p.precio);
   return { producto: p, componentes: receta.lineas, rendimiento_real_pct: r.rend === null ? null : redondear(num(r.rend)),
     costo_receta: redondear(costo), costo_parcial: parcial, precio, margen_teorico: redondear(precio - costo), margen_teorico_pct: precio > 0 ? redondear((precio - costo) / precio * 100) : null };

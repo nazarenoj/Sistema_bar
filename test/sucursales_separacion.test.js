@@ -9,7 +9,7 @@ const bcrypt = require('bcryptjs');
 Object.assign(process.env, { AFIP_CUIT: '20000000001', AFIP_PUNTO_VENTA: '1', AFIP_CONDICION_IVA_EMISOR: 'monotributista' });
 const { iniciarApp } = require('./ayudas');
 
-const TOPE = 692; // cantidad de rutas pendientes: bajarlo a medida que se verifican; nunca subirlo
+const TOPE = 515; // cantidad de rutas pendientes: bajarlo a medida que se verifican; nunca subirlo
 
 // Revisadas: o solo tocan datos del cliente entero, o filtran por la sucursal de la sesión.
 const VERIFICADAS = `
@@ -217,6 +217,183 @@ GET /api/reservas/turnos/:id
 POST /api/reservas/turnos/:id/cancelar
 POST /api/reservas/turnos/:id/inscripciones
 DELETE /api/reservas/turnos/:id/inscripciones/:inscripto
+GET /api/alergenos
+POST /api/alergenos
+PUT /api/alergenos/:id/activo
+GET /api/alergenos/articulo/:id
+POST /api/alergenos/articulo/:id/quitar
+DELETE /api/alergenos/articulo/:id/quitar/:alergenoId
+GET /api/alergenos/item/:tipo/:id
+PUT /api/alergenos/item/:tipo/:id
+POST /api/alergenos/linea
+GET /api/app/buscar
+POST /api/app/mermas
+GET /api/app/stock/:tipo/:id
+POST /api/app/tomas/:id/lineas
+GET /api/depositos
+POST /api/depositos
+PUT /api/depositos/:id
+POST /api/depositos/:id/predeterminado
+GET /api/depositos/sectores
+PUT /api/depositos/sectores/:sectorId
+GET /api/equivalencias-terceros
+POST /api/equivalencias-terceros
+DELETE /api/equivalencias-terceros/:id
+POST /api/equivalencias-terceros/resolver
+POST /api/equivalencias-terceros/revisar
+PUT /api/etiquetas/articulos/:id/codigo
+POST /api/etiquetas/articulos/:id/elaborado
+POST /api/etiquetas/articulos/:id/gondola
+GET /api/etiquetas/articulos/:id/interno
+POST /api/etiquetas/articulos/:id/peso
+GET /api/etiquetas/desactualizadas
+GET /api/etiquetas/plantillas
+PUT /api/etiquetas/plantillas
+PUT /api/etiquetas/prefijo
+GET /api/etiquetas/validar/:codigo
+GET /api/insumos
+POST /api/insumos
+DELETE /api/insumos/:id
+PUT /api/insumos/:id
+GET /api/insumos/:id/configuracion
+PUT /api/insumos/:id/configuracion
+GET /api/insumos/:identifier
+POST /api/inventario/alertas/evaluar
+GET /api/inventario/diferencias
+POST /api/inventario/diferencias/ejecutar
+GET /api/inventario/reposicion
+GET /api/inventario/tomas
+POST /api/inventario/tomas
+GET /api/inventario/tomas/:id
+POST /api/inventario/tomas/:id/aprobar
+POST /api/inventario/tomas/:id/cancelar
+POST /api/inventario/tomas/:id/lineas
+GET /api/lotes
+PUT /api/lotes/:id/bloqueo
+PUT /api/lotes/configuracion/:tipo/:id
+GET /api/lotes/merma-fin-dia
+POST /api/lotes/merma-fin-dia
+GET /api/lotes/vencimientos
+GET /api/modificadores
+POST /api/modificadores
+GET /api/modificadores/:id
+PUT /api/modificadores/:id
+PUT /api/modificadores/:id/activo
+GET /api/modificadores/producto/:productoId
+GET /api/precios/actualizaciones
+POST /api/precios/actualizaciones
+GET /api/precios/actualizaciones/:idGlobal
+POST /api/precios/actualizaciones/:idGlobal/cancelar
+POST /api/precios/actualizaciones/:idGlobal/revertir
+POST /api/precios/vista-previa
+GET /api/presentaciones
+POST /api/presentaciones
+GET /api/presentaciones/:id
+PUT /api/presentaciones/:id
+POST /api/presentaciones/:id/baja
+GET /api/produccion/ficha/:productoId
+PUT /api/produccion/ficha/:productoId
+GET /api/produccion/informe
+GET /api/produccion/ordenes
+POST /api/produccion/ordenes
+GET /api/produccion/ordenes/:id
+POST /api/produccion/ordenes/:id/cancelar
+POST /api/produccion/ordenes/:id/confirmar
+PUT /api/produccion/ordenes/:id/consumos
+GET /api/productos
+POST /api/productos
+DELETE /api/productos/:id
+PUT /api/productos/:id
+GET /api/productos/:id/componentes
+PUT /api/productos/:id/componentes
+GET /api/productos/:id/insumos
+POST /api/productos/:id/insumos
+DELETE /api/productos/:id/insumos/:insumoProductoId
+PUT /api/productos/:id/insumos/:insumoProductoId
+GET /api/productos/:identifier
+GET /api/recetas/:productoId
+PUT /api/recetas/:productoId
+GET /api/recetas/:productoId/versiones
+PUT /api/reposicion-auto/items/:tipo/:id
+GET /api/reposicion-auto/sugerencia
+GET /api/series/:productoId
+POST /api/series/:productoId/:numero/comprometer
+POST /api/series/:productoId/:numero/devolver
+GET /api/series/:productoId/:numero/historial
+POST /api/series/:productoId/:numero/liberar
+POST /api/series/:productoId/:numero/vender
+PUT /api/series/:productoId/activar
+POST /api/series/:productoId/baja
+POST /api/series/:productoId/conteo
+POST /api/series/:productoId/convertir
+POST /api/series/:productoId/ingresos
+GET /api/series/vigentes
+GET /api/stock-ingresos/devoluciones-proveedor
+POST /api/stock-ingresos/devoluciones-proveedor
+GET /api/stock-ingresos/devoluciones-proveedor/:id
+POST /api/stock-ingresos/devoluciones-proveedor/:id/nota-credito
+GET /api/stock-ingresos/fotos
+POST /api/stock-ingresos/fotos
+GET /api/stock-ingresos/fotos/:id
+POST /api/stock-ingresos/fotos/:id/confirmar
+POST /api/stock-ingresos/fotos/:id/descartar
+GET /api/stock-ingresos/fotos/:id/imagen
+PUT /api/stock-ingresos/fotos/:id/lectura
+PUT /api/stock-ingresos/fotos/:id/lineas/:n
+POST /api/stock-ingresos/fotos/:id/releer
+POST /api/stock/compromisos
+DELETE /api/stock/compromisos/:id
+POST /api/stock/compromisos/:id/renovar
+GET /api/stock/configuracion/producto/:id
+PUT /api/stock/configuracion/producto/:id
+GET /api/stock/costos/:tipo/:id
+POST /api/stock/egresos
+GET /api/stock/existencias
+POST /api/stock/ingresos
+GET /api/stock/kardex
+GET /api/stock/mermas
+GET /api/stock/motivos
+POST /api/stock/motivos
+PUT /api/stock/motivos/:id
+POST /api/stock/movimientos/:id/corregir
+POST /api/stock/transferencias
+GET /api/stock/valorizado
+GET /api/stock/valuacion
+PUT /api/stock/valuacion
+GET /api/temperaturas/listas
+POST /api/temperaturas/listas
+POST /api/temperaturas/listas/:id/verificaciones
+GET /api/temperaturas/puntos
+POST /api/temperaturas/puntos
+PUT /api/temperaturas/puntos/:id
+POST /api/temperaturas/puntos/:id/registros
+GET /api/temperaturas/registros
+POST /api/temperaturas/registros/:id/accion
+GET /api/trazabilidad/lotes/:id/ascendente
+GET /api/trazabilidad/lotes/:id/descendente
+POST /api/trazabilidad/lotes/:id/retirar
+GET /api/trazabilidad/retiros
+GET /api/trazabilidad/retiros/:id
+POST /api/trazabilidad/retiros/:id/liberar
+POST /api/trazabilidad/retiros/lineas/:id/avisar
+POST /api/trazabilidad/retiros/lineas/:id/recuperar
+GET /api/venta-alergenos
+POST /api/venta-alergenos
+PUT /api/venta-alergenos/:id/activo
+GET /api/venta-alergenos/articulos/:productoId
+PUT /api/venta-alergenos/articulos/:productoId
+GET /api/venta-alergenos/menu
+PUT /api/venta-alergenos/opciones/:opcionId
+GET /api/venta-stock/agotados
+GET /api/venta-stock/envases
+PUT /api/venta-stock/envases
+DELETE /api/venta-stock/envases/:id
+GET /api/venta-stock/modificadores/:opcionId
+PUT /api/venta-stock/modificadores/:opcionId
+DELETE /api/venta-stock/porciones/:productoId
+PUT /api/venta-stock/porciones/:productoId
+POST /api/venta-stock/porciones/:productoId/fraccionar
+POST /api/venta-stock/porciones/:productoId/ingresos
 `.trim().split('\n');
 
 const ARCHIVO = path.join(__dirname, 'sucursales_rutas_pendientes.txt');
@@ -816,6 +993,320 @@ test('reservas: reservas, turnos y pedidos especiales de otra sucursal no se ven
   const generado = await bien(en2('GET', `/api/reservas/especiales/${especial.id}`));
   const [[linea]] = await pool.query('SELECT p.sucursal_id, pp.precio_unitario FROM pedidos p JOIN pedido_productos pp ON pp.pedido_id = p.id WHERE p.id = ?', [generado.pedido_id]);
   assert.deepEqual([linea.sucursal_id, Number(linea.precio_unitario)], [2, 250]);
+});
+
+test('stock: depósitos, existencias, costos, lotes, tomas, producción, inocuidad, series, etiquetas e ingresos de otra sucursal no se ven ni se tocan', async () => {
+  const como = (token) => (metodo, ruta, body, headers) => api(metodo, ruta, { token, body, headers });
+  const [en1, en2] = [como(uno), como(dos)];
+  const bien = async (promesa, estado = 200) => { const r = await promesa; assert.equal(r.status, estado, `${r.status} ${JSON.stringify(r.json)}`); return r.json; };
+  // Lo ajeno responde que no existe (o que no sirve), sin contar nada de la otra sucursal.
+  const ajenas = async (lista) => {
+    for (const [metodo, ruta, body] of lista) {
+      const r = await en1(metodo, ruta, metodo === 'GET' ? undefined : body ?? {});
+      assert.ok([400, 404, 409].includes(r.status) && !/SOLODOS/.test(JSON.stringify(r.json)), `${metodo} ${ruta} ${r.status} ${JSON.stringify(r.json)}`);
+    }
+  };
+  const sinMarca = async (...rutas) => { for (const ruta of rutas) assert.doesNotMatch(JSON.stringify(await bien(en1('GET', ruta))), /SOLODOS/, ruta); };
+  await bien(en1('POST', '/api/funciones/cambiar', { activar: ['VEN-SERIE', 'VEN-MODIF', 'VEN-KDS', 'STK-LOTES', 'STK-TRAZA', 'STK-PRODUCCION', 'STK-TEMP', 'STK-SERIE', 'STK-ETIQUETAS', 'STK-APP', 'STK-REPO-AUTO'], motivo: 'prueba' }));
+
+  // Depósitos: cada sucursal tiene los suyos y su predeterminado.
+  const [principal1] = await bien(en1('GET', '/api/depositos'));
+  const [principal2] = await bien(en2('GET', '/api/depositos'));
+  assert.notEqual(principal1.id, principal2.id);
+  await bien(en2('PUT', `/api/depositos/${principal2.id}`, { nombre: 'SOLODOS principal' }));
+  const camara = await bien(en2('POST', '/api/depositos', { nombre: 'SOLODOS cámara' }), 201);
+  await bien(en1('POST', '/api/depositos', { nombre: 'SOLODOS cámara de la uno' }), 201).then((d) => pool.query('UPDATE depositos SET nombre = ? WHERE id = ?', ['Cámara', d.id]));
+  await bien(en2('POST', `/api/depositos/${principal2.id}/predeterminado`));
+  const sector = await bien(en2('POST', '/api/sectores', { nombre: 'SOLODOS barra' }), 201);
+  await bien(en2('PUT', `/api/depositos/sectores/${sector.id}`, { deposito_id: camara.id }));
+  await sinMarca('/api/depositos');
+  assert.ok(!(await bien(en1('GET', '/api/depositos/sectores'))).some((s) => s.sector_id === sector.id || s.deposito_id === camara.id));
+  const propio = await bien(en1('POST', '/api/sectores', { nombre: 'Barra uno' }), 201);
+  await ajenas([['PUT', `/api/depositos/${camara.id}`, { nombre: 'Intruso' }], ['POST', `/api/depositos/${camara.id}/predeterminado`], ['PUT', `/api/depositos/sectores/${sector.id}`, { deposito_id: null }], ['PUT', `/api/depositos/sectores/${propio.id}`, { deposito_id: camara.id }]]);
+
+  // Existencias y costos: la ficha del insumo es una; lo que hay y lo que costó, de cada sucursal.
+  const harina = await bien(en1('POST', '/api/insumos', { nombre: 'Harina compartida', unidad: 'kg', stock: 10 }), 201);
+  const ingreso2 = await bien(en2('POST', '/api/stock/ingresos', { motivo: 'compra', proveedor: 'SOLODOS molino', lineas: [{ item: { tipo: 'insumo', id: harina.id }, cantidad: 4, costo_unitario: 20 }] }), 201);
+  const mov2 = ingreso2.movimientos[0].id;
+  const stock = async (en) => [Number((await bien(en('GET', `/api/insumos/${harina.id}`))).stock), Number((await bien(en('GET', '/api/insumos'))).find((i) => i.id === harina.id).stock)];
+  assert.deepEqual([await stock(en1), await stock(en2)], [[10, 10], [4, 4]]);
+  assert.equal(Number((await bien(en1('GET', '/api/insumos/Harina compartida')))[0].stock), 10);
+  assert.equal(Number((await bien(en2('GET', `/api/stock/costos/insumo/${harina.id}`))).costo), 20);
+  assert.notEqual(Number((await bien(en1('GET', `/api/stock/costos/insumo/${harina.id}`))).costo), 20);
+  assert.equal((await bien(en2('GET', '/api/stock/valorizado'))).total, 80);
+  await bien(en2('POST', '/api/stock/egresos', { motivo: 'rotura', observacion: 'SOLODOS rotura', lineas: [{ item: { tipo: 'insumo', id: harina.id }, cantidad: 1 }] }), 201);
+  await bien(en2('POST', '/api/stock/transferencias', { origen_id: principal2.id, destino_id: camara.id, lineas: [{ item: { tipo: 'insumo', id: harina.id }, cantidad: 1 }] }), 201);
+  await sinMarca('/api/stock/existencias', `/api/stock/kardex?item_tipo=insumo&item_id=${harina.id}`, '/api/stock/valorizado', `/api/app/stock/insumo/${harina.id}`);
+  assert.deepEqual(await bien(en1('GET', '/api/stock/mermas')), []);
+  assert.equal((await bien(en2('GET', '/api/stock/mermas'))).length, 1);
+  assert.equal(Number((await bien(en1('GET', '/api/app/buscar?q=Harina compartida')))[0].stock), 10);
+  const linea = { item: { tipo: 'insumo', id: harina.id }, cantidad: 1 };
+  await ajenas([
+    ['POST', '/api/stock/ingresos', { motivo: 'compra', deposito_id: camara.id, lineas: [linea] }], ['POST', '/api/stock/egresos', { motivo: 'rotura', observacion: 'x', deposito_id: camara.id, lineas: [linea] }],
+    ['POST', '/api/stock/transferencias', { origen_id: principal1.id, destino_id: camara.id, lineas: [linea] }], ['POST', `/api/stock/movimientos/${mov2}/corregir`, { observacion: 'x' }],
+    ['POST', '/api/app/mermas', { item: linea.item, cantidad: 1, motivo: 'rotura', observacion: 'x', deposito_id: camara.id }],
+  ]);
+  await bien(en1('POST', '/api/app/mermas', { item: linea.item, cantidad: 1, motivo: 'rotura', observacion: 'se cayó' }), 201);
+  assert.deepEqual([(await stock(en1))[0], (await stock(en2))[0]], [9, 3]);
+
+  // Mínimos por depósito, alertas y reposición.
+  await bien(en2('PUT', `/api/insumos/${harina.id}/configuracion`, { depositos: [{ deposito_id: camara.id, stock_minimo: 5, punto_reposicion: 8 }] }));
+  assert.deepEqual((await bien(en1('GET', `/api/insumos/${harina.id}/configuracion`))).depositos, []);
+  await ajenas([['PUT', `/api/insumos/${harina.id}/configuracion`, { depositos: [{ deposito_id: camara.id, stock_minimo: 0, punto_reposicion: 0 }] }]]);
+  await bien(en2('POST', '/api/inventario/alertas/evaluar'));
+  await bien(en1('POST', '/api/inventario/alertas/evaluar'));
+  await sinMarca('/api/inventario/reposicion', '/api/notificaciones');
+  assert.match(JSON.stringify(await bien(en2('GET', '/api/inventario/reposicion'))), /SOLODOS/);
+  await bien(en1('PUT', `/api/reposicion-auto/items/insumo/${harina.id}`, { plazo_entrega_dias: 2, stock_seguridad: 1 }));
+  assert.equal((await bien(en2('PUT', `/api/reposicion-auto/items/insumo/${harina.id}`, { plazo_entrega_dias: 5, solo_sucursal: true }))).plazo_entrega_dias, 5);
+  assert.equal((await bien(en1('PUT', `/api/reposicion-auto/items/insumo/${harina.id}`, {}))).plazo_entrega_dias, 2);
+  await sinMarca('/api/reposicion-auto/sugerencia');
+  await bien(en1('POST', '/api/inventario/diferencias/ejecutar', {}));
+  await sinMarca('/api/inventario/diferencias');
+
+  // Tomas de inventario.
+  const toma = await bien(en2('POST', '/api/inventario/tomas', { alcance: { deposito_id: camara.id } }), 201);
+  await sinMarca('/api/inventario/tomas');
+  assert.deepEqual(await bien(en1('GET', '/api/inventario/tomas')), []);
+  const contado = { item: linea.item, deposito_id: camara.id, cantidad: 1 };
+  await ajenas([['GET', `/api/inventario/tomas/${toma.id}`], ['POST', `/api/inventario/tomas/${toma.id}/lineas`, contado], ['POST', `/api/app/tomas/${toma.id}/lineas`, contado], ['POST', `/api/inventario/tomas/${toma.id}/aprobar`], ['POST', `/api/inventario/tomas/${toma.id}/cancelar`], ['POST', '/api/inventario/tomas', { alcance: { deposito_id: camara.id } }]]);
+  await bien(en2('POST', `/api/inventario/tomas/${toma.id}/lineas`, contado), 201);
+  assert.equal((await en2('POST', `/api/inventario/tomas/${toma.id}/aprobar`, {})).json.codigo, 'TOMA_BLOQUEADA'); // el mensaje rechazado es de la dos
+  await bien(en2('POST', `/api/inventario/tomas/${toma.id}/aprobar`, { aceptar_pendientes: 'revisado' }));
+  const toma1 = await bien(en1('POST', '/api/inventario/tomas', { alcance: { deposito_id: principal1.id } }), 201);
+  await bien(en1('POST', `/api/inventario/tomas/${toma1.id}/lineas`, { item: linea.item, deposito_id: principal1.id, cantidad: 9 }), 201);
+  await bien(en1('POST', `/api/inventario/tomas/${toma1.id}/aprobar`, {})); // lo pendiente de la otra no la frena
+
+  // Lotes y trazabilidad: el mismo código en dos sucursales son dos lotes.
+  const crema = await bien(en1('POST', '/api/insumos', { nombre: 'Crema compartida', unidad: 'l' }), 201);
+  await bien(en1('PUT', `/api/lotes/configuracion/insumo/${crema.id}`, { controla_lote: true }));
+  const hoy = new Date().toISOString().slice(0, 10);
+  const conLote = (cantidad, vence) => ({ motivo: 'compra', lineas: [{ item: { tipo: 'insumo', id: crema.id }, cantidad, lote: { codigo: 'L-1', fecha_vencimiento: vence } }] });
+  const ingresoCrema = await bien(en2('POST', '/api/stock/ingresos', { ...conLote(6, hoy), proveedor: 'SOLODOS tambo' }), 201);
+  await bien(en1('POST', '/api/stock/ingresos', conLote(2, '2031-01-01')), 201);
+  const [lote2] = await bien(en2('GET', `/api/lotes?item_tipo=insumo&item_id=${crema.id}`));
+  const lotes1 = await bien(en1('GET', `/api/lotes?item_tipo=insumo&item_id=${crema.id}`));
+  assert.deepEqual([lotes1.length, Number(lotes1[0].saldo), Number(lote2.saldo)], [1, 2, 6]);
+  assert.deepEqual([await bien(en1('GET', '/api/lotes/vencimientos')), await bien(en1('GET', '/api/lotes/merma-fin-dia'))], [[], []]);
+  assert.equal((await bien(en2('GET', '/api/lotes/vencimientos'))).length, 1);
+  await ajenas([['PUT', `/api/lotes/${lote2.id}/bloqueo`, { bloqueado: true, motivo: 'x' }], ['POST', '/api/lotes/merma-fin-dia', { lotes: [lote2.id] }], ['GET', `/api/trazabilidad/lotes/${lote2.id}/ascendente`], ['GET', `/api/trazabilidad/lotes/${lote2.id}/descendente`], ['POST', `/api/trazabilidad/lotes/${lote2.id}/retirar`, { motivo: 'x' }]]);
+  await bien(en2('GET', `/api/trazabilidad/lotes/${lote2.id}/ascendente`));
+  await bien(en2('GET', `/api/trazabilidad/lotes/${lote2.id}/descendente`));
+  const retiro = await bien(en2('POST', `/api/trazabilidad/lotes/${lote2.id}/retirar`, { motivo: 'SOLODOS retiro' }), 201);
+  const [lr] = await pool.query("INSERT INTO retiro_lineas (retiro_id, lote_id, movimiento_id, documento_tipo, documento, fecha, deposito_id, cantidad, no_confirmado) VALUES (?, ?, ?, 'venta', 'SOLODOS-V', NOW(), ?, 1, 0)", [retiro.id, lote2.id, ingresoCrema.movimientos[0].id, principal2.id]);
+  assert.deepEqual(await bien(en1('GET', '/api/trazabilidad/retiros')), []);
+  await ajenas([['GET', `/api/trazabilidad/retiros/${retiro.id}`], ['POST', `/api/trazabilidad/retiros/${retiro.id}/liberar`, { motivo: 'x' }], ['POST', `/api/trazabilidad/retiros/lineas/${lr.insertId}/avisar`], ['POST', `/api/trazabilidad/retiros/lineas/${lr.insertId}/recuperar`, { cantidad: 1 }]]);
+  await bien(en2('GET', `/api/trazabilidad/retiros/${retiro.id}`));
+  await bien(en2('POST', `/api/trazabilidad/retiros/lineas/${lr.insertId}/avisar`));
+  await bien(en2('POST', `/api/trazabilidad/retiros/lineas/${lr.insertId}/recuperar`, { cantidad: 1 }));
+  await bien(en2('POST', `/api/trazabilidad/retiros/${retiro.id}/liberar`, { motivo: 'falsa alarma' }));
+  await bien(en2('PUT', `/api/lotes/${lote2.id}/bloqueo`, { bloqueado: false }));
+  assert.ok((await bien(en2('POST', '/api/lotes/merma-fin-dia', {}), 201)).mermas.length);
+  assert.equal(Number((await bien(en1('GET', `/api/lotes?item_tipo=insumo&item_id=${crema.id}`)))[0].saldo), 2);
+
+  // Producción: la receta es compartida; la orden, de la sucursal.
+  const pan = await bien(en1('POST', '/api/productos', { nombre: 'Pan compartido', precio: 500, tipo: 'elaborado' }), 201);
+  await bien(en1('PUT', `/api/recetas/${pan.id}`, { lineas: [{ insumo_id: harina.id, cantidad_consumida: 0.5 }] }));
+  await bien(en2('GET', `/api/recetas/${pan.id}`));
+  await bien(en2('GET', `/api/recetas/${pan.id}/versiones`));
+  const orden = await bien(en2('POST', '/api/produccion/ordenes', { producto_id: pan.id, cantidad: 2 }), 201);
+  assert.deepEqual(await bien(en1('GET', '/api/produccion/ordenes')), []);
+  await ajenas([['GET', `/api/produccion/ordenes/${orden.id}`], ['PUT', `/api/produccion/ordenes/${orden.id}/consumos`, { consumos: [{ item_tipo: 'insumo', item_id: harina.id, cantidad_real: 9 }] }], ['POST', `/api/produccion/ordenes/${orden.id}/confirmar`], ['POST', `/api/produccion/ordenes/${orden.id}/cancelar`], ['POST', '/api/produccion/ordenes', { producto_id: pan.id, cantidad: 1, deposito_insumos_id: camara.id }]]);
+  await bien(en2('GET', `/api/produccion/ordenes/${orden.id}`));
+  await bien(en2('PUT', `/api/produccion/ordenes/${orden.id}/consumos`, { consumos: [{ item_tipo: 'insumo', item_id: harina.id, cantidad_real: 1 }] }));
+  await bien(en2('POST', `/api/produccion/ordenes/${orden.id}/confirmar`, {}));
+  const otra = await bien(en2('POST', '/api/produccion/ordenes', { producto_id: pan.id, cantidad: 1 }), 201);
+  await bien(en2('POST', `/api/produccion/ordenes/${otra.id}/cancelar`));
+  const existencia = async (en) => Number((await bien(en('GET', `/api/productos/${pan.id}`))).stock);
+  assert.deepEqual([await existencia(en1), await existencia(en2)], [0, 2]);
+  assert.deepEqual(await bien(en1('GET', '/api/produccion/informe')), []);
+  await bien(en2('PUT', `/api/productos/${pan.id}/sucursal`, { precio: 650 }));
+  assert.deepEqual([Number((await bien(en1('GET', `/api/produccion/ficha/${pan.id}`))).precio), Number((await bien(en2('GET', `/api/produccion/ficha/${pan.id}`))).precio)], [500, 650]);
+  await bien(en2('PUT', `/api/produccion/ficha/${pan.id}`, { procedimiento: 'Amasar' }));
+
+  // Etiquetas: la de góndola lleva el precio de la sucursal.
+  assert.equal((await bien(en1('POST', `/api/etiquetas/articulos/${pan.id}/gondola`, {}), 201)).datos.precio, '500.00');
+  assert.equal((await bien(en2('POST', `/api/etiquetas/articulos/${pan.id}/gondola`, {}), 201)).datos.precio, '650.00');
+  await bien(en2('PUT', `/api/productos/${pan.id}/sucursal`, { precio: 700 }));
+  assert.deepEqual(await bien(en1('GET', '/api/etiquetas/desactualizadas')), []);
+  assert.equal((await bien(en2('GET', '/api/etiquetas/desactualizadas'))).length, 1);
+  await bien(en2('POST', `/api/etiquetas/articulos/${pan.id}/elaborado`, {}), 201);
+  await bien(en2('PUT', '/api/etiquetas/prefijo', { prefijo: '28' }));
+  await bien(en2('PUT', `/api/etiquetas/articulos/${pan.id}/codigo`, {}));
+  const peso = await bien(en2('POST', `/api/etiquetas/articulos/${pan.id}/peso`, { peso: 250 }), 201);
+  assert.equal((await bien(en1('GET', `/api/etiquetas/validar/${peso.codigo}`))).valida, true);
+  await bien(en1('GET', `/api/etiquetas/articulos/${pan.id}/interno`));
+  await bien(en2('PUT', '/api/etiquetas/plantillas', { tipo: 'gondola', impresora: 'chica', contenido: '{{nombre}}' }));
+  await bien(en1('GET', '/api/etiquetas/plantillas'));
+
+  // Inocuidad: puntos y lecturas del local, listas compartidas.
+  const punto = await bien(en2('POST', '/api/temperaturas/puntos', { nombre: 'SOLODOS heladera', rango_min: 0, rango_max: 5 }), 201);
+  const lectura = await bien(en2('POST', `/api/temperaturas/puntos/${punto.id}/registros`, { valor: 12 }), 201);
+  assert.deepEqual([await bien(en1('GET', '/api/temperaturas/puntos')), await bien(en1('GET', '/api/temperaturas/registros'))], [[], []]);
+  await ajenas([['PUT', `/api/temperaturas/puntos/${punto.id}`, { rango_max: 9 }], ['POST', `/api/temperaturas/puntos/${punto.id}/registros`, { valor: 1 }], ['POST', `/api/temperaturas/registros/${lectura.id}/accion`, { tipo: 'otra', detalle: 'x' }]]);
+  await bien(en1('POST', '/api/temperaturas/puntos', { nombre: 'SOLODOS heladera', rango_min: 0, rango_max: 5 }), 201).then((p) => pool.query("UPDATE puntos_control SET nombre = 'Heladera' WHERE id = ?", [p.id]));
+  await bien(en2('PUT', `/api/temperaturas/puntos/${punto.id}`, { rango_max: 6 }));
+  await bien(en2('POST', `/api/temperaturas/registros/${lectura.id}/accion`, { tipo: 'otra', detalle: 'se cerró la puerta' }));
+  const control = await bien(en1('POST', '/api/temperaturas/listas', { nombre: 'Cierre', items: ['pisos'] }), 201);
+  assert.match(JSON.stringify(await bien(en2('GET', '/api/temperaturas/listas'))), /Cierre/);
+  await bien(en2('POST', `/api/temperaturas/listas/${control.id}/verificaciones`, { respuestas: [{ ok: true }] }), 201);
+  assert.equal((await pool.query('SELECT sucursal_id FROM verificaciones'))[0][0].sucursal_id, 2);
+
+  // Series: la unidad está en un depósito.
+  const molino = await bien(en1('POST', '/api/productos', { nombre: 'Molinillo', precio: 1000 }), 201);
+  await bien(en1('PUT', `/api/series/${molino.id}/activar`));
+  await bien(en2('POST', `/api/series/${molino.id}/ingresos`, { series: ['SOLODOS-S1', 'SOLODOS-S2'] }), 201);
+  await sinMarca(`/api/series/${molino.id}`, '/api/series/vigentes');
+  assert.equal((await bien(en2('GET', '/api/series/vigentes')))[0].disponibles, 2);
+  const s1 = `/api/series/${molino.id}/SOLODOS-S1`;
+  const contra = async (lista) => {
+    for (const [metodo, ruta, body] of lista) { const r = await en1(metodo, ruta, metodo === 'GET' ? undefined : body ?? {}); assert.ok([404, 409].includes(r.status), `${metodo} ${ruta} ${r.status} ${JSON.stringify(r.json)}`); }
+  };
+  await contra([['GET', `${s1}/historial`], ['POST', `${s1}/comprometer`, { id_compromiso: 'x' }], ['POST', `${s1}/liberar`], ['POST', `${s1}/vender`], ['POST', `${s1}/devolver`, { condicion: 'sin_falla' }], ['POST', `/api/series/${molino.id}/baja`, { series: ['SOLODOS-S1'], motivo: 'x' }], ['POST', `/api/series/${molino.id}/conteo`, { deposito_id: principal2.id, series: [] }]]);
+  await ajenas([['POST', `/api/series/${molino.id}/ingresos`, { series: ['S9'], deposito_id: principal2.id }]]);
+  await bien(en2('POST', `${s1}/comprometer`, { id_compromiso: 'c1' }));
+  await bien(en2('POST', `${s1}/liberar`));
+  await bien(en2('POST', `${s1}/comprometer`, { id_compromiso: 'c2' }));
+  await bien(en2('POST', `${s1}/vender`, {}));
+  await bien(en2('POST', `${s1}/devolver`, { condicion: 'sin_falla' }));
+  await bien(en2('POST', `/api/series/${molino.id}/conteo`, { deposito_id: principal2.id, series: ['SOLODOS-S1'] }));
+  await bien(en2('GET', `${s1}/historial`));
+  await bien(en2('POST', `/api/series/${molino.id}/baja`, { series: ['SOLODOS-S2'], motivo: 'golpe' }));
+  await bien(en1('POST', `/api/series/${molino.id}/convertir`));
+
+  // Ingreso por foto y devolución al proveedor.
+  const foto = await bien(en2('POST', '/api/stock-ingresos/fotos', 'imagen', { 'Content-Type': 'image/png', 'X-Nombre-Archivo': 'SOLODOS.png' }), 201);
+  assert.deepEqual(await bien(en1('GET', '/api/stock-ingresos/fotos')), []);
+  const leida = { encabezado: { proveedor: 'SOLODOS molino' }, lineas: [{ descripcion: 'harina', cantidad: 1, costo: 30 }] };
+  const f = `/api/stock-ingresos/fotos/${foto.id}`;
+  await ajenas([['GET', f], ['GET', `${f}/imagen`], ['PUT', `${f}/lectura`, leida], ['PUT', `${f}/lineas/0`, { item: linea.item }], ['POST', `${f}/releer`], ['POST', `${f}/confirmar`], ['POST', `${f}/descartar`]]);
+  await bien(en2('PUT', `${f}/lectura`, leida));
+  await bien(en2('GET', `${f}/imagen`));
+  await bien(en2('PUT', `${f}/lineas/0`, { item: linea.item }));
+  assert.equal((await en2('POST', `${f}/releer`)).status, 409);
+  await bien(en2('POST', `${f}/confirmar`, {}));
+  assert.equal((await en2('POST', `${f}/descartar`)).status, 409);
+  await ajenas([['POST', '/api/stock-ingresos/devoluciones-proveedor', { movimiento_id: mov2, cantidad: 1, motivo: 'x' }]]);
+  const devuelta = await bien(en2('POST', '/api/stock-ingresos/devoluciones-proveedor', { movimiento_id: mov2, cantidad: 0.5, motivo: 'SOLODOS húmeda' }), 201);
+  assert.deepEqual(await bien(en1('GET', '/api/stock-ingresos/devoluciones-proveedor')), []);
+  const nc = { comprobante: { cuit: '30712345671', clase: 'NC', tipo: 'A', punto_venta: 1, numero: '9' } };
+  await ajenas([['GET', `/api/stock-ingresos/devoluciones-proveedor/${devuelta.id}`], ['POST', `/api/stock-ingresos/devoluciones-proveedor/${devuelta.id}/nota-credito`, nc]]);
+  await bien(en2('GET', `/api/stock-ingresos/devoluciones-proveedor/${devuelta.id}`));
+  await bien(en2('POST', `/api/stock-ingresos/devoluciones-proveedor/${devuelta.id}/nota-credito`, nc));
+
+  // Compromisos de venta, agotados, porciones, envases y modificadores.
+  const torta = await bien(en1('POST', '/api/productos', { nombre: 'Torta compartida', precio: 100, stock: 5 }), 201);
+  await bien(en1('GET', `/api/stock/configuracion/producto/${torta.id}`));
+  await bien(en2('PUT', `/api/stock/configuracion/producto/${torta.id}`, { permite_negativo: false }));
+  assert.equal((await en2('POST', '/api/stock/compromisos', { id_solicitud: 'sep-2-a', lineas: [{ producto_id: torta.id, cantidad: 1 }] })).status, 409, 'en la dos no hay');
+  const compromiso = await bien(en1('POST', '/api/stock/compromisos', { id_solicitud: 'sep-1-a', lineas: [{ producto_id: torta.id, cantidad: 2 }] }), 201);
+  assert.equal((await en2('POST', `/api/stock/compromisos/${compromiso.id_compromiso}/renovar`)).status, 409);
+  assert.equal((await bien(en2('DELETE', `/api/stock/compromisos/${compromiso.id_compromiso}`))).liberados, 0);
+  await bien(en1('POST', `/api/stock/compromisos/${compromiso.id_compromiso}/renovar`));
+  assert.equal((await bien(en1('DELETE', `/api/stock/compromisos/${compromiso.id_compromiso}`))).liberados, 1);
+  await require('../src/stock/mantenimientoStock').vuelta(); // sin sucursal en contexto: revisa cada una
+  const agotados = async (en) => (await bien(en('GET', '/api/venta-stock/agotados'))).some((a) => a.producto_id === torta.id);
+  assert.deepEqual([await agotados(en1), await agotados(en2)], [false, true]);
+  const porcion = await bien(en1('POST', '/api/productos', { nombre: 'Porción compartida', precio: 20 }), 201);
+  await bien(en1('PUT', `/api/venta-stock/porciones/${porcion.id}`, { origen_producto_id: torta.id, porciones_por_pieza: 8, modalidad: 'fraccionamiento' }));
+  assert.equal((await en2('POST', `/api/venta-stock/porciones/${porcion.id}/fraccionar`, { piezas: 1 })).status, 409, 'las piezas de la uno no se fraccionan en la dos');
+  await bien(en1('POST', `/api/venta-stock/porciones/${porcion.id}/fraccionar`, { piezas: 1 }), 201);
+  await bien(en1('DELETE', `/api/venta-stock/porciones/${porcion.id}`), 204);
+  await bien(en1('PUT', `/api/venta-stock/porciones/${porcion.id}`, { porciones_por_pieza: 4, modalidad: 'proporcional' }));
+  await bien(en2('POST', `/api/venta-stock/porciones/${porcion.id}/ingresos`, { piezas: 1 }), 201);
+  assert.deepEqual([Number((await bien(en1('GET', `/api/productos/${porcion.id}`))).stock), Number((await bien(en2('GET', `/api/productos/${porcion.id}`))).stock)], [8, 4]);
+  await bien(en1('PUT', '/api/venta-stock/envases', { producto_id: torta.id, modalidad: 'para_llevar', insumo_id: harina.id, cantidad: 1 }));
+  const [envase] = await bien(en2('GET', '/api/venta-stock/envases'));
+  await bien(en2('DELETE', `/api/venta-stock/envases/${envase.id}`), 204);
+  await bien(en1('PUT', '/api/venta-stock/modificadores/sin-azucar', { lineas: [{ accion: 'agregar', insumo_id: harina.id, cantidad: 1 }] }));
+  await bien(en2('GET', '/api/venta-stock/modificadores/sin-azucar'));
+  await bien(en1('PUT', '/api/stock/valuacion', { metodo: 'promedio' }));
+  await bien(en2('GET', '/api/stock/valuacion'));
+  const motivo = await bien(en1('POST', '/api/stock/motivos', { codigo: 'regalo', nombre: 'Regalo', tipo: 'egreso' }), 201);
+  await bien(en2('PUT', `/api/stock/motivos/${motivo.id}`, { nombre: 'Atención' }));
+  assert.match(JSON.stringify(await bien(en1('GET', '/api/stock/motivos'))), /Atención/);
+});
+
+test('carta y definiciones de stock: lo que carga una sucursal lo ve la otra, con la existencia y el precio de cada una', async () => {
+  const como = (token) => (metodo, ruta, body, headers) => api(metodo, ruta, { token, body, headers });
+  const [en1, en2] = [como(uno), como(dos)];
+  const bien = async (promesa, estado = 200) => { const r = await promesa; assert.equal(r.status, estado, `${r.status} ${JSON.stringify(r.json)}`); return r.json; };
+
+  const azucar = await bien(en1('POST', '/api/insumos', { nombre: 'Azúcar compartida', unidad: 'kg', stock: 7 }), 201);
+  await bien(en2('PUT', `/api/insumos/${azucar.id}`, { nombre: 'Azúcar de todos', unidad: 'kg' }));
+  assert.equal(Number((await bien(en1('GET', `/api/insumos/${azucar.id}`))).stock), 7, 'editar la ficha desde la dos no cambia lo que hay en la uno');
+  const sobrante = await bien(en1('POST', '/api/insumos', { nombre: 'Insumo sin uso', unidad: 'kg' }), 201);
+  await bien(en2('DELETE', `/api/insumos/${sobrante.id}`));
+
+  // Presentaciones y equivalencias de terceros: definiciones.
+  const bolsa = await bien(en1('POST', '/api/presentaciones', { insumo_id: azucar.id, nombre: 'bolsa 10 kg', factor: 10, usos: ['compra'] }), 201);
+  assert.match(JSON.stringify(await bien(en2('GET', '/api/presentaciones'))), /bolsa 10 kg/);
+  await bien(en2('GET', `/api/presentaciones/${bolsa.id}`));
+  await bien(en2('PUT', `/api/presentaciones/${bolsa.id}`, { factor: 11 }));
+  const equivalencia = await bien(en1('POST', '/api/equivalencias-terceros', { cuit: '30712345671', descripcion: 'AZUCAR X 10', tipo_destino: 'item_stock', id_destino: azucar.id, presentacion_id: bolsa.id }), 201);
+  await bien(en2('POST', '/api/equivalencias-terceros/resolver', { cuit: '30712345671', descripcion: 'azucar x 10' }));
+  await bien(en2('GET', '/api/equivalencias-terceros'));
+  await bien(en2('POST', '/api/equivalencias-terceros/revisar', {}));
+  await bien(en2('DELETE', `/api/equivalencias-terceros/${equivalencia.id}`));
+  await bien(en2('POST', `/api/presentaciones/${bolsa.id}/baja`));
+
+  // Productos: la ficha es una; la existencia y el precio, de cada sucursal.
+  const jugo = await bien(en1('POST', '/api/productos', { nombre: 'Jugo compartido', precio: 300, stock: 6, tipo: 'combo' }), 201);
+  await bien(en2('PUT', `/api/productos/${jugo.id}/sucursal`, { precio: 350 }));
+  const ficha = async (en) => { const p = (await bien(en('GET', '/api/productos'))).find((x) => x.id === jugo.id); return [Number(p.stock), Number(p.precio)]; };
+  assert.deepEqual([await ficha(en1), await ficha(en2)], [[6, 300], [0, 350]]);
+  await bien(en2('PUT', `/api/productos/${jugo.id}`, { nombre: 'Jugo de todos', precio: 300 }));
+  assert.deepEqual([await ficha(en1), await ficha(en2)], [[6, 300], [0, 350]]);
+  const vaso = await bien(en1('POST', '/api/productos', { nombre: 'Vaso compartido', precio: 10, tipo: 'elaborado' }), 201);
+  await bien(en1('PUT', `/api/productos/${jugo.id}/componentes`, { componentes: [{ componente_id: vaso.id, cantidad: 1 }] }));
+  assert.equal((await bien(en2('GET', `/api/productos/${jugo.id}/componentes`))).length, 1);
+  await bien(en1('PUT', `/api/productos/${jugo.id}/componentes`, { componentes: [] }));
+  const linea = await bien(en1('POST', `/api/productos/${vaso.id}/insumos`, { insumo_id: azucar.id, cantidad_consumida: 0.02 }), 201);
+  const [usado] = await bien(en2('GET', `/api/productos/${vaso.id}/insumos`));
+  await bien(en2('PUT', `/api/productos/${vaso.id}/insumos/${usado.id}`, { cantidad_consumida: 0.03 }));
+  assert.ok(linea);
+  await bien(en2('DELETE', `/api/productos/${vaso.id}/insumos/${usado.id}`));
+  const efimero = await bien(en1('POST', '/api/productos', { nombre: 'Producto sin uso', precio: 1 }), 201);
+  await bien(en2('DELETE', `/api/productos/${efimero.id}`));
+
+  // Precios masivos: cambian el precio base; la sucursal que tiene el suyo lo conserva.
+  const filtro = { productos: [jugo.id] };
+  await bien(en2('POST', '/api/precios/vista-previa', { tipo: 'porcentaje', valor: 10, filtro }));
+  const alza = await bien(en2('POST', '/api/precios/actualizaciones', { tipo: 'porcentaje', valor: 10, filtro }, { 'X-ID-Solicitud': 'sep-precios-abcdefgh' }), 201);
+  assert.deepEqual([(await ficha(en1))[1], (await ficha(en2))[1]], [330, 350]);
+  assert.match(JSON.stringify(await bien(en1('GET', '/api/precios/actualizaciones'))), new RegExp(alza.id_global));
+  await bien(en1('GET', `/api/precios/actualizaciones/${alza.id_global}`));
+  await bien(en1('POST', `/api/precios/actualizaciones/${alza.id_global}/revertir`, { motivo: 'prueba' }));
+  const manana = new Date(Date.now() + 86400000).toISOString();
+  const luego = await bien(en1('POST', '/api/precios/actualizaciones', { tipo: 'porcentaje', valor: 10, filtro, vigencia_desde: manana }, { 'X-ID-Solicitud': 'sep-precios-ijklmnop' }), 201);
+  await bien(en2('POST', `/api/precios/actualizaciones/${luego.id_global}/cancelar`));
+
+  // Alérgenos (de stock y de la carta) y modificadores.
+  const sesamo = await bien(en1('POST', '/api/alergenos', { codigo: 'sesamo_sep', nombre: 'Sésamo' }), 201);
+  assert.match(JSON.stringify(await bien(en2('GET', '/api/alergenos'))), /sesamo_sep/);
+  await bien(en2('PUT', `/api/alergenos/item/insumo/${azucar.id}`, { alergenos: [{ alergeno_id: sesamo.id, tipo: 'contiene' }] }));
+  await bien(en1('GET', `/api/alergenos/item/insumo/${azucar.id}`));
+  await bien(en1('PUT', `/api/recetas/${vaso.id}`, { lineas: [{ insumo_id: azucar.id, cantidad_consumida: 0.02 }] }));
+  assert.match(JSON.stringify(await bien(en2('GET', `/api/alergenos/articulo/${vaso.id}`))), /sesamo_sep/);
+  await bien(en2('POST', `/api/alergenos/articulo/${vaso.id}/quitar`, { alergeno_id: sesamo.id, motivo: 'certificado' }));
+  await bien(en1('DELETE', `/api/alergenos/articulo/${vaso.id}/quitar/${sesamo.id}`));
+  await bien(en2('POST', '/api/alergenos/linea', { producto_id: vaso.id, opciones: [] }));
+  await bien(en2('PUT', `/api/alergenos/${sesamo.id}/activo`, { activo: false }));
+  await bien(en1('POST', '/api/funciones/cambiar', { activar: ['VEN-ALERGENOS'], motivo: 'prueba' }));
+  const grupo = await bien(en1('POST', '/api/modificadores', { nombre: 'Endulzante', aplica_a: [{ producto_id: jugo.id }], opciones: [{ nombre: 'Azúcar' }, { nombre: 'Sin' }] }), 201);
+  assert.match(JSON.stringify(await bien(en2('GET', '/api/modificadores'))), /Endulzante/);
+  await bien(en2('GET', `/api/modificadores/${grupo.id}`));
+  assert.equal((await bien(en2('GET', `/api/modificadores/producto/${jugo.id}`))).length, 1);
+  await bien(en2('PUT', `/api/modificadores/${grupo.id}`, { nombre: 'Endulzado', aplica_a: [{ producto_id: jugo.id }], opciones: grupo.opciones.map((o) => ({ id: o.id, nombre: o.nombre })) }));
+  const gluten = await bien(en1('POST', '/api/venta-alergenos', { codigo: 'sep_gluten', nombre: 'Gluten de prueba' }), 201);
+  assert.match(JSON.stringify(await bien(en2('GET', '/api/venta-alergenos'))), /sep_gluten/);
+  await bien(en2('PUT', `/api/venta-alergenos/articulos/${jugo.id}`, { alergenos: [gluten.id] }));
+  await bien(en1('GET', `/api/venta-alergenos/articulos/${jugo.id}`));
+  await bien(en2('PUT', `/api/venta-alergenos/opciones/${grupo.opciones[0].id}`, { alergenos: [gluten.id] }));
+  const menu = async (en) => (await bien(en('GET', '/api/venta-alergenos/menu'))).find((p) => p.id === jugo.id)?.precio;
+  assert.deepEqual([Number(await menu(en1)), Number(await menu(en2))], [300, 350], 'el menú lleva el precio de cada sucursal');
+  await bien(en2('PUT', `/api/venta-alergenos/${gluten.id}/activo`, { activo: false }));
+  await bien(en2('PUT', `/api/modificadores/${grupo.id}/activo`, { activo: false }));
 });
 
 test('una copia anterior a las sucursales no pisa la tabla nueva con el registro de consolidación', () => {

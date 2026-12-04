@@ -1,14 +1,18 @@
 const pool = require('../config/db');
 const Mov = require('../stock/movimientoService');
+const Saldo = require('../stock/saldoSucursal');
+
+// La ficha del insumo es de todo el cliente; su existencia, la de la sucursal en contexto.
+const deSucursal = (filas) => Saldo.aplicar('insumo', filas);
 
 const getAll = async () => {
   const [rows] = await pool.query('SELECT * FROM insumos ORDER BY id ASC');
-  return rows;
+  return deSucursal(rows);
 };
 
 const getById = async (id) => {
   const [rows] = await pool.query('SELECT * FROM insumos WHERE id = ?', [id]);
-  return rows[0] || null;
+  return (await deSucursal(rows))[0] || null;
 };
 
 const getByNombre = async (nombre) => {
@@ -16,7 +20,7 @@ const getByNombre = async (nombre) => {
     'SELECT * FROM insumos WHERE nombre LIKE ?',
     [`%${nombre}%`]
   );
-  return rows;
+  return deSucursal(rows);
 };
 
 const create = async ({ nombre, unidad, costo_unitario, stock, disponible, packaging }) => {
@@ -25,8 +29,7 @@ const create = async ({ nombre, unidad, costo_unitario, stock, disponible, packa
     [nombre, unidad, costo_unitario ?? null, 0, disponible === false ? 0 : 1, packaging ? 1 : 0]
   );
   await Mov.saldoInicial({ tipo: 'insumo', id: result.insertId }, stock ?? 0);
-  const [newRow] = await pool.query('SELECT * FROM insumos WHERE id = ?', [result.insertId]);
-  return newRow[0];
+  return getById(result.insertId);
 };
 
 // El stock no se edita a mano: cada cambio es un movimiento del libro de Stock (ver src/stock/movimientoService.js).

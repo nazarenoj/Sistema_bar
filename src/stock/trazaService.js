@@ -1,6 +1,7 @@
 const pool = require('../config/db');
 const Mov = require('./movimientoService');
 const { idGlobal } = require('../utils/idGlobal');
+const Sucursal = require('../sucursales/contexto');
 
 // Trazabilidad y retiro de lote (Stock RF21, RF42, RN73, RN83), con las funciones STK-LOTES y STK-TRAZA. La cadena sale de los
 // movimientos: una orden de producción consume lotes de insumos e ingresa un lote elaborado (mismo documento); una venta egresa un
@@ -13,7 +14,7 @@ const num = (x) => Number(x);
 
 const loteInfo = async (conn, id) => (await conn.query(
   `SELECT l.id, l.codigo, l.fecha_elaboracion, l.fecha_vencimiento, l.bloqueado, l.insumo_id, l.producto_id, COALESCE(i.nombre, p.nombre) AS item
-   FROM lotes l LEFT JOIN insumos i ON i.id = l.insumo_id LEFT JOIN productos p ON p.id = l.producto_id WHERE l.id = ?`, [id]))[0][0] ?? null;
+   FROM lotes l LEFT JOIN insumos i ON i.id = l.insumo_id LEFT JOIN productos p ON p.id = l.producto_id WHERE l.id = ? AND l.sucursal_id = ?`, [id, await Sucursal.id()]))[0][0] ?? null;
 
 // ---- Hacia arriba: de un lote elaborado a los lotes de insumos que consumió (y su proveedor) ----
 
@@ -106,7 +107,7 @@ const horasAlerta = async () => num((await pool.query("SELECT valor FROM paramet
 
 // El retiro con su alcance: lotes, resumen por lote (EX21) y líneas con el aviso vencido pasadas las horas parametrizadas (RN83).
 const obtener = async (id, conn = pool) => {
-  const [[ret]] = await conn.query('SELECT r.*, l.codigo AS lote_codigo FROM retiros_lote r JOIN lotes l ON l.id = r.lote_id WHERE r.id = ?', [id]);
+  const [[ret]] = await conn.query('SELECT r.*, l.codigo AS lote_codigo FROM retiros_lote r JOIN lotes l ON l.id = r.lote_id WHERE r.id = ? AND l.sucursal_id = ?', [id, await Sucursal.id()]);
   if (!ret) return null;
   const [lotes] = await conn.query('SELECT rl.lote_id FROM retiro_lotes rl WHERE rl.retiro_id = ?', [id]);
   const [lineas] = await conn.query(
@@ -124,10 +125,10 @@ const obtener = async (id, conn = pool) => {
 const listar = async (estado) => (await pool.query(
   `SELECT r.id, r.id_global, r.estado, r.motivo, r.incluye_derivados, r.created_at, l.codigo AS lote_codigo,
           (SELECT COUNT(*) FROM retiro_lineas li WHERE li.retiro_id = r.id) AS lineas
-   FROM retiros_lote r JOIN lotes l ON l.id = r.lote_id ${estado ? 'WHERE r.estado = ?' : ''} ORDER BY r.id DESC`, estado ? [estado] : []))[0];
+   FROM retiros_lote r JOIN lotes l ON l.id = r.lote_id WHERE l.sucursal_id = ? ${estado ? 'AND r.estado = ?' : ''} ORDER BY r.id DESC`, estado ? [await Sucursal.id(), estado] : [await Sucursal.id()]))[0];
 
 const linea = async (conn, id) => {
-  const [[li]] = await conn.query('SELECT li.*, r.estado AS retiro_estado, r.id_global AS retiro_global FROM retiro_lineas li JOIN retiros_lote r ON r.id = li.retiro_id WHERE li.id = ? FOR UPDATE', [id]);
+  const [[li]] = await conn.query('SELECT li.*, r.estado AS retiro_estado, r.id_global AS retiro_global FROM retiro_lineas li JOIN retiros_lote r ON r.id = li.retiro_id JOIN lotes l ON l.id = r.lote_id WHERE li.id = ? AND l.sucursal_id = ? FOR UPDATE', [id, await Sucursal.id()]);
   if (!li) throw invalida('Línea no encontrada.', 404);
   if (li.retiro_estado !== 'activo') throw invalida('El retiro ya fue liberado: el producto sigue las reglas de la devolución común.', 409);
   return li;
@@ -169,7 +170,7 @@ const liberar = async (id, motivo, { userId } = {}) => {
   const conn = await pool.getConnection();
   try {
     await conn.beginTransaction();
-    const [[r]] = await conn.query('SELECT * FROM retiros_lote WHERE id = ? FOR UPDATE', [id]);
+    const [[r]] = await conn.query('SELECT r.* FROM retiros_lote r JOIN lotes l ON l.id = r.lote_id WHERE r.id = ? AND l.sucursal_id = ? FOR UPDATE', [id, await Sucursal.id()]);
     if (!r) throw invalida('Retiro no encontrado.', 404);
     if (r.estado !== 'activo') throw invalida('El retiro ya fue liberado.', 409);
     await conn.query("UPDATE retiros_lote SET estado = 'liberado', liberado_motivo = ?, liberado_por = ?, liberado_at = NOW() WHERE id = ?", [String(motivo).trim(), userId ?? null, id]);

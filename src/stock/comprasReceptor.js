@@ -3,6 +3,7 @@ const M = require('../mensajeria/servicio');
 const Mov = require('./movimientoService');
 const Lotes = require('./loteService');
 const Serie = require('./serieService');
+const Sucursal = require('../sucursales/contexto');
 
 // Stock frente a Compras (Compras RF04, RF19, RF24, RN33, RN37): expone hacia abajo los ingresos «Pendientes de factura» y su detalle, y recibe como mensajes la vinculación y
 // desvinculación de un comprobante con un ingreso y la generación de un ingreso desde la factura (con sus lotes y series). Compras nunca escribe en las tablas de Stock.
@@ -10,13 +11,13 @@ const pendientesDeFactura = async ({ cuit, proveedor } = {}) => {
   const [filas] = await pool.query(
     `SELECT i.id_global, i.proveedor, i.comprobante_cuit, i.comprobante_clase, i.comprobante_tipo, i.comprobante_pto, i.comprobante_numero, i.created_at,
        (SELECT COUNT(*) FROM stock_movimientos m WHERE m.documento_tipo = 'ingreso' AND m.documento = i.id_global) AS lineas
-     FROM stock_ingresos i WHERE i.compras_comprobante IS NULL AND i.motivo = 'compra' AND (i.comprobante_cuit = ? OR i.proveedor = ?) ORDER BY i.id DESC LIMIT 200`, [cuit ?? '', proveedor ?? '']);
+     FROM stock_ingresos i WHERE i.sucursal_id = ? AND i.compras_comprobante IS NULL AND i.motivo = 'compra' AND (i.comprobante_cuit = ? OR i.proveedor = ?) ORDER BY i.id DESC LIMIT 200`, [await Sucursal.id(), cuit ?? '', proveedor ?? '']);
   return filas.map((f) => ({ ingreso_id_global: f.id_global, proveedor: f.proveedor, comprobante: f.comprobante_numero ? `${f.comprobante_clase ?? ''} ${f.comprobante_tipo ?? ''} ${f.comprobante_pto ?? ''}-${f.comprobante_numero}`.trim() : null, lineas: Number(f.lineas), fecha: f.created_at }));
 };
 
 // Lo que entró en un ingreso, por ítem, en la unidad base: la base para comparar con la factura (EX06).
 const detalle = async (idGlobal) => {
-  const [[ing]] = await pool.query('SELECT id_global, deposito_id, proveedor, comprobante_cuit, compras_comprobante FROM stock_ingresos WHERE id_global = ?', [idGlobal]);
+  const [[ing]] = await pool.query('SELECT id_global, deposito_id, proveedor, comprobante_cuit, compras_comprobante FROM stock_ingresos WHERE id_global = ? AND sucursal_id = ?', [idGlobal, await Sucursal.id()]);
   if (!ing) return null;
   const [movs] = await pool.query(
     `SELECT insumo_id, producto_id, SUM(cantidad) AS cantidad, MAX(costo_unitario) AS costo_unitario FROM stock_movimientos WHERE documento_tipo = 'ingreso' AND documento = ? GROUP BY insumo_id, producto_id`, [idGlobal]);
@@ -29,7 +30,7 @@ const controles = async (item) => ({ lote: await Lotes.controla(pool, item).catc
 const rechazo = (err) => (err && err.status && err.status < 500 && !(err instanceof M.RechazoNegocio) ? new M.RechazoNegocio(err.message) : err);
 
 M.registrarReceptor('stock', 'vincular_ingreso', async (conn, c) => {
-  const [[ing]] = await conn.query('SELECT id_global, compras_comprobante FROM stock_ingresos WHERE id_global = ? FOR UPDATE', [c.ingreso_id_global]);
+  const [[ing]] = await conn.query('SELECT id_global, compras_comprobante FROM stock_ingresos WHERE id_global = ? AND sucursal_id = ? FOR UPDATE', [c.ingreso_id_global, await Sucursal.id()]);
   if (!ing) throw new M.RechazoNegocio('El ingreso no existe.');
   if (ing.compras_comprobante && ing.compras_comprobante !== c.comprobante_id_global) throw new M.RechazoNegocio('El ingreso ya está vinculado a otra factura.'); // EX19
   await conn.query('UPDATE stock_ingresos SET compras_comprobante = ? WHERE id_global = ?', [c.comprobante_id_global, c.ingreso_id_global]);
@@ -38,7 +39,7 @@ M.registrarReceptor('stock', 'vincular_ingreso', async (conn, c) => {
 
 // La nota de credito del proveedor que Compras vinculo con una devolucion (Compras RF25): Stock marca el egreso con la nota.
 M.registrarReceptor('stock', 'nota_credito_devolucion', async (conn, c) => {
-  const [[d]] = await conn.query('SELECT id, estado FROM devoluciones_proveedor WHERE id_global = ? FOR UPDATE', [c.devolucion_id_global]);
+  const [[d]] = await conn.query('SELECT id, estado FROM devoluciones_proveedor WHERE id_global = ? AND sucursal_id = ? FOR UPDATE', [c.devolucion_id_global, await Sucursal.id()]);
   if (!d) throw new M.RechazoNegocio('La devolucion no existe.');
   if (d.estado === 'con_nc') return { ya_vinculada: true };
   await conn.query("UPDATE devoluciones_proveedor SET estado = 'con_nc', nota_credito_clave = ?, nota_credito_importe = ? WHERE id = ?", [c.clave ?? c.comprobante_id_global, c.importe ?? null, d.id]);
