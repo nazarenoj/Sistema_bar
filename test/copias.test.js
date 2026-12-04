@@ -112,6 +112,20 @@ test('Usuarios.RF12/RN14/RN15: restaurar vuelve la instancia completa, cierra se
   assert.equal(await Secuenciador.conClave({ puntoVenta: 1, tipo: 11 }, async () => 7), 7);
 });
 
+test('restaurar una copia anterior a las sucursales deja los pendientes de mensajes en la sucursal 1', async () => {
+  const t = await entrar('adm');
+  const [m] = await pool.query(
+    `INSERT INTO mensajes_integracion (id_global, id_operacion, modulo_origen, modulo_destino, tipo, doc_tipo, doc_id_global, doc_version, secuencia, ts_origen_ms, contenido, estado, proximo_intento_ms, config_version, config_instantanea)
+     VALUES ('TST01-VIEJO', 'op-viejo', 'ventas', 'stock', 'x', 'venta', 'TST01-DV', 1, 1, 0, '{}', 'rechazado', 0, 1, '[]')`);
+  // Como queda en una copia vieja: el pendiente sin sucursal.
+  const [p] = await pool.query("INSERT INTO bandeja_pendientes (mensaje_id, causa, motivo, modulo_responsable, rol_responsable, ingreso_ms, limite_ms) VALUES (?, 'rechazado', 'x', 'stock', 'encargado', 0, 0)", [m.insertId]);
+  const c = (await copiar({ clave: CLAVE }, t)).json;
+  const r = await api('POST', `/api/copias/${c.id}/restaurar`, { token: t, body: { clave: CLAVE, confirmacion: 'RESTAURAR' } });
+  assert.equal(r.status, 200, JSON.stringify(r.json));
+  const [[fila]] = await pool.query('SELECT sucursal_id FROM bandeja_pendientes WHERE id = ?', [p.insertId]);
+  assert.equal(fila.sucursal_id, 1);
+});
+
 test('Usuarios.RF11: la programación de las copias automáticas se guarda y valida sus límites', async () => {
   const [token, tokenBarista] = [await entrar('adm'), await entrar('bea')]; // la restauración anterior cerró las sesiones
   const ok = await api('PUT', '/api/copias/programacion', { token, body: { hora: 3, frecuencia_horas: 12 } });

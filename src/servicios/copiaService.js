@@ -116,6 +116,8 @@ const aplicar = async (copia, migracion) => {
     // Una copia sin empresas ni sucursales deja la 1, que es de la que son todos sus datos.
     await c.query('INSERT IGNORE INTO empresas (id) VALUES (1)');
     await c.query('INSERT IGNORE INTO sucursales (id, empresa_id) VALUES (1, 1)');
+    // Restaurar no vuelve a correr la 119: los pendientes de mensajes que vienen sin sucursal son de la 1, y sin eso no cuentan para la alerta.
+    await c.query('UPDATE bandeja_pendientes SET sucursal_id = 1 WHERE sucursal_id IS NULL AND mensaje_id IS NOT NULL');
     await c.query('SET FOREIGN_KEY_CHECKS = 1');
   } finally { await c.end(); Sucursal.invalidar(); }
 };

@@ -16,7 +16,8 @@ const crear = async ({ modulo, tipo, severidad, mensaje, roles, clave = null, de
   if (!SEVERIDADES.includes(severidad)) throw new Error(`Severidad inválida: ${severidad}`);
   const sucursal = deSucursal ? await enContexto() : null;
   if (clave) {
-    const [[abierta]] = await pool.query("SELECT id FROM notificaciones WHERE clave = ? AND sucursal_id <=> ? AND estado <> 'resuelta' LIMIT 1", [clave, sucursal]);
+    // Una general abierta con la misma clave también cuenta: las anteriores a las sucursales quedaron sin ella.
+    const [[abierta]] = await pool.query("SELECT id FROM notificaciones WHERE clave = ? AND (sucursal_id IS NULL OR sucursal_id <=> ?) AND estado <> 'resuelta' LIMIT 1", [clave, sucursal]);
     if (abierta) {
       await pool.query('UPDATE notificaciones SET ts_ms = ?, mensaje = ?, severidad = ? WHERE id = ?', [Date.now(), mensaje.slice(0, 500), severidad, abierta.id]);
       return abierta.id;

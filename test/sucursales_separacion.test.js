@@ -228,6 +228,16 @@ test('un mensaje se publica con la sucursal y su receptor corre en ella, aunque 
   assert.deepEqual(vistas, [2]);
 });
 
+test('un aviso que quedó abierto sin sucursal no se duplica al repetirse en una', async () => {
+  const Notificacion = require('../src/models/notificacionModel');
+  const [s1] = await Sucursal.todas();
+  const aviso = { modulo: 'ventas', tipo: 'x', severidad: 'media', roles: [], clave: 'abierto-antes' };
+  const viejo = await Notificacion.crear({ ...aviso, mensaje: 'antes', deSucursal: false });
+  assert.equal(await Sucursal.dentroDe(s1, () => Notificacion.crear({ ...aviso, mensaje: 'ahora' })), viejo);
+  const [filas] = await pool.query("SELECT mensaje FROM notificaciones WHERE clave = 'abierto-antes'");
+  assert.deepEqual(filas.map((f) => f.mensaje), ['ahora']);
+});
+
 test('una copia anterior a las sucursales no pisa la tabla nueva con el registro de consolidación', () => {
   const { adaptar } = require('../src/servicios/copiaService');
   const filas = [{ id: 7 }];
