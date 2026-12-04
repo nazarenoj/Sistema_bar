@@ -3,7 +3,8 @@ const M = require('../mensajeria/servicio');
 const Funciones = require('../funciones/servicio');
 const Cuentas = require('./cuentaService');
 const Recurrentes = require('./gastoRecurrenteService');
-const { invalida, r2 } = require('./comun');
+const { invalida, r2, cuentaVisible, enCuentaVisible } = require('./comun');
+const Sucursal = require('../sucursales/contexto');
 
 // Proyección de fondos (Financiero RF13): parte del saldo actual de cajas y cuentas y suma los ingresos esperados (acreditaciones pendientes, cheques en cartera, vencimientos de
 // clientes) y resta los egresos esperados (cheques propios, gastos recurrentes, vencimientos de proveedores). Los componentes cuyo módulo o función no está presente se omiten sin error.
@@ -14,12 +15,13 @@ const suma = (iso0, dias) => new Date(new Date(`${iso0}T00:00:00Z`).getTime() + 
 
 const receptorVencimientos = (origen, sentido) => async (conn, c) => {
   const version = Number(c.generado_ms ?? Date.now());
-  const [[vig]] = await conn.query('SELECT MAX(version_ms) AS v FROM fin_vencimientos_externos WHERE origen = ?', [origen]);
+  const empresa = await Sucursal.empresaId();
+  const [[vig]] = await conn.query('SELECT MAX(version_ms) AS v FROM fin_vencimientos_externos WHERE empresa_id = ? AND origen = ?', [empresa, origen]);
   if (vig?.v && Number(vig.v) >= version) return { ignorado: true, motivo: 'Hay una foto más nueva de los vencimientos.' };
-  await conn.query('DELETE FROM fin_vencimientos_externos WHERE origen = ?', [origen]);
+  await conn.query('DELETE FROM fin_vencimientos_externos WHERE empresa_id = ? AND origen = ?', [empresa, origen]);
   for (const v of c.vencimientos ?? []) {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(String(v.fecha)) || !(Number(v.importe) > 0)) throw new M.RechazoNegocio('Un vencimiento tiene fecha o importe inválidos.');
-    await conn.query('INSERT INTO fin_vencimientos_externos (origen, sentido, fecha, importe, version_ms) VALUES (?, ?, ?, ?, ?)', [origen, sentido, v.fecha, r2(v.importe), version]);
+    await conn.query('INSERT INTO fin_vencimientos_externos (empresa_id, origen, sentido, fecha, importe, version_ms) VALUES (?, ?, ?, ?, ?, ?)', [empresa, origen, sentido, v.fecha, r2(v.importe), version]);
   }
   return { vencimientos: (c.vencimientos ?? []).length };
 };
@@ -28,31 +30,34 @@ M.registrarReceptor('financiero', 'vencimientos_por_pagar', receptorVencimientos
 
 // Lo que hoy tienen las cajas y cuentas en pesos, sin contar los procesadores ni las pasarelas (su plata está en los créditos a acreditar, que se suman aparte).
 const saldoActual = async () => {
+  const v = await cuentaVisible('c');
   const [[r]] = await pool.query(
     `SELECT COALESCE(SUM(c.saldo_inicial + COALESCE(s.total, 0)), 0) AS saldo FROM fin_cuentas c LEFT JOIN (SELECT cuenta_id, SUM(importe) AS total FROM fin_movimientos GROUP BY cuenta_id) s ON s.cuenta_id = c.id
-     WHERE c.activa = 1 AND c.moneda = 'ARS' AND c.tipo NOT IN ('procesador', 'pasarela')`);
+     WHERE c.activa = 1 AND c.moneda = 'ARS' AND c.tipo NOT IN ('procesador', 'pasarela') AND ${v.sql}`, v.params);
   return r2(r.saldo);
 };
 
 const eventos = async (hasta) => {
   const out = [], componentes = [];
-  const [acr] = await pool.query("SELECT fecha_estimada, bruto, comision_estimada FROM fin_acreditaciones WHERE estado = 'pendiente' AND fecha_estimada <= ?", [hasta]);
+  const v = await enCuentaVisible('cuenta_id');
+  const empresa = await Sucursal.empresaId();
+  const [acr] = await pool.query(`SELECT fecha_estimada, bruto, comision_estimada FROM fin_acreditaciones WHERE estado = 'pendiente' AND fecha_estimada <= ? AND ${v.sql}`, [hasta, ...v.params]);
   componentes.push('acreditaciones');
   for (const a of acr) out.push({ fecha: iso(a.fecha_estimada), importe: r2(Number(a.bruto) - Number(a.comision_estimada)), fuente: 'acreditaciones' });
   if (await Funciones.estaActiva('FIN-CHEQUES')) {
     componentes.push('cheques');
-    const [ch] = await pool.query("SELECT fecha_pago, importe, origen FROM fin_cheques WHERE estado = 'en_cartera' AND moneda = 'ARS' AND fecha_pago <= ?", [hasta]);
+    const [ch] = await pool.query("SELECT fecha_pago, importe, origen FROM fin_cheques WHERE empresa_id = ? AND estado = 'en_cartera' AND moneda = 'ARS' AND fecha_pago <= ?", [empresa, hasta]);
     for (const c of ch) out.push({ fecha: iso(c.fecha_pago), importe: c.origen === 'tercero' ? Number(c.importe) : -Number(c.importe), fuente: c.origen === 'tercero' ? 'cheques_cartera' : 'cheques_propios' });
   }
   if (await Funciones.estaActiva('FIN-GASTOS-REC')) {
     componentes.push('gastos_recurrentes');
-    const [gr] = await pool.query('SELECT * FROM fin_gastos_recurrentes WHERE activo = 1');
+    const [gr] = await pool.query('SELECT * FROM fin_gastos_recurrentes WHERE activo = 1 AND sucursal_id = ?', [await Sucursal.id()]);
     for (const g of gr) {
       let f = iso(g.proxima_fecha);
       for (let i = 0; f <= hasta && i < 400; i++) { out.push({ fecha: f, importe: -Number(g.importe_estimado), fuente: 'gastos_recurrentes' }); f = Recurrentes.siguiente(f, g.periodicidad, g.dia_mes); }
     }
   }
-  const [ven] = await pool.query('SELECT origen, sentido, fecha, importe FROM fin_vencimientos_externos WHERE fecha <= ?', [hasta]);
+  const [ven] = await pool.query('SELECT origen, sentido, fecha, importe FROM fin_vencimientos_externos WHERE empresa_id = ? AND fecha <= ?', [empresa, hasta]);
   if (ven.length) componentes.push(...new Set(ven.map((v) => `vencimientos_${v.origen}`)));
   for (const v of ven) out.push({ fecha: iso(v.fecha), importe: v.sentido === 'cobrar' ? Number(v.importe) : -Number(v.importe), fuente: `vencimientos_${v.origen}` });
   return { eventos: out, componentes: [...new Set(componentes)] };
@@ -93,10 +98,11 @@ const saldoProyectado = async (dias) => {
 
 // Lo real contra lo proyectado: para períodos ya transcurridos, los ingresos y egresos efectivos de cajas y cuentas.
 const real = async ({ desde, hasta }) => {
+  const v = await cuentaVisible('c');
   const [filas] = await pool.query(
     `SELECT COALESCE(SUM(CASE WHEN m.importe > 0 THEN m.importe END), 0) AS ingresos, COALESCE(SUM(CASE WHEN m.importe < 0 THEN -m.importe END), 0) AS egresos FROM fin_movimientos m JOIN fin_cuentas c ON c.id = m.cuenta_id
-     WHERE m.moneda = 'ARS' AND c.tipo NOT IN ('procesador', 'pasarela') AND m.tipo NOT IN ('transferencia', 'compensacion') AND m.fecha_ms BETWEEN ? AND ?`,
-    [new Date(`${desde}T00:00:00`).getTime(), new Date(`${hasta}T23:59:59.999`).getTime()]);
+     WHERE ${v.sql} AND m.moneda = 'ARS' AND c.tipo NOT IN ('procesador', 'pasarela') AND m.tipo NOT IN ('transferencia', 'compensacion') AND m.fecha_ms BETWEEN ? AND ?`,
+    [...v.params, new Date(`${desde}T00:00:00`).getTime(), new Date(`${hasta}T23:59:59.999`).getTime()]);
   return { ingresos: r2(filas[0].ingresos), egresos: r2(filas[0].egresos) };
 };
 

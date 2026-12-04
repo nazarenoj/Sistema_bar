@@ -1,7 +1,7 @@
 const pool = require('../config/db');
 const Funciones = require('../funciones/servicio');
 const Cuentas = require('./cuentaService');
-const { invalida, r2, cts, movimiento } = require('./comun');
+const { invalida, r2, cts, movimiento, enCuentaVisible } = require('./comun');
 
 // Conciliación bancaria (Financiero RF09, RN12, FIN-CONCILIACION): se importa el extracto (CSV, Excel u OFX, con el formato configurable por banco) o se carga a mano; se concilia
 // en forma automática (importe, fecha ± N días y referencia) o manual (una línea contra uno o varios movimientos); lo que el sistema no tenía se registra desde el extracto; y se cierra
@@ -144,24 +144,27 @@ const cargarManual = async (cuentaId, d) => {
 
 const vistaLinea = (l) => ({ id: l.id, cuenta_id: l.cuenta_id, fecha: iso(l.fecha), importe: Number(l.importe), referencia: l.referencia, descripcion: l.descripcion, estado: l.estado, conciliacion_id: l.conciliacion_id, origen: l.origen });
 const lineaFila = async (id, db = pool) => {
-  const [[l]] = await db.query('SELECT * FROM fin_extracto_lineas WHERE id = ?', [id]);
+  const v = await enCuentaVisible('cuenta_id');
+  const [[l]] = await db.query(`SELECT * FROM fin_extracto_lineas WHERE id = ? AND ${v.sql}`, [id, ...v.params]);
   if (!l) throw invalida('Línea del extracto no encontrada.', 404);
   return l;
 };
 const exigirAbierta = (l) => { if (l.conciliacion_id) throw invalida('La línea pertenece a un período cerrado: no admite cambios.', 409, { codigo: 'PERIODO_CERRADO' }); };
 
 const listarLineas = async ({ cuentaId, estado, desde, hasta, limite = 500 } = {}) => {
-  const w = [], p = [];
+  const v = await enCuentaVisible('cuenta_id');
+  const w = [v.sql], p = [...v.params];
   if (cuentaId) { w.push('cuenta_id = ?'); p.push(Number(cuentaId)); }
   if (estado) { w.push('estado = ?'); p.push(estado); }
   if (desde) { w.push('fecha >= ?'); p.push(desde); }
   if (hasta) { w.push('fecha <= ?'); p.push(hasta); }
-  return (await pool.query(`SELECT * FROM fin_extracto_lineas ${w.length ? `WHERE ${w.join(' AND ')}` : ''} ORDER BY fecha, id LIMIT ?`, [...p, Math.min(Number(limite) || 500, 2000)]))[0].map(vistaLinea);
+  return (await pool.query(`SELECT * FROM fin_extracto_lineas WHERE ${w.join(' AND ')} ORDER BY fecha, id LIMIT ?`, [...p, Math.min(Number(limite) || 500, 2000)]))[0].map(vistaLinea);
 };
 
 // Movimientos de la cuenta que todavía no se conciliaron (para elegirlos a mano).
 const movimientosSinConciliar = async (cuentaId, { desde, hasta } = {}) => {
-  const w = ['m.cuenta_id = ?', 'v.id IS NULL'], p = [Number(cuentaId)];
+  const visible = await enCuentaVisible('m.cuenta_id');
+  const w = ['m.cuenta_id = ?', 'v.id IS NULL', visible.sql], p = [Number(cuentaId), ...visible.params];
   if (desde) { w.push('m.fecha_ms >= ?'); p.push(new Date(`${desde}T00:00:00`).getTime()); }
   if (hasta) { w.push('m.fecha_ms <= ?'); p.push(new Date(`${hasta}T23:59:59.999`).getTime()); }
   const [filas] = await pool.query(`SELECT m.id, m.tipo, m.importe, m.fecha_ms, m.referencia_externa, m.motivo FROM fin_movimientos m LEFT JOIN fin_conciliacion_vinculos v ON v.movimiento_id = m.id WHERE ${w.join(' AND ')} ORDER BY m.id LIMIT 1000`, p);
@@ -279,7 +282,10 @@ const cerrar = async (d, userId) => {
     return { id: r.insertId, cuenta_id: cuenta.id, desde: d.desde, hasta: d.hasta, saldo_extracto: saldoExtracto, saldo_conciliado: conciliado, diferencia, lineas: lineas.length };
   } catch (err) { await conn.rollback(); throw err; } finally { conn.release(); }
 };
-const cierres = async (cuentaId) => (await pool.query(`SELECT * FROM fin_conciliaciones ${cuentaId ? 'WHERE cuenta_id = ?' : ''} ORDER BY hasta DESC LIMIT 200`, cuentaId ? [Number(cuentaId)] : []))[0]
-  .map((c) => ({ id: c.id, cuenta_id: c.cuenta_id, desde: iso(c.desde), hasta: iso(c.hasta), saldo_extracto: Number(c.saldo_extracto), saldo_conciliado: Number(c.saldo_conciliado), diferencia: Number(c.diferencia), cerrada_ms: Number(c.cerrada_ms) }));
+const cierres = async (cuentaId) => {
+  const v = await enCuentaVisible('cuenta_id');
+  return (await pool.query(`SELECT * FROM fin_conciliaciones WHERE ${v.sql}${cuentaId ? ' AND cuenta_id = ?' : ''} ORDER BY hasta DESC LIMIT 200`, [...v.params, ...(cuentaId ? [Number(cuentaId)] : [])]))[0]
+    .map((c) => ({ id: c.id, cuenta_id: c.cuenta_id, desde: iso(c.desde), hasta: iso(c.hasta), saldo_extracto: Number(c.saldo_extracto), saldo_conciliado: Number(c.saldo_conciliado), diferencia: Number(c.diferencia), cerrada_ms: Number(c.cerrada_ms) }));
+};
 
 module.exports = { numero, fechaDe, importar, cargarManual, listarLineas, movimientosSinConciliar, vincular, desvincular, automatica, registrarDesdeExtracto, cerrar, cierres };

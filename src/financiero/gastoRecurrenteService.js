@@ -4,6 +4,7 @@ const Notificacion = require('../models/notificacionModel');
 const Cuentas = require('./cuentaService');
 const Gastos = require('./gastoService');
 const { invalida, r2 } = require('./comun');
+const Sucursal = require('../sucursales/contexto');
 
 // Gastos recurrentes (Financiero RF12, FIN-GASTOS-REC): alquiler, abonos y servicios con importe estimado, periodicidad y próxima fecha. Generan recordatorios en el
 // Centro de Notificaciones y alimentan el flujo de fondos (RF13). Cada período se genera una sola vez. Sin la función no hay gastos recurrentes ni recordatorios (RN27).
@@ -30,7 +31,7 @@ const vista = (r) => ({
   proxima_fecha: r.proxima_fecha instanceof Date ? r.proxima_fecha.toISOString().slice(0, 10) : r.proxima_fecha, aviso_dias: r.aviso_dias, activo: !!r.activo,
 });
 const fila = async (id) => {
-  const [[r]] = await pool.query('SELECT * FROM fin_gastos_recurrentes WHERE id = ?', [id]);
+  const [[r]] = await pool.query('SELECT * FROM fin_gastos_recurrentes WHERE id = ? AND sucursal_id = ?', [id, await Sucursal.id()]);
   if (!r) throw invalida('Gasto recurrente no encontrado.', 404);
   return r;
 };
@@ -56,7 +57,7 @@ const crear = async (d) => {
   await exigirFuncion();
   const v = await validar(d);
   try {
-    const [r] = await pool.query('INSERT INTO fin_gastos_recurrentes (nombre, categoria_id, cuenta_id, importe_estimado, periodicidad, proxima_fecha, dia_mes, aviso_dias) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', [v.nombre, v.categoriaId, v.cuentaId, v.importe, v.periodicidad, v.proxima, Number(v.proxima.slice(8)), v.aviso]);
+    const [r] = await pool.query('INSERT INTO fin_gastos_recurrentes (sucursal_id, nombre, categoria_id, cuenta_id, importe_estimado, periodicidad, proxima_fecha, dia_mes, aviso_dias) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)', [await Sucursal.id(), v.nombre, v.categoriaId, v.cuentaId, v.importe, v.periodicidad, v.proxima, Number(v.proxima.slice(8)), v.aviso]);
     return vista(await fila(r.insertId));
   } catch (err) {
     if (err.code === 'ER_DUP_ENTRY') throw invalida(`Ya existe el gasto recurrente "${v.nombre}".`, 409);
@@ -77,7 +78,7 @@ const actualizar = async (id, d) => {
   return vista(await fila(id));
 };
 // Sin la función los datos se conservan para los informes históricos, pero no se muestran como activos (RN27).
-const listar = async () => (await pool.query('SELECT * FROM fin_gastos_recurrentes ORDER BY proxima_fecha, nombre'))[0].map(vista);
+const listar = async () => (await pool.query('SELECT * FROM fin_gastos_recurrentes WHERE sucursal_id = ? ORDER BY proxima_fecha, nombre', [await Sucursal.id()]))[0].map(vista);
 
 // Paga la ocurrencia de la próxima fecha (con el importe real) y pasa a la siguiente: un período no se genera dos veces.
 const pagar = async (id, d, ctx) => {
@@ -96,7 +97,7 @@ const pagar = async (id, d, ctx) => {
 // Recordatorios en el Centro de Notificaciones: uno por gasto y fecha, que se resuelve solo al pagarse (RF12).
 const recordatorios = async (hoy = new Date().toISOString().slice(0, 10)) => {
   if (!(await Funciones.estaActiva('FIN-GASTOS-REC'))) return { emitidos: 0 };
-  const [filas] = await pool.query('SELECT * FROM fin_gastos_recurrentes WHERE activo = 1');
+  const [filas] = await pool.query('SELECT * FROM fin_gastos_recurrentes WHERE activo = 1 AND sucursal_id = ?', [await Sucursal.id()]);
   let emitidos = 0;
   for (const r of filas) {
     const fecha = r.proxima_fecha instanceof Date ? r.proxima_fecha.toISOString().slice(0, 10) : r.proxima_fecha;

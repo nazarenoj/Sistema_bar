@@ -49,6 +49,15 @@ Solo lo que falta de verdad. Lo resuelto está en el historial de commits y en `
 - **Copia hacia Casa Central:** el paquete de stock sigue sumando todo; se quita en la Etapa 8.
 - **Tienda online:** la disponibilidad todavía no es por sucursal (Etapa 7).
 
+## Base única: lo que dejó la Etapa 4
+
+- **Informes financieros:** muestran las cajas de la sucursal y las cuentas de la empresa (el banco trae los movimientos de todas sus sucursales). El filtro «sucursal / todas» es de la Etapa 8.
+- **Rol de una sola sucursal:** no ve acreditaciones, liquidaciones, cheques ni conciliación (son de la empresa) y paga gastos solo desde sus cajas; la pantalla muestra el aviso de permiso, no oculta la sección.
+- **Vencimientos que mandan Clientes y Compras** a la proyección: incluyen todas las empresas hasta la Etapa 5.
+- **Tienda online:** al cobrar elige la caja de una terminal y suma las comisiones de plataforma sin distinguir sucursal ni empresa (Etapa 7).
+- **Copia hacia Casa Central:** el paquete financiero sigue sumando todo; se quita en la Etapa 8.
+- **Devolver efectivo en otra sucursal:** sale de la caja del local donde se devuelve.
+
 ## Para correr las pruebas
 
 - Con la misma zona horaria que la base: sin `TZ=UTC` si MySQL corre en hora local. Después de las 21:00 hora de Argentina conviene volver a correr la suite.

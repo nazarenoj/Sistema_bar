@@ -2,6 +2,7 @@ const pool = require('../config/db');
 const M = require('../mensajeria/servicio');
 const Cuentas = require('./cuentaService');
 const { invalida, r2 } = require('./comun');
+const Sucursal = require('../sucursales/contexto');
 
 // Qué formas de pago llegan a una caja o cuenta (Financiero RF02). Algunas no mueven fondos: el cobro a cuenta corriente es una deuda del
 // cliente (Clientes) y el vale o gift card es un canje, no un ingreso (Ventas RN77).
@@ -11,7 +12,7 @@ const listar = async () => {
   const [filas] = await pool.query(
     `SELECT d.*, f.nombre AS forma_nombre, f.moneda AS forma_moneda, c.nombre AS cuenta_nombre, c.tipo AS cuenta_tipo, c.moneda AS cuenta_moneda, t.nombre AS terminal_nombre
      FROM fin_destino_forma_pago d JOIN formas_pago f ON f.codigo = d.forma_codigo LEFT JOIN fin_cuentas c ON c.id = d.cuenta_id LEFT JOIN terminales t ON t.id = d.terminal_id
-     ORDER BY f.orden, d.terminal_clave`);
+     WHERE d.sucursal_id = ? ORDER BY f.orden, d.terminal_clave`, [await Sucursal.id()]);
   return filas.map((d) => ({
     id: d.id, forma: d.forma_codigo, forma_nombre: d.forma_nombre, terminal_id: d.terminal_id, terminal_nombre: d.terminal_nombre, modo: d.modo, cuenta_id: d.cuenta_id,
     cuenta_nombre: d.cuenta_nombre, plazo_acreditacion_dias: d.plazo_acreditacion_dias, comision_pct: Number(d.comision_pct),
@@ -22,7 +23,7 @@ const listar = async () => {
 const sinDestino = async () => {
   const [filas] = await pool.query(
     `SELECT f.codigo, f.nombre FROM formas_pago f WHERE f.activa = 1 AND f.codigo NOT IN ('cuenta_corriente', 'vale')
-     AND NOT EXISTS (SELECT 1 FROM fin_destino_forma_pago d WHERE d.forma_codigo = f.codigo) ORDER BY f.orden`);
+     AND NOT EXISTS (SELECT 1 FROM fin_destino_forma_pago d WHERE d.forma_codigo = f.codigo AND d.sucursal_id = ?) ORDER BY f.orden`, [await Sucursal.id()]);
   return filas;
 };
 
@@ -35,7 +36,7 @@ const asignar = async (d) => {
   if (!['cuenta', 'caja_del_turno'].includes(modo)) throw invalida('El modo debe ser "cuenta" o "caja_del_turno".');
   let terminalId = d.terminal_id ?? null;
   if (terminalId !== null) {
-    const [[t]] = await pool.query('SELECT id FROM terminales WHERE id = ?', [Number(terminalId)]);
+    const [[t]] = await pool.query('SELECT id FROM terminales WHERE id = ? AND sucursal_id = ?', [Number(terminalId), await Sucursal.id()]);
     if (!t) throw invalida('La terminal indicada no existe.', 404);
     terminalId = Number(terminalId);
   }
@@ -54,14 +55,14 @@ const asignar = async (d) => {
   if (!Number.isInteger(plazo) || plazo < 0 || plazo > 90) throw invalida('El plazo de acreditación son entre 0 y 90 días.');
   if (!(comision >= 0 && comision <= 100)) throw invalida('La comisión estimada es un porcentaje entre 0 y 100.');
   await pool.query(
-    `INSERT INTO fin_destino_forma_pago (forma_codigo, terminal_id, terminal_clave, modo, cuenta_id, plazo_acreditacion_dias, comision_pct) VALUES (?, ?, ?, ?, ?, ?, ?)
+    `INSERT INTO fin_destino_forma_pago (sucursal_id, forma_codigo, terminal_id, terminal_clave, modo, cuenta_id, plazo_acreditacion_dias, comision_pct) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
      ON DUPLICATE KEY UPDATE modo = VALUES(modo), cuenta_id = VALUES(cuenta_id), plazo_acreditacion_dias = VALUES(plazo_acreditacion_dias), comision_pct = VALUES(comision_pct)`,
-    [forma, terminalId, terminalId ?? 0, modo, cuentaId, plazo, comision]);
+    [await Sucursal.id(), forma, terminalId, terminalId ?? 0, modo, cuentaId, plazo, comision]);
   return (await listar()).find((x) => x.forma === forma && (x.terminal_id ?? null) === terminalId);
 };
 
 const quitar = async (id) => {
-  const [r] = await pool.query('DELETE FROM fin_destino_forma_pago WHERE id = ?', [id]);
+  const [r] = await pool.query('DELETE FROM fin_destino_forma_pago WHERE id = ? AND sucursal_id = ?', [id, await Sucursal.id()]);
   if (!r.affectedRows) throw invalida('Destino no encontrado.', 404);
   return { eliminado: true };
 };
@@ -69,7 +70,7 @@ const quitar = async (id) => {
 // A qué caja o cuenta va el cobro de una forma de pago hecho en una terminal. La regla de la terminal manda sobre la general (RF02).
 // Un error de negocio rechaza el mensaje, sin reintento (RN32, EX23).
 const resolver = async (db, forma, terminalId) => {
-  const [reglas] = await db.query('SELECT * FROM fin_destino_forma_pago WHERE forma_codigo = ? AND (terminal_clave = ? OR terminal_clave = 0) ORDER BY terminal_clave DESC', [forma, terminalId ?? 0]);
+  const [reglas] = await db.query('SELECT * FROM fin_destino_forma_pago WHERE sucursal_id = ? AND forma_codigo = ? AND (terminal_clave = ? OR terminal_clave = 0) ORDER BY terminal_clave DESC', [await Sucursal.id(), forma, terminalId ?? 0]);
   const regla = reglas[0];
   if (!regla) throw new M.RechazoNegocio(`La forma de pago "${forma}" no tiene caja o cuenta de destino.`);
   let cuenta;

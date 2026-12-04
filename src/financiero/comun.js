@@ -1,11 +1,23 @@
 // Piezas comunes de Financiero: el error de negocio, el redondeo a centavos y el registro de un movimiento de fondos.
 const { idGlobal } = require('../utils/idGlobal');
+const Sucursal = require('../sucursales/contexto');
 
 class FinInvalido extends Error {}
 const invalida = (mensaje, status = 400, extra = {}) => Object.assign(new FinInvalido(mensaje), { status, ...extra });
 
 const r2 = (x) => Math.round(Number(x) * 100) / 100;
 const cts = (x) => Math.round(Number(x) * 100);
+
+// Base única por cliente: las cajas son de su sucursal; los bancos, billeteras y procesadores, de la empresa (los ven todas sus sucursales).
+const cuentaVisible = async (a = 'c') => {
+  const s = await Sucursal.exigida();
+  return { sql: `${a}.empresa_id = ? AND (${a}.tipo NOT LIKE 'caja%' OR ${a}.sucursal_id = ?)`, params: [s.empresa_id, s.id] };
+};
+// La misma condición sobre una columna que apunta a una caja o cuenta.
+const enCuentaVisible = async (columna) => {
+  const v = await cuentaVisible('cv');
+  return { sql: `${columna} IN (SELECT cv.id FROM fin_cuentas cv WHERE ${v.sql})`, params: v.params };
+};
 
 // Manejador común de las rutas: un error de negocio responde con su estado y código; lo demás lo atiende el errorHandler.
 const manejar = (fn) => async (req, res, next) => {
@@ -34,4 +46,4 @@ const puede = async (req, permiso) => {
   return (await permisosDe(req)).niveles[permiso] === 'permitido';
 };
 
-module.exports = { FinInvalido, invalida, r2, cts, manejar, movimiento, puede };
+module.exports = { FinInvalido, invalida, r2, cts, manejar, movimiento, puede, cuentaVisible, enCuentaVisible };

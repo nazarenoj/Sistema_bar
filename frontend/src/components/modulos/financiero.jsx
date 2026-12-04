@@ -140,7 +140,9 @@ const TABS = [
         { titulo: 'Desvincular', permiso: 'financiero.conciliar', ruta: (f) => `${B}/conciliacion/lineas/${f.id}/desvincular`, mostrar: (f) => f.estado === 'conciliada' }] },
     { id: 'divisas', titulo: 'Divisas', ruta: `${B}/divisas/operaciones`, permiso: 'financiero.informes.ver',
       crear: { titulo: 'Compra o venta de divisa', ruta: `${B}/divisas/operaciones`, permiso: 'financiero.divisas.operar', campos: [
-        cuenta('origen_id', 'Cuenta que entrega'), cuenta('destino_id', 'Cuenta que recibe'), importe({ etiqueta: 'Importe que entrega' }), { k: 'cotizacion', etiqueta: 'Cotización', tipo: 'number', requerido: true },
+        { k: 'tipo', etiqueta: 'Operación', tipo: 'select', requerido: true, opciones: [['compra', 'Compra de moneda extranjera'], ['venta', 'Venta de moneda extranjera']] },
+        cuenta('origen_id', 'Cuenta que entrega'), cuenta('destino_id', 'Cuenta que recibe'), { k: 'importe_divisa', etiqueta: 'Importe en moneda extranjera', tipo: 'number', requerido: true }, { k: 'cotizacion', etiqueta: 'Cotización', tipo: 'number', requerido: true },
+        { k: 'motivo', etiqueta: 'Motivo', requerido: true, ancho: 'completo' },
       ] } },
     { id: 'saldos', titulo: 'Saldos', ruta: `${B}/informes/saldos`, permiso: 'financiero.saldos.ver' },
     { id: 'flujo', titulo: 'Flujo de fondos', ruta: `${B}/informes/flujo`, permiso: 'financiero.informes.ver', filas: (d) => d.filas ?? [],

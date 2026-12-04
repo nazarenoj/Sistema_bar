@@ -9,7 +9,7 @@ const bcrypt = require('bcryptjs');
 Object.assign(process.env, { AFIP_CUIT: '20000000001', AFIP_PUNTO_VENTA: '1', AFIP_CONDICION_IVA_EMISOR: 'monotributista' });
 const { iniciarApp } = require('./ayudas');
 
-const TOPE = 515; // cantidad de rutas pendientes: bajarlo a medida que se verifican; nunca subirlo
+const TOPE = 420; // cantidad de rutas pendientes: bajarlo a medida que se verifican; nunca subirlo
 
 // Revisadas: o solo tocan datos del cliente entero, o filtran por la sucursal de la sesión.
 const VERIFICADAS = `
@@ -394,6 +394,101 @@ DELETE /api/venta-stock/porciones/:productoId
 PUT /api/venta-stock/porciones/:productoId
 POST /api/venta-stock/porciones/:productoId/fraccionar
 POST /api/venta-stock/porciones/:productoId/ingresos
+GET /api/financiero/acreditaciones
+GET /api/financiero/categorias
+POST /api/financiero/categorias
+PUT /api/financiero/categorias/:id
+GET /api/financiero/cheques
+POST /api/financiero/cheques
+GET /api/financiero/cheques/:id
+POST /api/financiero/cheques/:id/acreditar
+POST /api/financiero/cheques/:id/anular
+POST /api/financiero/cheques/:id/depositar
+POST /api/financiero/cheques/:id/endosar
+POST /api/financiero/cheques/:id/rechazar
+POST /api/financiero/conciliacion/automatica
+GET /api/financiero/conciliacion/cierres
+POST /api/financiero/conciliacion/cierres
+POST /api/financiero/conciliacion/lineas/:id/desvincular
+POST /api/financiero/conciliacion/lineas/:id/registrar
+POST /api/financiero/conciliacion/lineas/:id/vincular
+GET /api/financiero/config
+PUT /api/financiero/config
+GET /api/financiero/cuentas
+POST /api/financiero/cuentas
+DELETE /api/financiero/cuentas/:id
+GET /api/financiero/cuentas/:id
+PUT /api/financiero/cuentas/:id
+POST /api/financiero/cuentas/:id/activar
+POST /api/financiero/cuentas/:id/desactivar
+GET /api/financiero/destinos
+PUT /api/financiero/destinos
+DELETE /api/financiero/destinos/:id
+GET /api/financiero/divisas/operaciones
+POST /api/financiero/divisas/operaciones
+POST /api/financiero/extractos/importar
+GET /api/financiero/extractos/lineas
+POST /api/financiero/extractos/lineas
+GET /api/financiero/extractos/movimientos-sin-conciliar
+GET /api/financiero/gastos
+POST /api/financiero/gastos
+GET /api/financiero/gastos-recurrentes
+POST /api/financiero/gastos-recurrentes
+PUT /api/financiero/gastos-recurrentes/:id
+POST /api/financiero/gastos-recurrentes/:id/pagar
+POST /api/financiero/gastos-recurrentes/recordatorios
+GET /api/financiero/gastos/:id
+GET /api/financiero/gastos/:id/adjunto
+POST /api/financiero/gastos/:id/adjunto
+POST /api/financiero/gastos/:id/anular
+POST /api/financiero/gastos/:id/confirmar
+POST /api/financiero/gastos/foto
+GET /api/financiero/informes/balance
+GET /api/financiero/informes/flujo
+GET /api/financiero/informes/movimientos
+GET /api/financiero/informes/real-vs-proyectado
+GET /api/financiero/informes/saldos
+GET /api/financiero/informes/turnos
+GET /api/financiero/informes/valuacion
+GET /api/financiero/liquidaciones
+POST /api/financiero/liquidaciones
+GET /api/financiero/liquidaciones/:id
+GET /api/financiero/movimientos
+POST /api/financiero/movimientos/:id/ratificar
+GET /api/financiero/plataformas/comisiones
+GET /api/financiero/plataformas/liquidaciones
+POST /api/financiero/plataformas/liquidaciones/:id/resolver
+GET /api/financiero/transferencias
+POST /api/financiero/transferencias
+GET /api/financiero/turnos
+POST /api/financiero/turnos
+GET /api/financiero/turnos-servicio
+POST /api/financiero/turnos-servicio
+PUT /api/financiero/turnos-servicio/:id
+GET /api/financiero/turnos/:id
+POST /api/financiero/turnos/:id/arqueos
+POST /api/financiero/turnos/:id/cerrar
+GET /api/financiero/turnos/:id/cierre
+GET /api/financiero/turnos/:id/cierre/imprimir
+GET /api/financiero/turnos/:id/cierres
+POST /api/financiero/turnos/:id/movimientos
+GET /api/financiero/turnos/:id/pendientes
+POST /api/financiero/turnos/:id/reabrir
+GET /api/financiero/turnos/:id/reaperturas
+GET /api/financiero/turnos/abierto
+GET /api/formas-pago
+POST /api/formas-pago
+PUT /api/formas-pago/:id
+GET /api/monedas
+POST /api/monedas
+PUT /api/monedas/:codigo/activa
+PUT /api/monedas/:codigo/automatica
+GET /api/monedas/banco
+GET /api/monedas/cotizaciones
+POST /api/monedas/cotizaciones
+GET /api/monedas/cotizaciones/vigente
+GET /api/monedas/fuentes
+POST /api/monedas/fuentes/actualizar
 `.trim().split('\n');
 
 const ARCHIVO = path.join(__dirname, 'sucursales_rutas_pendientes.txt');
@@ -1307,6 +1402,239 @@ test('carta y definiciones de stock: lo que carga una sucursal lo ve la otra, co
   assert.deepEqual([Number(await menu(en1)), Number(await menu(en2))], [300, 350], 'el menú lleva el precio de cada sucursal');
   await bien(en2('PUT', `/api/venta-alergenos/${gluten.id}/activo`, { activo: false }));
   await bien(en2('PUT', `/api/modificadores/${grupo.id}/activo`, { activo: false }));
+});
+
+test('financiero: cajas, turnos, destinos y gastos de cada sucursal; bancos, cheques, divisas y plataformas de cada empresa', async () => {
+  const como = (token) => (metodo, ruta, body, headers) => api(metodo, ruta, { token, body, headers });
+  const bien = async (promesa, estado = 200) => { const r = await promesa; assert.equal(r.status, estado, `${r.status} ${JSON.stringify(r.json)}`); return r.json; };
+  const { esperarMensajes } = require('./ayudas');
+  const hoy = new Date().toISOString().slice(0, 10);
+  let n = 0;
+  const clave = () => ({ 'X-ID-Solicitud': `fin-sep-${++n}-abcdefgh` });
+  // La 2 y la 3 son del mismo CUIT; la 1, de otro.
+  await pool.query("INSERT IGNORE INTO sucursales (id, empresa_id, codigo, nombre) VALUES (3, 2, 'SUC03', 'MARCA2 Norte')");
+  Sucursal.invalidar();
+  const [en1, en2, en3] = [como(uno), como(dos), como((await login('admin', { sucursal_id: 3 })).json.token)];
+  await bien(en1('POST', '/api/modulos/financiero/instalar', {}));
+  await bien(en1('POST', '/api/funciones/cambiar', { activar: ['FIN-CHEQUES', 'FIN-CONCILIACION', 'FIN-GASTOS-REC', 'FIN-MONEDA-EXT'], motivo: 'prueba' }));
+
+  // Cajas y cuentas: el nombre se repite entre sucursales (cajas) y entre empresas (bancos).
+  const cuenta = (en, b, estado = 201) => bien(en('POST', '/api/financiero/cuentas', b), estado);
+  const caja1 = await cuenta(en1, { tipo: 'caja_fuerte', nombre: 'Tesoro', saldo_inicial: 1000 });
+  const banco1 = await cuenta(en1, { tipo: 'banco', nombre: 'Banco', saldo_inicial: 500 });
+  const caja2 = await cuenta(en2, { tipo: 'caja_fuerte', nombre: 'Tesoro', saldo_inicial: 5000 });
+  const mostrador2 = await cuenta(en2, { tipo: 'caja_efectivo', nombre: 'MARCA2 caja' });
+  const banco2 = await cuenta(en2, { tipo: 'banco', nombre: 'Banco', saldo_inicial: 90000 });
+  const tarjetas2 = await cuenta(en2, { tipo: 'procesador', nombre: 'MARCA2 tarjetas' });
+  await cuenta(en3, { tipo: 'caja_fuerte', nombre: 'Tesoro' });
+  await cuenta(en3, { tipo: 'banco', nombre: 'Banco' }, 409);
+  const nombres = async (en) => (await bien(en('GET', '/api/financiero/cuentas'))).map((c) => c.id);
+  assert.deepEqual((await nombres(en1)).sort(), [caja1.id, banco1.id].sort());
+  const tres = await nombres(en3);
+  assert.ok(tres.includes(banco2.id) && tres.includes(tarjetas2.id) && !tres.includes(caja2.id) && !tres.includes(banco1.id), JSON.stringify(tres));
+  for (const [en, id] of [[en1, banco2.id], [en1, caja2.id], [en3, mostrador2.id], [en2, banco1.id]]) {
+    await bien(en('GET', `/api/financiero/cuentas/${id}`), 404);
+    await bien(en('PUT', `/api/financiero/cuentas/${id}`, { nombre: 'robada' }), 404);
+    for (const accion of ['activar', 'desactivar']) await bien(en('POST', `/api/financiero/cuentas/${id}/${accion}`, {}), 404);
+    await bien(en('DELETE', `/api/financiero/cuentas/${id}`), 404);
+  }
+  await bien(en3('PUT', `/api/financiero/cuentas/${banco2.id}`, { nombre: 'Banco' }));
+  await cuenta(en1, { tipo: 'caja_efectivo', nombre: 'con terminal ajena', terminal_id: ids.terminal }, 404);
+  const descarte = await cuenta(en3, { tipo: 'billetera', nombre: 'Sin uso' });
+  await bien(en2('POST', `/api/financiero/cuentas/${descarte.id}/desactivar`, {}));
+  await bien(en2('POST', `/api/financiero/cuentas/${descarte.id}/activar`, {}));
+  await bien(en2('DELETE', `/api/financiero/cuentas/${descarte.id}`));
+
+  // Configuración por empresa; categorías de todos.
+  await bien(en2('PUT', '/api/financiero/config', { tolerancia_diferencia: 55 }));
+  assert.deepEqual([(await bien(en1('GET', '/api/financiero/config'))).tolerancia_diferencia, (await bien(en3('GET', '/api/financiero/config'))).tolerancia_diferencia], [0, 55]);
+  const cat = await bien(en2('POST', '/api/financiero/categorias', { nombre: 'Rubro de todos' }), 201);
+  await bien(en1('PUT', `/api/financiero/categorias/${cat.id}`, { nombre: 'Rubro común' }));
+  assert.match(JSON.stringify(await bien(en3('GET', '/api/financiero/categorias'))), /Rubro común/);
+
+  // Turnos de servicio y destinos de cobro: de la sucursal.
+  const noche2 = await bien(en2('POST', '/api/financiero/turnos-servicio', { nombre: 'MARCA2 noche', desde: '23:00', hasta: '06:00' }), 201);
+  await bien(en2('POST', '/api/financiero/turnos-servicio', { nombre: 'Mañana', desde: '07:00', hasta: '15:00' }), 201);
+  await bien(en2('PUT', `/api/financiero/turnos-servicio/${noche2.id}`, { desde: '22:00' }));
+  assert.doesNotMatch(JSON.stringify(await bien(en1('GET', '/api/financiero/turnos-servicio'))), /MARCA2/);
+  await bien(en1('PUT', `/api/financiero/turnos-servicio/${noche2.id}`, { activo: false }), 404);
+  await bien(en2('PUT', '/api/financiero/destinos', { forma: 'efectivo', cuenta_id: mostrador2.id }));
+  const destino2 = await bien(en2('PUT', '/api/financiero/destinos', { forma: 'tarjeta_debito', cuenta_id: tarjetas2.id, comision_pct: 2 }));
+  await bien(en1('PUT', '/api/financiero/destinos', { forma: 'efectivo', cuenta_id: caja1.id }));
+  await bien(en1('PUT', '/api/financiero/destinos', { forma: 'efectivo', cuenta_id: mostrador2.id }), 404);
+  await bien(en1('DELETE', `/api/financiero/destinos/${destino2.id}`), 404);
+  const d1 = await bien(en1('GET', '/api/financiero/destinos'));
+  assert.doesNotMatch(JSON.stringify(d1), /MARCA2/);
+  assert.ok(d1.sin_destino.some((f) => f.codigo === 'tarjeta_debito'), 'el destino de la otra sucursal no sirve en esta');
+
+  // Una venta de la sucursal 2 entra en las cajas y cuentas de la 2.
+  const salon = await bien(en2('POST', '/api/salones', { nombre: 'Salón de cobros' }), 201);
+  const mesa = await bien(en2('POST', '/api/mesas', { numero_mesa: 801, salon_id: salon.id }), 201);
+  const prod = await bien(en2('POST', '/api/productos', { nombre: 'MARCA2 combo', precio: 800 }), 201);
+  const pedido = await bien(en2('POST', '/api/pedidos', { mesa_id: mesa.id }), 201);
+  await bien(en2('POST', `/api/pedidos/${pedido.id}/productos`, { productos: [{ producto_id: prod.id, cantidad: 1 }] }), 201);
+  await bien(en2('POST', `/api/mesas/${mesa.id}/cerrar`, { metodo_pago: 'tarjeta_debito', modalidad: 'no_fiscal' }, clave()));
+  await esperarMensajes(pool);
+  assert.match(JSON.stringify(await bien(en3('GET', '/api/financiero/acreditaciones'))), /800/, 'la tarjeta es de la empresa');
+  assert.deepEqual((await bien(en1('GET', '/api/financiero/acreditaciones'))).acreditaciones, []);
+
+  // Turnos de caja.
+  const turno = await bien(en2('POST', '/api/financiero/turnos', { cuenta_id: mostrador2.id, fondo_contado: 100 }), 201);
+  await bien(en1('POST', '/api/financiero/turnos', { cuenta_id: mostrador2.id, fondo_contado: 0 }), 404);
+  await bien(en2('POST', `/api/financiero/turnos/${turno.id}/movimientos`, { tipo: 'ingreso', importe: 50, motivo: 'MARCA2 cambio' }), 201);
+  await bien(en2('POST', `/api/financiero/turnos/${turno.id}/arqueos`, { efectivo: 150 }), 201);
+  const transf = await bien(en2('POST', '/api/financiero/transferencias', { origen_id: mostrador2.id, destino_id: banco2.id, importe: 20, motivo: 'MARCA2 depósito' }), 201);
+  await bien(en1('POST', '/api/financiero/transferencias', { origen_id: banco1.id, destino_id: banco2.id, importe: 1, motivo: 'cruzada' }), 404);
+  assert.deepEqual(await bien(en1('GET', '/api/financiero/turnos')), []);
+  assert.deepEqual(await bien(en3('GET', '/api/financiero/turnos')), []);
+  for (const en of [en1, en3]) {
+    await bien(en('GET', `/api/financiero/turnos/abierto?cuenta_id=${mostrador2.id}`), 404);
+    for (const sub of ['', '/pendientes', '/cierre', '/cierres', '/cierre/imprimir', '/reaperturas']) await bien(en('GET', `/api/financiero/turnos/${turno.id}${sub}`), 404);
+    for (const [sub, b] of [['movimientos', { tipo: 'retiro', importe: 1, motivo: 'ajeno' }], ['arqueos', { efectivo: 1 }], ['cerrar', { efectivo: 1 }], ['reabrir', { motivo: 'ajeno' }]])
+      await bien(en('POST', `/api/financiero/turnos/${turno.id}/${sub}`, b), 404);
+  }
+  assert.equal((await bien(en2('GET', `/api/financiero/turnos/abierto?cuenta_id=${mostrador2.id}`))).id, turno.id);
+  await bien(en2('GET', `/api/financiero/turnos/${turno.id}/pendientes`));
+  await bien(en2('POST', `/api/financiero/turnos/${turno.id}/cerrar`, { efectivo: 130 }));
+  for (const sub of ['/cierre', '/cierres', '/cierre/imprimir', '/reaperturas']) await bien(en2('GET', `/api/financiero/turnos/${turno.id}${sub}`));
+  assert.equal((await bien(en2('GET', `/api/financiero/turnos/${turno.id}/cierre`))).propuesta_transferencia.hacia.id, caja2.id, 'la caja central es la propia');
+  await crearUsuario('autorizadora', { global: 'administrador' });
+  await bien(en2('POST', `/api/financiero/turnos/${turno.id}/reabrir`, { motivo: 'faltó un ticket', autorizacion: { usuario: 'autorizadora', credencial: CLAVE } }, clave()));
+  assert.equal((await bien(en2('GET', `/api/financiero/turnos/${turno.id}`))).id, turno.id);
+
+  // Movimientos y transferencias: el banco de la empresa lo ven sus sucursales; la caja, solo la suya.
+  const movs = async (en) => JSON.stringify(await bien(en('GET', '/api/financiero/movimientos?limite=500')));
+  assert.doesNotMatch(await movs(en1), /MARCA2/);
+  assert.match(await movs(en3), /MARCA2 depósito/);
+  assert.doesNotMatch(await movs(en3), /MARCA2 cambio/);
+  assert.deepEqual(await bien(en1('GET', '/api/financiero/transferencias')), []);
+  assert.equal((await bien(en3('GET', '/api/financiero/transferencias')))[0].id, transf.id);
+  const ajeno = (await bien(en2('GET', `/api/financiero/movimientos?cuenta_id=${mostrador2.id}`)))[0];
+  await bien(en1('POST', `/api/financiero/movimientos/${ajeno.id}/ratificar`, {}), 404);
+
+  // Liquidaciones del procesador.
+  const liq = await bien(en2('POST', '/api/financiero/liquidaciones', { cuenta_id: tarjetas2.id, destino_id: banco2.id, referencia: 'MARCA2-L1', fecha: '2026-12-01', cupones: [{ referencia: 'suelto', importe: 10 }] }), 201);
+  await bien(en1('POST', '/api/financiero/liquidaciones', { cuenta_id: tarjetas2.id, destino_id: banco2.id, referencia: 'x', fecha: '2026-12-01', cupones: [{ referencia: 'x', importe: 1 }] }), 404);
+  assert.deepEqual(await bien(en1('GET', '/api/financiero/liquidaciones')), []);
+  await bien(en1('GET', `/api/financiero/liquidaciones/${liq.id}`), 404);
+  await bien(en3('GET', `/api/financiero/liquidaciones/${liq.id}`));
+
+  // Cheques: de la empresa. El mismo cheque puede estar en dos empresas, no dos veces en una.
+  const datos = { banco: 'Nación', numero: '777', cuit_librador: '30712345671', importe: 40, fecha_pago: '2026-12-01' };
+  const cheque2 = await bien(en2('POST', '/api/financiero/cheques', { ...datos, librador: 'MARCA2 cliente' }), 201);
+  await bien(en1('POST', '/api/financiero/cheques', datos), 201);
+  await bien(en3('POST', '/api/financiero/cheques', datos), 409);
+  assert.doesNotMatch(JSON.stringify(await bien(en1('GET', '/api/financiero/cheques'))), /MARCA2/);
+  await bien(en1('GET', `/api/financiero/cheques/${cheque2.id}`), 404);
+  for (const accion of ['depositar', 'endosar', 'acreditar', 'rechazar', 'anular']) await bien(en1('POST', `/api/financiero/cheques/${cheque2.id}/${accion}`, { cuenta_id: banco1.id, a: 'x', motivo: 'ajeno' }), 404);
+  await bien(en3('GET', `/api/financiero/cheques/${cheque2.id}`));
+  await bien(en1('POST', '/api/financiero/cheques', { ...datos, numero: '778' }), 201);
+
+  // Conciliación bancaria.
+  await bien(en2('POST', '/api/financiero/extractos/lineas', { cuenta_id: banco2.id, fecha: '2026-11-02', importe: -3, descripcion: 'MARCA2 comisión' }), 201);
+  const [lineaX] = await bien(en3('GET', '/api/financiero/extractos/lineas'));
+  assert.deepEqual(await bien(en1('GET', '/api/financiero/extractos/lineas')), []);
+  assert.deepEqual(await bien(en1('GET', `/api/financiero/extractos/movimientos-sin-conciliar?cuenta_id=${banco2.id}`)), []);
+  await bien(en3('GET', `/api/financiero/extractos/movimientos-sin-conciliar?cuenta_id=${banco2.id}`));
+  await bien(en1('POST', '/api/financiero/extractos/lineas', { cuenta_id: banco2.id, fecha: '2026-11-02', importe: 1 }), 404);
+  await bien(en1('POST', '/api/financiero/extractos/importar', { cuenta_id: banco2.id, contenido: 'fecha;importe\n2026-11-02;1' }), 404);
+  await bien(en1('POST', '/api/financiero/conciliacion/automatica', { cuenta_id: banco2.id }), 404);
+  for (const accion of ['vincular', 'desvincular', 'registrar']) await bien(en1('POST', `/api/financiero/conciliacion/lineas/${lineaX.id}/${accion}`, { movimiento_ids: [1], tipo: 'comision' }), 404);
+  await bien(en1('POST', '/api/financiero/conciliacion/cierres', { cuenta_id: banco2.id, desde: '2026-11-01', hasta: '2026-11-30', saldo_extracto: 0 }), 404);
+  await bien(en3('POST', '/api/financiero/conciliacion/automatica', { cuenta_id: banco2.id }));
+  await bien(en3('POST', `/api/financiero/conciliacion/lineas/${lineaX.id}/registrar`, { tipo: 'comision' }), 201);
+  await bien(en3('POST', `/api/financiero/conciliacion/lineas/${lineaX.id}/desvincular`, {}));
+  const libre = (await bien(en3('GET', `/api/financiero/extractos/movimientos-sin-conciliar?cuenta_id=${banco2.id}`))).find((m) => m.importe === -3);
+  await bien(en3('POST', `/api/financiero/conciliacion/lineas/${lineaX.id}/vincular`, { movimiento_ids: [libre.id] }));
+  await bien(en2('POST', '/api/financiero/extractos/importar', { cuenta_id: banco2.id, contenido: 'fecha;importe\n2027-01-02;1' }), 201);
+  await bien(en3('POST', '/api/financiero/conciliacion/cierres', { cuenta_id: banco2.id, desde: '2026-11-01', hasta: '2026-11-30', saldo_extracto: -3 }), 201);
+  assert.deepEqual(await bien(en1('GET', '/api/financiero/conciliacion/cierres')), []);
+  assert.equal((await bien(en2('GET', '/api/financiero/conciliacion/cierres'))).length, 1);
+
+  // Gastos y recurrentes: de la sucursal, aunque se paguen con el banco de la empresa.
+  const gasto = await bien(en2('POST', '/api/financiero/gastos', { categoria_id: cat.id, cuenta_id: banco2.id, importe: 7, descripcion: 'MARCA2 flete' }), 201);
+  await bien(en1('POST', '/api/financiero/gastos', { categoria_id: cat.id, cuenta_id: banco2.id, importe: 7 }), 404);
+  for (const en of [en1, en3]) {
+    assert.deepEqual(await bien(en('GET', '/api/financiero/gastos')), []);
+    await bien(en('GET', `/api/financiero/gastos/${gasto.id}`), 404);
+    await bien(en('GET', `/api/financiero/gastos/${gasto.id}/adjunto`), 404);
+    await bien(en('POST', `/api/financiero/gastos/${gasto.id}/anular`, { motivo: 'ajeno' }), 404);
+    await bien(en('POST', `/api/financiero/gastos/${gasto.id}/confirmar`, {}), 404);
+  }
+  await bien(en1('POST', `/api/financiero/gastos/${gasto.id}/adjunto`, undefined), 404);
+  await bien(en1('POST', '/api/financiero/gastos/foto', {}), 409);
+  const alquiler = await bien(en2('POST', '/api/financiero/gastos-recurrentes', { nombre: 'MARCA2 alquiler', categoria_id: cat.id, cuenta_id: banco2.id, importe_estimado: 11, proxima_fecha: hoy }), 201);
+  await bien(en1('POST', '/api/financiero/gastos-recurrentes', { nombre: 'Alquiler', categoria_id: cat.id, cuenta_id: banco1.id, importe_estimado: 1, proxima_fecha: hoy }), 201);
+  assert.doesNotMatch(JSON.stringify(await bien(en1('GET', '/api/financiero/gastos-recurrentes'))), /MARCA2/);
+  await bien(en1('PUT', `/api/financiero/gastos-recurrentes/${alquiler.id}`, { importe_estimado: 1 }), 404);
+  await bien(en1('POST', `/api/financiero/gastos-recurrentes/${alquiler.id}/pagar`, {}), 404);
+  assert.equal((await bien(en1('POST', '/api/financiero/gastos-recurrentes/recordatorios', {}))).emitidos, 1);
+  await bien(en2('POST', '/api/financiero/gastos-recurrentes/recordatorios', {}));
+  assert.doesNotMatch(JSON.stringify(await bien(en1('GET', '/api/notificaciones'))), /MARCA2 alquiler/);
+  await bien(en2('PUT', `/api/financiero/gastos-recurrentes/${alquiler.id}`, { importe_estimado: 12 }));
+  await bien(en2('POST', `/api/financiero/gastos-recurrentes/${alquiler.id}/pagar`, {}), 201);
+  await bien(en2('POST', `/api/financiero/gastos/${gasto.id}/anular`, { motivo: 'cargado dos veces' }));
+
+  // Monedas y formas de pago son de todos; las operaciones de divisas, de la empresa.
+  await bien(en2('POST', '/api/monedas/cotizaciones', { moneda: 'USD', comprador: 1000, vendedor: 1000 }), 201);
+  assert.equal((await bien(en1('GET', '/api/monedas/cotizaciones/vigente?moneda=USD'))).comprador, 1000);
+  await bien(en1('GET', '/api/monedas'));
+  await bien(en1('GET', '/api/monedas/cotizaciones'));
+  await bien(en1('GET', '/api/monedas/fuentes'));
+  await bien(en2('POST', '/api/monedas', { codigo: 'CLP', nombre: 'Peso chileno', simbolo: '$' }), 201);
+  await bien(en1('PUT', '/api/monedas/CLP/activa', { activa: false }));
+  require('../src/servicios/monedaService').usarFuente(async () => ({ results: [{ detalle: [{ codigoMoneda: 'USD', descripcion: 'DOLAR', tipoCotizacion: 1100 }] }] }));
+  await bien(en1('POST', '/api/funciones/cambiar', { activar: ['USU-COTIZ-AUTO'], motivo: 'prueba' }));
+  await bien(en2('GET', '/api/monedas/banco'));
+  await bien(en2('PUT', '/api/monedas/USD/automatica', { activa: true }));
+  await bien(en1('POST', '/api/monedas/fuentes/actualizar', {}));
+  assert.equal((await bien(en3('GET', '/api/monedas/cotizaciones/vigente?moneda=USD'))).comprador, 1100, 'la cotización es de todas');
+  await bien(en2('PUT', '/api/monedas/USD/automatica', { activa: false }));
+  const forma = await bien(en2('POST', '/api/formas-pago', { codigo: 'bono_sep', nombre: 'Bono de todos' }), 201);
+  await bien(en1('PUT', `/api/formas-pago/${forma.id}`, { codigo: 'bono_sep', nombre: 'Bono de todos', activa: false }));
+  assert.match(JSON.stringify(await bien(en3('GET', '/api/formas-pago'))), /Bono de todos/);
+  const usd2 = await cuenta(en2, { tipo: 'caja_fuerte', nombre: 'MARCA2 dólares', moneda: 'USD' });
+  await bien(en2('POST', '/api/financiero/divisas/operaciones', { tipo: 'compra', origen_id: banco2.id, destino_id: usd2.id, importe_divisa: 5, cotizacion: 1100, motivo: 'MARCA2 compra' }), 201);
+  await bien(en1('POST', '/api/financiero/divisas/operaciones', { tipo: 'compra', origen_id: banco2.id, destino_id: usd2.id, importe_divisa: 1, cotizacion: 1100, motivo: 'ajena' }), 404);
+  assert.deepEqual(await bien(en1('GET', '/api/financiero/divisas/operaciones')), []);
+  assert.equal((await bien(en3('GET', '/api/financiero/divisas/operaciones'))).length, 1);
+
+  // Plataformas: las comisiones llegan por mensaje desde la sucursal que vendió.
+  const M = require('../src/mensajeria/servicio');
+  const dos2 = (await Sucursal.todas()).find((s) => s.id === 2);
+  const avisar = async (tipo, contenido, doc) => {
+    await Sucursal.dentroDe(dos2, async () => {
+      const cx = await pool.getConnection();
+      try { await M.publicar(cx, { origen: 'ventas_online', destino: 'financiero', tipo, docTipo: 'pedido_online', docIdGlobal: doc, contenido }); } finally { cx.release(); }
+    });
+    await esperarMensajes(pool);
+  };
+  await bien(en1('POST', '/api/modulos/ventas_online/instalar', {}));
+  await avisar('comision_plataforma', { plataforma: 'MARCA2app', pedido_global: 'SUC02-P1', id_externo: 'e1', bruto: 100, comision: 10, fecha: '2026-11-03' }, 'SUC02-P1');
+  await avisar('liquidacion_plataforma', { id_liquidacion: 'MARCA2-PL1', plataforma: 'MARCA2app', desde: '2026-11-01', hasta: '2026-11-30', bruto: 100, comision: 12, neto: 88 }, 'MARCA2-PL1');
+  const [pl] = await bien(en3('GET', '/api/financiero/plataformas/liquidaciones'));
+  assert.equal(pl.estado, 'con_diferencia');
+  assert.deepEqual(await bien(en1('GET', '/api/financiero/plataformas/liquidaciones')), []);
+  assert.deepEqual(await bien(en1('GET', '/api/financiero/plataformas/comisiones')), []);
+  assert.equal((await bien(en2('GET', '/api/financiero/plataformas/comisiones'))).length, 1);
+  await bien(en1('POST', `/api/financiero/plataformas/liquidaciones/${pl.id}/resolver`, { nota: 'ajena' }), 404);
+  await bien(en2('POST', `/api/financiero/plataformas/liquidaciones/${pl.id}/resolver`, { nota: 'la plataforma cobró de más' }));
+
+  // Informes.
+  const periodo = 'desde=2026-01-01&hasta=2027-12-31';
+  for (const ruta of ['flujo', `balance?${periodo}&agrupar=cuenta`, `turnos?${periodo}`, 'saldos', `movimientos?${periodo}`, 'valuacion', `real-vs-proyectado?${periodo}`]) {
+    assert.doesNotMatch(JSON.stringify(await bien(en1('GET', `/api/financiero/informes/${ruta}`))), /MARCA2/, ruta);
+    await bien(en2('GET', `/api/financiero/informes/${ruta}`));
+  }
+  assert.equal((await bien(en1('GET', '/api/financiero/informes/flujo'))).saldo_actual, 1500);
+
+  // Con el rol en una sola sucursal se ven y se mueven sus cajas, no las cuentas de la empresa.
+  await crearUsuario('caja3', { sucursal: [3, 'encargado'] });
+  const local = como((await login('caja3')).json.token);
+  assert.doesNotMatch(await movs(local), /MARCA2/);
+  assert.deepEqual(await bien(local('GET', '/api/financiero/transferencias')), []);
+  for (const ruta of ['acreditaciones', 'liquidaciones', 'cheques', 'extractos/lineas', 'conciliacion/cierres']) await bien(local('GET', `/api/financiero/${ruta}`), 403);
+  assert.equal((await bien(local('POST', '/api/financiero/gastos', { categoria_id: cat.id, cuenta_id: banco2.id, importe: 1 }), 403)).codigo, 'FUERA_DE_ALCANCE');
 });
 
 test('una copia anterior a las sucursales no pisa la tabla nueva con el registro de consolidación', () => {

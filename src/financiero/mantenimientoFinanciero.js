@@ -1,6 +1,7 @@
 const registro = require('../instancias/registro');
 const logger = require('../utils/logger');
 const Recurrentes = require('./gastoRecurrenteService');
+const Sucursal = require('../sucursales/contexto');
 
 // Trabajo periódico de Financiero (cada hora, por instancia): los recordatorios de gastos recurrentes (RF12). Tolera cualquier falla.
 const vuelta = async () => {
@@ -8,7 +9,7 @@ const vuelta = async () => {
     await registro.dentroDe(inst, async () => {
       try {
         if (!(await require('../modulos/registro').estaInstalado('financiero'))) return;
-        await Recurrentes.recordatorios();
+        for (const sucursal of await Sucursal.activas()) await Sucursal.dentroDe(sucursal, () => Recurrentes.recordatorios());
       } catch (err) {
         logger.error(`[financiero] instancia ${inst.codigo}: ${err.message}`);
       }

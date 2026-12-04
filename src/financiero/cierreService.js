@@ -198,7 +198,10 @@ const cierreDe = async (turnoId, version = null) => {
   const [[c]] = await pool.query(`SELECT * FROM fin_cierres WHERE turno_id = ? ${version ? 'AND version = ?' : ''} ORDER BY version DESC LIMIT 1`, version ? [turnoId, version] : [turnoId]);
   if (!c) throw invalida('El turno no tiene cierre.', 404);
   const v = vistaCierre(c);
-  const [[central]] = await pool.query("SELECT id, nombre FROM fin_cuentas WHERE tipo = 'caja_fuerte' AND activa = 1 AND moneda = (SELECT moneda FROM fin_cuentas WHERE id = (SELECT cuenta_id FROM fin_turnos WHERE id = ?)) ORDER BY id LIMIT 1", [turnoId]);
+  // La caja central es la de la misma sucursal que la caja del turno.
+  const [[central]] = await pool.query(
+    `SELECT f.id, f.nombre FROM fin_turnos t JOIN fin_cuentas c ON c.id = t.cuenta_id
+     JOIN fin_cuentas f ON f.sucursal_id = c.sucursal_id AND f.moneda = c.moneda AND f.tipo = 'caja_fuerte' AND f.activa = 1 WHERE t.id = ? ORDER BY f.id LIMIT 1`, [turnoId]);
   if (v.traslado_importe > 0 && central) v.propuesta_transferencia = { importe: v.traslado_importe, hacia: central };
   return v;
 };

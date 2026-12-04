@@ -3,13 +3,13 @@ const Cheques = require('../financiero/chequeService');
 const Conciliacion = require('../financiero/conciliacionService');
 const { manejar } = require('../financiero/comun');
 const requiereModulo = require('../middleware/requiereModulo');
-const { requierePermiso } = require('../middleware/requierePermiso');
+const { requierePermiso, requiereEnTodas } = require('../middleware/requierePermiso');
 const { auditar } = require('../utils/auditar');
 
 // Cartera de cheques (Financiero RF07, RF08) y conciliación bancaria (RF09).
 const router = express.Router();
 router.use(requiereModulo('financiero'));
-const VER = requierePermiso('financiero.movimientos.ver');
+const VER = [requierePermiso('financiero.movimientos.ver'), requiereEnTodas('financiero.movimientos.ver')]; // cheques y extractos son de la empresa
 const CHEQUES = requierePermiso('financiero.cheques.gestionar');
 const CONCILIAR = requierePermiso('financiero.conciliar');
 const grande = express.json({ limit: '8mb' }); // extractos en Excel (base64)

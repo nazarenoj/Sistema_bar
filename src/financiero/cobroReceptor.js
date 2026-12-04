@@ -6,6 +6,7 @@ const Turnos = require('./turnoService');
 const Cierres = require('./cierreService');
 const Acreditaciones = require('./acreditacionService');
 const { movimiento, r2 } = require('./comun');
+const Sucursal = require('../sucursales/contexto');
 
 // Financiero como receptor de los cobros y devoluciones que registra Ventas (Financiero RF17, RF27, RN29 a RN32, RN41, RN42, RN46). Cada mensaje se aplica una
 // sola vez por ID_Operacion (la mensajería lo guarda en la misma transacción); un error de negocio lo deja Rechazado, con su motivo, en la bandeja de pendientes,
@@ -72,7 +73,8 @@ M.registrarReceptor('financiero', 'cobro_revertido', async (conn, c, ctx) => {
     const [orig] = await conn.query("SELECT * FROM fin_movimientos WHERE doc_id_global = ? AND forma_pago = ? AND tipo IN ('cobro', 'ajuste') AND importe > 0 ORDER BY id LIMIT 1", [c.venta_id_global, r.forma]);
     let cuenta;
     if (orig.length) [[cuenta]] = await conn.query('SELECT * FROM fin_cuentas WHERE id = ?', [orig[0].cuenta_id]);
-    else cuenta = (await Destinos.resolver(conn, r.forma, c.terminal_id)).cuenta;
+    // Se devuelve en otra sucursal: la plata sale de su caja, no de la caja del local que cobró.
+    if (!cuenta || (Cuentas.ES_CAJA(cuenta.tipo) && cuenta.sucursal_id !== await Sucursal.id())) cuenta = (await Destinos.resolver(conn, r.forma, c.terminal_id)).cuenta;
     if (!cuenta.activa) throw new M.RechazoNegocio(`La caja o cuenta "${cuenta.nombre}" está desactivada.`);
     const importe = cuenta.moneda === 'ARS' ? r2(r.importe) : r2(r.importe_divisa ?? r.importe);
     const t = await Turnos.paraContramovimiento(conn, cuenta);

@@ -3,7 +3,7 @@
 Paso a un servidor y una base por cliente (ver `CLAUDE.md`). La lista que vale es
 `src/sucursales/tablas.js`; la prueba `test/sucursales_tablas.test.js` falla si aparece una tabla sin
 declarar. Hoy son 289. Están hechas la Etapa 0 (esta clasificación), la 1 (cimientos), la 2 (ventas y
-facturación) y la 3 (stock).
+facturación), la 3 (stock) y la 4 (financiero).
 
 ## Criterios aplicados
 
@@ -53,6 +53,15 @@ Dados por aceptados al empezar la Etapa 1; los de stock, cajas y compras se pued
   `productos.stock` e `insumos.stock` quedan como total del cliente.
 - La definición de insumos, recetas, presentaciones, alérgenos y modificadores sigue compartida;
   `item_reposicion_sucursal` guarda los mínimos propios de una sucursal.
+
+## Qué dejó la Etapa 4
+
+- `fin_cuentas` es de la empresa y además lleva sucursal: una caja la ve solo su sucursal; un banco, una billetera
+  o un procesador, todas las de su empresa. Turnos, arqueos, movimientos, acreditaciones y conciliación lo heredan.
+- Tienen sucursal: destinos de cobro, turnos de servicio, gastos y gastos recurrentes.
+- Tienen empresa: configuración (una fila por CUIT), cheques, operaciones en divisas, vencimientos externos y
+  comisiones y liquidaciones de plataformas. Categorías de gasto, monedas y formas de pago siguen compartidas.
+- Con el rol en una sola sucursal no se ven las cuentas de la empresa ni se paga con ellas.
 
 ### Compartidas por todo el cliente
 

@@ -3,7 +3,7 @@ const Gastos = require('../financiero/gastoService');
 const Recurrentes = require('../financiero/gastoRecurrenteService');
 const { manejar } = require('../financiero/comun');
 const requiereModulo = require('../middleware/requiereModulo');
-const { requierePermiso } = require('../middleware/requierePermiso');
+const { requierePermiso, faltaEnTodas } = require('../middleware/requierePermiso');
 const { auditar } = require('../utils/auditar');
 
 // Gastos (Financiero RF10), carga por foto (FIN-FOTO-GASTOS) y gastos recurrentes (RF12).
@@ -14,7 +14,8 @@ const REGISTRAR = requierePermiso('financiero.gastos.registrar');
 const archivo = express.raw({ type: ['image/jpeg', 'image/png', 'application/pdf'], limit: '6mb' });
 
 // El contexto de una carga: quién es, la clave de la solicitud, el supervisor que autorizó (si hizo falta) y cómo auditar los bloqueos de duplicados (EX26).
-const contexto = (req) => ({
+const contexto = async (req) => ({
+  soloCajas: await faltaEnTodas(req, 'financiero.gastos.registrar'),
   userId: req.usuario.sub, idSolicitud: req.get('X-ID-Solicitud') ?? null, autorizanteId: req.autorizadoPor?.id ?? null,
   auditar: (accion, detalle) => auditar(req, { modulo: 'financiero', accion, resultado: /duplicado|repetido|proceso/.test(accion) ? 'denegado' : 'ok', entidad: 'fin_gasto', detalle }),
 });
@@ -29,7 +30,7 @@ router.get('/gastos/:id/adjunto', VER, manejar(async (req, res) => {
   res.set('Content-Disposition', `inline; filename="${encodeURIComponent(a.adjunto_nombre ?? 'comprobante')}"`).type(a.adjunto_tipo).send(a.adjunto);
 }));
 router.post('/gastos', REGISTRAR, manejar(async (req, res) => {
-  const g = await Gastos.registrar(req.body, contexto(req));
+  const g = await Gastos.registrar(req.body, await contexto(req));
   await auditar(req, { modulo: 'financiero', accion: 'registrar_gasto', entidad: 'fin_gasto', entidad_id: String(g.id), detalle: `${g.importe} ${g.estado}${g.clave ? ` (${g.clave})` : ''}` });
   res.status(201).json(g);
 }));
@@ -38,12 +39,12 @@ router.post('/gastos/foto', REGISTRAR, archivo, manejar(async (req, res) => {
 }));
 router.post('/gastos/:id/adjunto', REGISTRAR, archivo, manejar(async (req, res) => res.json(await Gastos.adjuntar(Number(req.params.id), { imagen: req.body, tipo: req.get('Content-Type'), nombre: req.query.nombre }))));
 router.post('/gastos/:id/confirmar', REGISTRAR, manejar(async (req, res) => {
-  const g = await Gastos.confirmarBorrador(Number(req.params.id), { ...contexto(req), confirmar_casi_duplicado: req.body?.confirmar_casi_duplicado });
+  const g = await Gastos.confirmarBorrador(Number(req.params.id), { ...(await contexto(req)), confirmar_casi_duplicado: req.body?.confirmar_casi_duplicado });
   await auditar(req, { modulo: 'financiero', accion: 'confirmar_gasto_borrador', entidad: 'fin_gasto', entidad_id: String(g.id) });
   res.json(g);
 }));
 router.post('/gastos/:id/anular', requierePermiso('financiero.gastos.anular'), manejar(async (req, res) => {
-  const g = await Gastos.anular(Number(req.params.id), req.body, req.usuario.sub);
+  const g = await Gastos.anular(Number(req.params.id), req.body, req.usuario.sub, { soloCajas: await faltaEnTodas(req, 'financiero.gastos.anular') });
   await auditar(req, { modulo: 'financiero', accion: 'anular_gasto', entidad: 'fin_gasto', entidad_id: String(g.id), detalle: req.body.motivo });
   res.json(g);
 }));
@@ -53,7 +54,7 @@ router.post('/gastos-recurrentes', REGISTRAR, manejar(async (req, res) => res.st
 router.put('/gastos-recurrentes/:id', REGISTRAR, manejar(async (req, res) => res.json(await Recurrentes.actualizar(Number(req.params.id), req.body))));
 router.post('/gastos-recurrentes/recordatorios', REGISTRAR, manejar(async (req, res) => res.json(await Recurrentes.recordatorios(req.body?.hoy))));
 router.post('/gastos-recurrentes/:id/pagar', REGISTRAR, manejar(async (req, res) => {
-  const r = await Recurrentes.pagar(Number(req.params.id), req.body ?? {}, contexto(req));
+  const r = await Recurrentes.pagar(Number(req.params.id), req.body ?? {}, await contexto(req));
   await auditar(req, { modulo: 'financiero', accion: 'pagar_gasto_recurrente', entidad: 'fin_gasto', entidad_id: String(r.gasto.id) });
   res.status(201).json(r);
 }));

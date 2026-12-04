@@ -4,6 +4,7 @@ const Monedas = require('../servicios/monedaService');
 const { idGlobal } = require('../utils/idGlobal');
 const Cuentas = require('./cuentaService');
 const { invalida, r2, movimiento } = require('./comun');
+const Sucursal = require('../sucursales/contexto');
 const Contable = require('./aContable');
 
 // Compra y venta de moneda extranjera entre una caja en pesos y otra en divisa (Financiero RF05, RN09, RF15, EX10), con la cotización pactada. La cotización se guarda tal cual en los
@@ -25,7 +26,7 @@ const operar = async (d, { userId, autorizar }) => {
   if (!cPesos.activa || !cDivisa.activa) throw invalida('La caja o cuenta está desactivada.', 409);
   const vigente = await Monedas.vigente(cDivisa.moneda).catch(() => null);
   if (!vigente) throw invalida(`No hay una cotización de ${cDivisa.moneda} cargada.`, 409, { codigo: 'SIN_COTIZACION' });
-  const cfg = await pool.query('SELECT cotizacion_vencida, divisas_tolerancia_pct FROM fin_config WHERE id = 1').then((r) => r[0][0]);
+  const cfg = await Cuentas.config();
   let aviso = null;
   if (vigente.vencida) { // EX10: usa la vigente con advertencia o bloquea, según la configuración
     if (cfg.cotizacion_vencida === 'bloquear') throw invalida(`La cotización de ${cDivisa.moneda} está vencida: cargá una nueva.`, 409, { codigo: 'SIN_COTIZACION' });
@@ -55,9 +56,9 @@ const operar = async (d, { userId, autorizar }) => {
     // Resultado por diferencia de cambio: lo que valen esas divisas a la cotización vigente contra lo pactado (compra: pagar de más es pérdida; venta: vender más caro es ganancia).
     const resultado = r2(d.tipo === 'compra' ? (referencia - cot) * divisa : (cot - referencia) * divisa);
     const [r] = await conn.query(
-      `INSERT INTO fin_operaciones_divisa (id_global, tipo, origen_id, destino_id, moneda, importe_divisa, cotizacion, cotizacion_vigente, importe_pesos, resultado_cambio, mov_origen_id, mov_destino_id, autorizante_id, motivo, user_id, ts_ms)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      [await idGlobal(), d.tipo, d.tipo === 'compra' ? cPesos.id : cDivisa.id, d.tipo === 'compra' ? cDivisa.id : cPesos.id, cDivisa.moneda, divisa, cot, referencia, pesos, resultado, d.tipo === 'compra' ? idP : idD, d.tipo === 'compra' ? idD : idP, autorizante, d.motivo.trim().slice(0, 255), userId ?? null, Date.now()]);
+      `INSERT INTO fin_operaciones_divisa (empresa_id, id_global, tipo, origen_id, destino_id, moneda, importe_divisa, cotizacion, cotizacion_vigente, importe_pesos, resultado_cambio, mov_origen_id, mov_destino_id, autorizante_id, motivo, user_id, ts_ms)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [await Sucursal.empresaId(), await idGlobal(), d.tipo, d.tipo === 'compra' ? cPesos.id : cDivisa.id, d.tipo === 'compra' ? cDivisa.id : cPesos.id, cDivisa.moneda, divisa, cot, referencia, pesos, resultado, d.tipo === 'compra' ? idP : idD, d.tipo === 'compra' ? idD : idP, autorizante, d.motivo.trim().slice(0, 255), userId ?? null, Date.now()]);
     // Contable (RN10): la cuenta en divisa sube o baja con su importe en divisa y su cotización; la diferencia de cambio de una venta sale de comparar con su costo.
     const idOp = (await conn.query('SELECT id_global FROM fin_operaciones_divisa WHERE id = ?', [r.insertId]))[0][0].id_global;
     await Contable.publicar(conn, 'operacion_divisa', 'operacion_divisa', idOp, { operacion_id_global: idOp, tipo: d.tipo, moneda: cDivisa.moneda, importe_divisa: divisa, cotizacion: cot, importe_pesos: pesos,
@@ -68,10 +69,10 @@ const operar = async (d, { userId, autorizar }) => {
 };
 
 const listar = async ({ desde, hasta, limite = 100 } = {}) => {
-  const w = [], p = [];
+  const w = ['empresa_id = ?'], p = [await Sucursal.empresaId()];
   if (desde) { w.push('ts_ms >= ?'); p.push(new Date(`${desde}T00:00:00`).getTime()); }
   if (hasta) { w.push('ts_ms <= ?'); p.push(new Date(`${hasta}T23:59:59.999`).getTime()); }
-  const [filas] = await pool.query(`SELECT * FROM fin_operaciones_divisa ${w.length ? `WHERE ${w.join(' AND ')}` : ''} ORDER BY id DESC LIMIT ?`, [...p, Math.min(Number(limite) || 100, 500)]);
+  const [filas] = await pool.query(`SELECT * FROM fin_operaciones_divisa WHERE ${w.join(' AND ')} ORDER BY id DESC LIMIT ?`, [...p, Math.min(Number(limite) || 100, 500)]);
   return filas.map((o) => ({ id: o.id, tipo: o.tipo, moneda: o.moneda, importe_divisa: Number(o.importe_divisa), cotizacion: Number(o.cotizacion), cotizacion_vigente: Number(o.cotizacion_vigente), importe_pesos: Number(o.importe_pesos), resultado_cambio: Number(o.resultado_cambio), ts_ms: Number(o.ts_ms) }));
 };
 

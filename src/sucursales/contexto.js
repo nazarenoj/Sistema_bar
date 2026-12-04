@@ -67,4 +67,4 @@ const en = async (sucursalId, fn) => {
 // Prefijo de los ID_Global: el código de la sucursal; lo que es del cliente entero usa el de la instancia.
 const prefijo = async () => (await actual())?.codigo ?? Instancia.codigo();
 
-module.exports = { todas, activas, actual, id, empresaId, enCurso, dentroDe, en, prefijo, invalidar };
+module.exports = { todas, activas, actual, exigida, id, empresaId, enCurso, dentroDe, en, prefijo, invalidar };

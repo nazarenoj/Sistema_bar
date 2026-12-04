@@ -2,7 +2,8 @@ const pool = require('../config/db');
 const { idGlobal } = require('../utils/idGlobal');
 const Modulos = require('../modulos/registro');
 const Funciones = require('../funciones/servicio');
-const { invalida, r2 } = require('./comun');
+const { invalida, r2, cuentaVisible } = require('./comun');
+const Sucursal = require('../sucursales/contexto');
 
 // Cajas y cuentas (Financiero RF01), categorías (RF11) y configuración del módulo. El saldo nunca se guarda: se deriva de los movimientos (RN02).
 const TIPOS = ['caja_efectivo', 'caja_reparto', 'caja_fuerte', 'banco', 'billetera', 'procesador', 'pasarela'];
@@ -25,15 +26,18 @@ const vista = (c, saldo) => ({
 });
 
 const listar = async ({ conSaldo = false, soloActivas = false } = {}) => {
+  const v = await cuentaVisible();
   const [filas] = await pool.query(
     `SELECT c.*, c.saldo_inicial + COALESCE(s.total, 0) AS saldo FROM fin_cuentas c
      LEFT JOIN (SELECT cuenta_id, SUM(importe) AS total FROM fin_movimientos GROUP BY cuenta_id) s ON s.cuenta_id = c.id
-     ${soloActivas ? 'WHERE c.activa = 1' : ''} ORDER BY c.tipo, c.nombre`);
+     WHERE ${v.sql} ${soloActivas ? 'AND c.activa = 1' : ''} ORDER BY c.tipo, c.nombre`, v.params);
   return filas.map((c) => vista(c, conSaldo ? r2(c.saldo) : undefined));
 };
 
+// Una caja de otra sucursal o una cuenta de otra empresa responde como si no existiera.
 const obtenerFila = async (id, db = pool) => {
-  const [[c]] = await db.query('SELECT * FROM fin_cuentas WHERE id = ?', [id]);
+  const v = await cuentaVisible();
+  const [[c]] = await db.query(`SELECT * FROM fin_cuentas c WHERE c.id = ? AND ${v.sql}`, [id, ...v.params]);
   if (!c) throw invalida('Caja o cuenta no encontrada.', 404);
   return c;
 };
@@ -71,7 +75,7 @@ const validar = async (d, { actual = null } = {}) => {
   let terminalId = d.terminal_id !== undefined ? num(d.terminal_id) : actual?.terminal_id ?? null;
   if (terminalId !== null) {
     if (tipo !== 'caja_efectivo') throw invalida('Solo una caja de efectivo se asocia a una terminal.');
-    const [[t]] = await pool.query('SELECT id FROM terminales WHERE id = ?', [terminalId]);
+    const [[t]] = await pool.query('SELECT id FROM terminales WHERE id = ? AND sucursal_id = ?', [terminalId, await Sucursal.id()]);
     if (!t) throw invalida('La terminal indicada no existe.', 404);
     const [[otra]] = await pool.query('SELECT id, nombre FROM fin_cuentas WHERE terminal_id = ? AND activa = 1 AND id <> ?', [terminalId, actual?.id ?? 0]);
     if (otra) throw invalida(`La terminal ya tiene la caja "${otra.nombre}": una terminal usa una sola caja de efectivo.`, 409);
@@ -84,9 +88,9 @@ const crear = async (d) => {
   if (v.ciego && !(await Funciones.estaActiva('FIN-CIERRE-CIEGO'))) throw invalida('El cierre ciego necesita la función FIN-CIERRE-CIEGO.', 409, { codigo: 'FUNCION_INACTIVA' });
   try {
     const [r] = await pool.query(
-      `INSERT INTO fin_cuentas (id_global, tipo, nombre, moneda, saldo_inicial, cbu_alias, limite_descubierto, fondo_cambio, tope_efectivo, terminal_id, cierre_ciego)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      [await idGlobal(), v.tipo, v.nombre, v.moneda, v.saldoInicial, v.cbu, v.descubierto, ES_CAJA(v.tipo) ? v.fondo : 0, ES_CAJA(v.tipo) ? v.tope : null, v.terminalId, v.ciego]);
+      `INSERT INTO fin_cuentas (empresa_id, sucursal_id, id_global, tipo, nombre, moneda, saldo_inicial, cbu_alias, limite_descubierto, fondo_cambio, tope_efectivo, terminal_id, cierre_ciego)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [await Sucursal.empresaId(), await Sucursal.id(), await idGlobal(), v.tipo, v.nombre, v.moneda, v.saldoInicial, v.cbu, v.descubierto, ES_CAJA(v.tipo) ? v.fondo : 0, ES_CAJA(v.tipo) ? v.tope : null, v.terminalId, v.ciego]);
     // Una caja o cuenta en divisa tiene su propia cuenta contable (Contable RN10): se informa el alta para que se cree.
     if (v.moneda !== 'ARS') {
       const [[c]] = await pool.query('SELECT id_global, nombre, tipo, moneda FROM fin_cuentas WHERE id = ?', [r.insertId]);
@@ -114,8 +118,10 @@ const actualizar = async (id, d) => {
   if (v.ciego && !actual.cierre_ciego && !(await Funciones.estaActiva('FIN-CIERRE-CIEGO'))) throw invalida('El cierre ciego necesita la función FIN-CIERRE-CIEGO.', 409, { codigo: 'FUNCION_INACTIVA' });
   try {
     await pool.query(
-      `UPDATE fin_cuentas SET tipo = ?, nombre = ?, moneda = ?, saldo_inicial = ?, cbu_alias = ?, limite_descubierto = ?, fondo_cambio = ?, tope_efectivo = ?, terminal_id = ?, cierre_ciego = ? WHERE id = ?`,
-      [v.tipo, v.nombre, v.moneda, v.saldoInicial, v.cbu, v.descubierto, ES_CAJA(v.tipo) ? v.fondo : 0, ES_CAJA(v.tipo) ? v.tope : null, v.terminalId, v.ciego, id]);
+      `UPDATE fin_cuentas SET tipo = ?, nombre = ?, moneda = ?, saldo_inicial = ?, cbu_alias = ?, limite_descubierto = ?, fondo_cambio = ?, tope_efectivo = ?, terminal_id = ?, cierre_ciego = ?, sucursal_id = ? WHERE id = ?`,
+      [v.tipo, v.nombre, v.moneda, v.saldoInicial, v.cbu, v.descubierto, ES_CAJA(v.tipo) ? v.fondo : 0, ES_CAJA(v.tipo) ? v.tope : null, v.terminalId, v.ciego,
+        // Una cuenta sin movimientos que pasa a ser caja queda en la sucursal que la cambia.
+        ES_CAJA(v.tipo) && !ES_CAJA(actual.tipo) ? await Sucursal.id() : actual.sucursal_id, id]);
   } catch (err) {
     if (err.code === 'ER_DUP_ENTRY') throw invalida(`Ya existe una caja o cuenta con el nombre "${v.nombre}".`, 409);
     throw err;
@@ -210,7 +216,13 @@ const actualizarCategoria = async (id, d) => {
 // ---- Configuración (RN04, RN05, RN43) ----
 
 const config = async (db = pool) => {
-  const [[c]] = await db.query('SELECT * FROM fin_config WHERE id = 1');
+  const empresa = await Sucursal.empresaId();
+  const leer = async () => (await db.query('SELECT * FROM fin_config WHERE empresa_id = ?', [empresa]))[0][0];
+  let c = await leer();
+  if (!c) { // una empresa nueva arranca con los valores predeterminados
+    await db.query('INSERT IGNORE INTO fin_config (id, empresa_id) VALUES (?, ?)', [empresa, empresa]);
+    c = await leer();
+  }
   return {
     antiguedad_max_reapertura_dias: c.antiguedad_max_reapertura_dias, tolerancia_diferencia: Number(c.tolerancia_diferencia),
     exigir_turno_efectivo: !!c.exigir_turno_efectivo, retencion_solicitudes_dias: c.retencion_solicitudes_dias,
@@ -236,7 +248,7 @@ const actualizarConfig = async (d) => {
   const tolDivisa = d.divisas_tolerancia_pct !== undefined ? Number(d.divisas_tolerancia_pct) : actual.divisas_tolerancia_pct;
   if (!['advertir', 'bloquear'].includes(vencida)) throw invalida('Con la cotización vencida se puede advertir o bloquear.');
   if (!(tolDivisa >= 0 && tolDivisa <= 100)) throw invalida('La tolerancia de la cotización pactada es un porcentaje entre 0 y 100.');
-  await pool.query('UPDATE fin_config SET antiguedad_max_reapertura_dias = ?, tolerancia_diferencia = ?, exigir_turno_efectivo = ?, retencion_solicitudes_dias = ?, plazo_presentacion_cheque_dias = ?, conciliacion_dias = ?, cotizacion_vencida = ?, divisas_tolerancia_pct = ? WHERE id = 1', [dias, tol, exigir, ret, plazo, ventana, vencida, tolDivisa]);
+  await pool.query('UPDATE fin_config SET antiguedad_max_reapertura_dias = ?, tolerancia_diferencia = ?, exigir_turno_efectivo = ?, retencion_solicitudes_dias = ?, plazo_presentacion_cheque_dias = ?, conciliacion_dias = ?, cotizacion_vencida = ?, divisas_tolerancia_pct = ? WHERE empresa_id = ?', [dias, tol, exigir, ret, plazo, ventana, vencida, tolDivisa, await Sucursal.empresaId()]);
   return config();
 };
 

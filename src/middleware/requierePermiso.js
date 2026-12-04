@@ -83,4 +83,13 @@ const requierePermiso = (permiso) => async (req, res, next) => {
   }
 };
 
-module.exports = { requierePermiso, permisosDe, permisosEnTodas, validarAutorizacion };
+// Lo que es de la empresa (cuentas bancarias, cheques, liquidaciones) lo ve quien tiene el permiso en un rol que vale en todas las sucursales.
+const faltaEnTodas = async (req, permiso) => (await permisosEnTodas(req)).niveles[permiso] === 'denegado';
+const requiereEnTodas = (permiso) => async (req, res, next) => {
+  try {
+    if (await faltaEnTodas(req, permiso)) return res.status(403).json({ error: 'Es información de la empresa: hace falta el permiso en todas las sucursales.', codigo: 'SIN_PERMISO', permiso });
+    next();
+  } catch (err) { next(err); }
+};
+
+module.exports = { requierePermiso, requiereEnTodas, faltaEnTodas, permisosDe, permisosEnTodas, validarAutorizacion };

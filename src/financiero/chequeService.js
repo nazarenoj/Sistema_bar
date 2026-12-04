@@ -4,6 +4,7 @@ const Funciones = require('../funciones/servicio');
 const { idGlobal } = require('../utils/idGlobal');
 const Cuentas = require('./cuentaService');
 const { invalida, r2, movimiento } = require('./comun');
+const Sucursal = require('../sucursales/contexto');
 
 // Cartera de cheques (Financiero RF07, RF08, FIN-CHEQUES): cheques de terceros físicos y e-cheq (de recibos de Clientes o cargados a mano) y propios. Estados: En cartera,
 // Depositado, Endosado, Acreditado, Rechazado y Anulado. Banco + número + CUIT del librador identifican a un cheque físico; el identificador de la red, a un e-cheq (RN10).
@@ -22,7 +23,7 @@ const vista = (c) => ({
   cliente_id: c.cliente_id, cuenta_id: c.cuenta_id, endosado_a: c.endosado_a, motivo_rechazo: c.motivo_rechazo, gastos_bancarios: Number(c.gastos_bancarios),
 });
 const fila = async (id, db = pool) => {
-  const [[c]] = await db.query('SELECT * FROM fin_cheques WHERE id = ?', [id]);
+  const [[c]] = await db.query('SELECT * FROM fin_cheques WHERE id = ? AND empresa_id = ?', [id, await Sucursal.empresaId()]);
   if (!c) throw invalida('Cheque no encontrado.', 404);
   return c;
 };
@@ -57,16 +58,16 @@ const registrar = async (d, { userId = null, origenModulo = 'manual', origenDoc 
   if (n.moneda !== 'ARS' && !(await Funciones.estaActiva('FIN-MONEDA-EXT'))) throw invalida('Un cheque en moneda extranjera necesita FIN-MONEDA-EXT.', 409, { codigo: 'FUNCION_INACTIVA' });
   try {
     const [r] = await pool.query(
-      `INSERT INTO fin_cheques (id_global, clave_unica, origen, tipo, banco, numero, cuit_librador, identificador_red, librador, importe, moneda, fecha_emision, fecha_pago, origen_modulo, origen_doc, cliente_id, user_id, ts_ms)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      [await idGlobal(), n.clave, n.origen, n.tipo, d.banco ? String(d.banco).trim().slice(0, 80) : null, d.numero ? String(d.numero).trim().slice(0, 30) : null, d.cuit_librador ? String(d.cuit_librador).replace(/\D/g, '') : null,
+      `INSERT INTO fin_cheques (empresa_id, id_global, clave_unica, origen, tipo, banco, numero, cuit_librador, identificador_red, librador, importe, moneda, fecha_emision, fecha_pago, origen_modulo, origen_doc, cliente_id, user_id, ts_ms)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [await Sucursal.empresaId(), await idGlobal(), n.clave, n.origen, n.tipo, d.banco ? String(d.banco).trim().slice(0, 80) : null, d.numero ? String(d.numero).trim().slice(0, 30) : null, d.cuit_librador ? String(d.cuit_librador).replace(/\D/g, '') : null,
         d.identificador_red ? String(d.identificador_red).trim().slice(0, 80) : null, d.librador ? String(d.librador).slice(0, 150) : null, n.importe, n.moneda, d.fecha_emision ?? null, d.fecha_pago,
         origenModulo, origenDoc, clienteId, userId, Date.now()]);
     await historial(pool, r.insertId, 'en_cartera', origenModulo === 'manual' ? 'Carga manual' : `Desde ${origenModulo} ${origenDoc ?? ''}`.trim(), userId);
     return vista(await fila(r.insertId));
   } catch (err) {
     if (err.code === 'ER_DUP_ENTRY') { // EX08: se bloquea y se muestra el cheque existente
-      const [[ex]] = await pool.query('SELECT * FROM fin_cheques WHERE clave_unica = ?', [n.clave]);
+      const [[ex]] = await pool.query('SELECT * FROM fin_cheques WHERE clave_unica = ? AND empresa_id = ?', [n.clave, await Sucursal.empresaId()]);
       throw invalida('Ese cheque ya está registrado.', 409, { codigo: 'CHEQUE_DUPLICADO', detalle: { cheque: vista(ex) } });
     }
     throw err;
@@ -180,13 +181,13 @@ const anular = async (id, { motivo }, userId) => {
 };
 
 const listar = async ({ estado, origen, desde, hasta, vencidos, limite = 200 } = {}) => {
-  const w = [], p = [];
+  const w = ['empresa_id = ?'], p = [await Sucursal.empresaId()];
   if (estado) { w.push('estado = ?'); p.push(estado); }
   if (origen) { w.push('origen = ?'); p.push(origen); }
   if (desde) { w.push('fecha_pago >= ?'); p.push(desde); }
   if (hasta) { w.push('fecha_pago <= ?'); p.push(hasta); }
   if (vencidos) { w.push("fecha_pago < CURDATE() AND estado = 'en_cartera'"); }
-  const [filas] = await pool.query(`SELECT * FROM fin_cheques ${w.length ? `WHERE ${w.join(' AND ')}` : ''} ORDER BY fecha_pago, id LIMIT ?`, [...p, Math.min(Number(limite) || 200, 1000)]);
+  const [filas] = await pool.query(`SELECT * FROM fin_cheques WHERE ${w.join(' AND ')} ORDER BY fecha_pago, id LIMIT ?`, [...p, Math.min(Number(limite) || 200, 1000)]);
   return filas.map(vista);
 };
 const obtener = async (id) => ({ ...vista(await fila(id)), historial: (await pool.query('SELECT h.estado, h.nota, h.ts_ms, u.username AS usuario FROM fin_cheque_historial h LEFT JOIN users u ON u.id = h.user_id WHERE h.cheque_id = ? ORDER BY h.id', [id]))[0].map((h) => ({ ...h, ts_ms: Number(h.ts_ms) })) });

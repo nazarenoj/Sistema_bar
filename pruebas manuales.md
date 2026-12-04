@@ -337,3 +337,15 @@ Con una sola sucursal las existencias, los costos y los lotes tienen que dar lo 
 - [ ] **Toma de inventario, producción y vencimientos:** una toma aprobada, una orden confirmada y la lista de lotes por vencer.
 - [ ] **Copia anterior:** restaurar una copia hecha antes de actualizar → termina bien y las existencias coinciden.
 - [ ] **Fechas tras restaurar (v113.1.0):** una venta y un movimiento anteriores conservan su fecha y hora originales.
+
+## 12. Base única: Etapa 4, cajas y bancos (v114.0.0)
+
+Con una sola sucursal las cajas, los saldos y los informes tienen que dar lo mismo que antes.
+
+- [ ] **Actualización:** anotar los saldos y los movimientos, arrancar la versión nueva → dan lo mismo.
+- [ ] **Turno que estaba abierto:** sigue abierto; registrar un retiro, contar y cerrarlo.
+- [ ] **Cobros:** una venta en efectivo entra a la caja y una con tarjeta queda pendiente de acreditar.
+- [ ] **Banco:** una transferencia de la caja al banco, un cheque cargado y una línea de extracto conciliada.
+- [ ] **Gastos:** uno pagado desde la caja y un recurrente anterior que se pueda pagar.
+- [ ] **Configuración:** la tolerancia y los destinos de cobro siguen como estaban.
+- [ ] **Copia anterior:** restaurar una copia hecha antes de actualizar → termina bien y los saldos coinciden.

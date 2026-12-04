@@ -2,7 +2,8 @@ const pool = require('../config/db');
 const Funciones = require('../funciones/servicio');
 const Cuentas = require('./cuentaService');
 const { idGlobal } = require('../utils/idGlobal');
-const { invalida, r2, movimiento } = require('./comun');
+const { invalida, r2, movimiento, enCuentaVisible } = require('./comun');
+const Sucursal = require('../sucursales/contexto');
 
 // Turnos de caja (Financiero RF03, RN03, RN39). Una caja tiene un solo turno abierto a la vez; el efectivo teórico del turno es el saldo de la caja
 // (los movimientos nunca se editan, así que el saldo derivado ya incluye el fondo contado al abrir).
@@ -14,7 +15,7 @@ const llevaTurno = (cuenta) => CON_TURNO.includes(cuenta.tipo);
 // ---- Turnos de servicio (mañana, tarde u otros) ----
 
 const HORA = /^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/;
-const servicios = async () => (await pool.query('SELECT id, nombre, TIME_FORMAT(desde, "%H:%i") AS desde, TIME_FORMAT(hasta, "%H:%i") AS hasta, activo FROM fin_turnos_servicio ORDER BY desde'))[0]
+const servicios = async () => (await pool.query('SELECT id, nombre, TIME_FORMAT(desde, "%H:%i") AS desde, TIME_FORMAT(hasta, "%H:%i") AS hasta, activo FROM fin_turnos_servicio WHERE sucursal_id = ? ORDER BY desde', [await Sucursal.id()]))[0]
   .map((s) => ({ ...s, activo: !!s.activo }));
 
 const validarServicio = (d, actual = {}) => {
@@ -27,7 +28,7 @@ const validarServicio = (d, actual = {}) => {
 };
 const crearServicio = async (d) => {
   const v = validarServicio(d);
-  try { const [r] = await pool.query('INSERT INTO fin_turnos_servicio (nombre, desde, hasta) VALUES (?, ?, ?)', [v.nombre, v.desde, v.hasta]); return (await servicios()).find((s) => s.id === r.insertId); } catch (err) {
+  try { const [r] = await pool.query('INSERT INTO fin_turnos_servicio (sucursal_id, nombre, desde, hasta) VALUES (?, ?, ?, ?)', [await Sucursal.id(), v.nombre, v.desde, v.hasta]); return (await servicios()).find((s) => s.id === r.insertId); } catch (err) {
     if (err.code === 'ER_DUP_ENTRY') throw invalida(`Ya existe el turno de servicio "${v.nombre}".`, 409);
     throw err;
   }
@@ -46,7 +47,7 @@ const actualizarServicio = async (id, d) => {
 // El turno de servicio de una hora: el que la contiene, con la vuelta de medianoche (de 22:00 a 06:00, por ejemplo).
 const servicioDe = async (fecha = new Date(), db = pool) => {
   const hm = `${String(fecha.getHours()).padStart(2, '0')}:${String(fecha.getMinutes()).padStart(2, '0')}`;
-  const [filas] = await db.query('SELECT id, TIME_FORMAT(desde, "%H:%i") AS desde, TIME_FORMAT(hasta, "%H:%i") AS hasta FROM fin_turnos_servicio WHERE activo = 1');
+  const [filas] = await db.query('SELECT id, TIME_FORMAT(desde, "%H:%i") AS desde, TIME_FORMAT(hasta, "%H:%i") AS hasta FROM fin_turnos_servicio WHERE activo = 1 AND sucursal_id = ?', [await Sucursal.id()]);
   return filas.find((s) => (s.desde < s.hasta ? hm >= s.desde && hm < s.hasta : hm >= s.desde || hm < s.hasta))?.id ?? null;
 };
 
@@ -76,7 +77,8 @@ const vista = async (t, { verTeorico = false } = {}) => {
 };
 
 const fila = async (id, db = pool) => {
-  const [[t]] = await db.query('SELECT * FROM fin_turnos WHERE id = ?', [id]);
+  const v = await enCuentaVisible('cuenta_id');
+  const [[t]] = await db.query(`SELECT * FROM fin_turnos WHERE id = ? AND ${v.sql}`, [id, ...v.params]);
   if (!t) throw invalida('Turno no encontrado.', 404);
   return t;
 };
@@ -92,17 +94,21 @@ const condicionTurnos = (alcances, userId) => {
   if (alcances.cajas) { w.push('cuenta_id IN (?)'); p.push(alcances.cajas.length ? alcances.cajas : [0]); }
   return w.length ? { sql: w.join(' AND '), params: p } : null;
 };
-const turnoEnAlcance = async (id, cond) => !cond || (await pool.query(`SELECT 1 FROM fin_turnos WHERE id = ? AND ${cond.sql}`, [id, ...cond.params]))[0].length > 0;
+const turnoEnAlcance = async (id, cond) => {
+  const v = await enCuentaVisible('cuenta_id');
+  return (await pool.query(`SELECT 1 FROM fin_turnos WHERE id = ? AND ${v.sql}${cond ? ` AND ${cond.sql}` : ''}`, [id, ...v.params, ...(cond?.params ?? [])]))[0].length > 0;
+};
 
 const listar = async ({ estado, cuentaId, terminalId, desde, hasta, limite = 100, alcance = null } = {}, opciones = {}) => {
-  const w = [], p = [];
+  const v = await enCuentaVisible('cuenta_id');
+  const w = [v.sql], p = [...v.params];
   if (alcance) { w.push(alcance.sql); p.push(...alcance.params); }
   if (estado) { w.push('estado = ?'); p.push(estado); }
   if (cuentaId) { w.push('cuenta_id = ?'); p.push(Number(cuentaId)); }
   if (terminalId) { w.push('terminal_id = ?'); p.push(Number(terminalId)); }
   if (desde) { w.push('abierto_ms >= ?'); p.push(new Date(`${desde}T00:00:00`).getTime()); }
   if (hasta) { w.push('abierto_ms <= ?'); p.push(new Date(`${hasta}T23:59:59.999`).getTime()); }
-  const [filas] = await pool.query(`SELECT * FROM fin_turnos ${w.length ? `WHERE ${w.join(' AND ')}` : ''} ORDER BY id DESC LIMIT ?`, [...p, Math.min(Number(limite) || 100, 500)]);
+  const [filas] = await pool.query(`SELECT * FROM fin_turnos WHERE ${w.join(' AND ')} ORDER BY id DESC LIMIT ?`, [...p, Math.min(Number(limite) || 100, 500)]);
   return Promise.all(filas.map((t) => vista(t, opciones)));
 };
 

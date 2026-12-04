@@ -74,7 +74,7 @@ Tablero.registrar([
   { id: 'ventas.total', nombre: 'Ventas', modulo: 'ventas', permiso: 'ventas.historial.ver', alcance: true, comparable: true, unidad: '$', calcular: ventasTotal },
   { id: 'ventas.ticket_promedio', nombre: 'Ticket promedio', modulo: 'ventas', permiso: 'ventas.historial.ver', alcance: true, comparable: true, unidad: '$', calcular: ticketPromedio },
   { id: 'ventas.por_hora', nombre: 'Ventas por hora', modulo: 'ventas', permiso: 'ventas.historial.ver', alcance: true, unidad: '$', calcular: (c) => porClave(c, 'HOUR(v.created_at)') },
-  { id: 'ventas.por_dia', nombre: 'Ventas por día', modulo: 'ventas', permiso: 'ventas.historial.ver', alcance: true, unidad: '$', calcular: (c) => porClave(c, 'DATE(v.created_at)') },
+  { id: 'ventas.por_dia', nombre: 'Ventas por día', modulo: 'ventas', permiso: 'ventas.historial.ver', alcance: true, unidad: '$', calcular: (c) => porClave(c, "DATE_FORMAT(v.created_at, '%Y-%m-%d')") },
   { id: 'ventas.por_turno', nombre: 'Ventas por turno', modulo: 'ventas', permiso: 'ventas.historial.ver', alcance: true, unidad: '$', calcular: (c) => porClave(c, "IF(HOUR(v.created_at) < 15, 'mañana', 'tarde')") },
   { id: 'ventas.mas_vendidos', nombre: 'Productos más vendidos', modulo: 'ventas', permiso: 'ventas.historial.ver', alcance: true, unidad: 'u', calcular: masVendidos },
   { id: 'ventas.por_mozo', nombre: 'Ventas por mozo', modulo: 'ventas', permiso: 'ventas.historial.ver', alcance: true, unidad: '$', calcular: porMozo },

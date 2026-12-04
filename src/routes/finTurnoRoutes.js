@@ -2,6 +2,7 @@ const { Router } = require('express');
 const Turnos = require('../financiero/turnoService');
 const Cierres = require('../financiero/cierreService');
 const Reaperturas = require('../financiero/reaperturaService');
+const Cuentas = require('../financiero/cuentaService');
 const { manejar, puede } = require('../financiero/comun');
 const requiereModulo = require('../middleware/requiereModulo');
 const { requierePermiso, validarAutorizacion } = require('../middleware/requierePermiso');
@@ -34,7 +35,7 @@ router.get('/turnos', VER, manejar(async (req, res) => {
 }));
 // El turno abierto de la terminal de quien consulta (o de una caja): lo que la pantalla de cobro necesita para saber si hay que abrir uno.
 router.get('/turnos/abierto', VER, manejar(async (req, res) => {
-  const cuentaId = req.query.cuenta_id ? Number(req.query.cuenta_id) : (await Turnos.turnoDeTerminal(req.usuario.terminal_id)).caja_id;
+  const cuentaId = req.query.cuenta_id ? (await Cuentas.obtenerFila(Number(req.query.cuenta_id))).id : (await Turnos.turnoDeTerminal(req.usuario.terminal_id)).caja_id;
   const t = cuentaId ? await Turnos.abiertoDe(cuentaId) : null;
   res.json(t && (await Turnos.turnoEnAlcance(t.id, await alcanceTurnos(req))) ? await Turnos.vista(t, await opcionesDe(req)) : null);
 }));

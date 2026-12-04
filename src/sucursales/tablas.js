@@ -18,7 +18,7 @@ const CLIENTE = lista(`
   actualizaciones_precio comision_reglas
 `);
 
-// Una por empresa (CUIT).
+// Una por empresa (CUIT). `fin_cuentas` lleva además sucursal: una caja es de la suya.
 const EMPRESA = lista(`
   afip_token_cache caea
   cuentas_corrientes propuestas_ajuste_cc veredictos_credito

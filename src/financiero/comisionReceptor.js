@@ -2,7 +2,7 @@ const M = require('../mensajeria/servicio');
 const Funciones = require('../funciones/servicio');
 const Cuentas = require('./cuentaService');
 const Turnos = require('./turnoService');
-const { r2, movimiento } = require('./comun');
+const { r2, movimiento, cuentaVisible } = require('./comun');
 const Contable = require('./aContable');
 
 // Pago de liquidaciones de comisiones de vendedores (Financiero RF23, RN25): Ventas define el importe; Financiero lo registra como un egreso de la caja o cuenta elegida,
@@ -10,7 +10,8 @@ const Contable = require('./aContable');
 M.registrarReceptor('financiero', 'pago_comision', async (conn, c, ctx) => {
   if (!(await Funciones.estaActiva('VEN-COMISIONES', conn))) throw new M.RechazoNegocio('Pagar comisiones necesita la función VEN-COMISIONES.');
   if (!c.cuenta_id) throw new M.RechazoNegocio('Indicá de qué caja o cuenta sale el pago de la liquidación.');
-  const [[cuenta]] = await conn.query('SELECT * FROM fin_cuentas WHERE id = ? FOR UPDATE', [Number(c.cuenta_id)]);
+  const v = await cuentaVisible('f');
+  const [[cuenta]] = await conn.query(`SELECT * FROM fin_cuentas f WHERE f.id = ? AND ${v.sql} FOR UPDATE`, [Number(c.cuenta_id), ...v.params]);
   if (!cuenta || !cuenta.activa) throw new M.RechazoNegocio('La caja o cuenta de pago no existe o está desactivada.');
   if (cuenta.moneda !== 'ARS') throw new M.RechazoNegocio('Las comisiones se pagan en pesos.');
   const importe = r2(c.total);

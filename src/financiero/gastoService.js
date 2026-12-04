@@ -8,6 +8,7 @@ const { idGlobal } = require('../utils/idGlobal');
 const Cuentas = require('./cuentaService');
 const Turnos = require('./turnoService');
 const { invalida, r2, movimiento } = require('./comun');
+const Sucursal = require('../sucursales/contexto');
 const Contable = require('./aContable');
 
 // Gastos (Financiero RF10): fecha, categoría, importe, caja o cuenta de pago y comprobante adjunto. Con comprobante fiscal se calcula su clave unívoca con el servicio de
@@ -35,7 +36,7 @@ const vista = (g) => ({
 });
 
 const fila = async (id, db = pool) => {
-  const [[g]] = await db.query('SELECT id, id_global, fecha, categoria_id, cuenta_id, importe, moneda, descripcion, proveedor, estado, origen, fiscal, comprobante, clave, id_reserva, adjunto_nombre, adjunto_tipo, recurrente_id, movimiento_id, motivo_anulacion, user_id, ts_ms FROM fin_gastos WHERE id = ?', [id]);
+  const [[g]] = await db.query('SELECT id, id_global, fecha, categoria_id, cuenta_id, importe, moneda, descripcion, proveedor, estado, origen, fiscal, comprobante, clave, id_reserva, adjunto_nombre, adjunto_tipo, recurrente_id, movimiento_id, motivo_anulacion, user_id, ts_ms FROM fin_gastos WHERE id = ? AND sucursal_id = ?', [id, await Sucursal.id()]);
   if (!g) throw invalida('Gasto no encontrado.', 404);
   return g;
 };
@@ -64,7 +65,12 @@ const reservarClave = async (comprobante, { proveedor, userId, idSolicitud, conf
 };
 
 // Registra un gasto: lo paga una caja o cuenta (una caja no queda en negativo, EX04) y deja su movimiento (RN02).
-const registrar = async (d, { userId, idSolicitud = null, autorizanteId = null, auditar = null } = {}) => {
+// Con el permiso en una sola sucursal solo se mueve la plata de sus cajas, no la de las cuentas de la empresa.
+const exigirCajaPropia = (cuenta, soloCajas) => {
+  if (soloCajas && !Cuentas.ES_CAJA(cuenta.tipo)) throw invalida('Con un rol de una sola sucursal los gastos se pagan desde una caja propia.', 403, { codigo: 'FUERA_DE_ALCANCE' });
+};
+
+const registrar = async (d, { userId, idSolicitud = null, autorizanteId = null, auditar = null, soloCajas = false } = {}) => {
   const importe = Number(d.importe);
   if (!(importe > 0)) throw invalida('El importe debe ser mayor a cero.');
   const fecha = fechaISO(d.fecha);
@@ -73,6 +79,7 @@ const registrar = async (d, { userId, idSolicitud = null, autorizanteId = null, 
   if (!cat.activa) throw invalida('La categoría está desactivada.', 409);
   const cuenta = await Cuentas.obtenerFila(Number(d.cuenta_id));
   if (!cuenta.activa) throw invalida('La caja o cuenta de pago está desactivada.', 409);
+  exigirCajaPropia(cuenta, soloCajas);
   const origen = d.origen ?? 'manual';
   const fiscal = !!d.comprobante;
   let adjunto = null;
@@ -104,9 +111,9 @@ const registrar = async (d, { userId, idSolicitud = null, autorizanteId = null, 
       movId = await movimiento(conn, { cuentaId: cuenta.id, turnoId: t.turnoId, tipo: 'gasto', importe: -importe, moneda: cuenta.moneda, categoriaId: cat.id, motivo: d.descripcion ?? d.proveedor ?? 'Gasto', docIdGlobal: idGasto, userId });
     }
     const [r] = await conn.query(
-      `INSERT INTO fin_gastos (id_global, fecha, categoria_id, cuenta_id, importe, moneda, descripcion, proveedor, estado, origen, fiscal, comprobante, clave, id_reserva, adjunto_nombre, adjunto_tipo, adjunto,
-         recurrente_id, recurrente_fecha, movimiento_id, user_id, ts_ms) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      [idGasto, fecha, cat.id, cuenta.id, importe, cuenta.moneda, d.descripcion ? String(d.descripcion).slice(0, 255) : null, d.proveedor ? String(d.proveedor).slice(0, 150) : null, borrador ? 'borrador' : 'confirmado', origen, fiscal ? 1 : 0,
+      `INSERT INTO fin_gastos (sucursal_id, id_global, fecha, categoria_id, cuenta_id, importe, moneda, descripcion, proveedor, estado, origen, fiscal, comprobante, clave, id_reserva, adjunto_nombre, adjunto_tipo, adjunto,
+         recurrente_id, recurrente_fecha, movimiento_id, user_id, ts_ms) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [await Sucursal.id(), idGasto, fecha, cat.id, cuenta.id, importe, cuenta.moneda, d.descripcion ? String(d.descripcion).slice(0, 255) : null, d.proveedor ? String(d.proveedor).slice(0, 150) : null, borrador ? 'borrador' : 'confirmado', origen, fiscal ? 1 : 0,
         fiscal ? JSON.stringify(d.comprobante) : null, reserva?.clave ?? null, reserva?.id_reserva ?? null, d.adjunto?.nombre ? String(d.adjunto.nombre).slice(0, 120) : null, d.adjunto?.tipo ?? null, adjunto,
         d.recurrente_id ?? null, d.recurrente_fecha ?? null, movId, userId ?? null, Date.now()]);
     if (fiscal && !borrador) await publicarFiscal(conn, { id: r.insertId, idGasto, reserva, d, importe, fecha, userId });
@@ -142,15 +149,16 @@ const confirmarBorrador = async (id, ctx) => {
   } catch (err) {
     // No se pudo: el borrador vuelve a existir tal cual estaba.
     await pool.query(
-      `INSERT INTO fin_gastos (id_global, fecha, categoria_id, cuenta_id, importe, moneda, descripcion, proveedor, estado, origen, fiscal, comprobante, user_id, ts_ms) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'borrador', ?, 1, ?, ?, ?)`,
-      [g.id_global, g.fecha, g.categoria_id, g.cuenta_id, g.importe, g.moneda, g.descripcion, g.proveedor, g.origen, g.comprobante, g.user_id, g.ts_ms]);
+      `INSERT INTO fin_gastos (sucursal_id, id_global, fecha, categoria_id, cuenta_id, importe, moneda, descripcion, proveedor, estado, origen, fiscal, comprobante, user_id, ts_ms) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'borrador', ?, 1, ?, ?, ?)`,
+      [await Sucursal.id(), g.id_global, g.fecha, g.categoria_id, g.cuenta_id, g.importe, g.moneda, g.descripcion, g.proveedor, g.origen, g.comprobante, g.user_id, g.ts_ms]);
     throw err;
   }
 };
 
 // Anula un gasto con un contramovimiento (RN02, nunca se borra) y libera la clave de su comprobante.
-const anular = async (id, { motivo }, userId) => {
+const anular = async (id, { motivo }, userId, { soloCajas = false } = {}) => {
   const g = await fila(id);
+  exigirCajaPropia(await Cuentas.obtenerFila(g.cuenta_id), soloCajas);
   if (g.estado === 'anulado') throw invalida('El gasto ya está anulado.', 409);
   if (typeof motivo !== 'string' || motivo.trim().length < 3) throw invalida('El motivo es obligatorio.');
   const conn = await pool.getConnection();
@@ -171,18 +179,18 @@ const anular = async (id, { motivo }, userId) => {
 };
 
 const listar = async ({ desde, hasta, categoriaId, cuentaId, estado, limite = 100 } = {}) => {
-  const w = [], p = [];
+  const w = ['sucursal_id = ?'], p = [await Sucursal.id()];
   if (desde) { w.push('fecha >= ?'); p.push(desde); }
   if (hasta) { w.push('fecha <= ?'); p.push(hasta); }
   if (categoriaId) { w.push('categoria_id = ?'); p.push(Number(categoriaId)); }
   if (cuentaId) { w.push('cuenta_id = ?'); p.push(Number(cuentaId)); }
   if (estado) { w.push('estado = ?'); p.push(estado); }
-  const [filas] = await pool.query(`SELECT id, id_global, fecha, categoria_id, cuenta_id, importe, moneda, descripcion, proveedor, estado, origen, fiscal, comprobante, clave, adjunto_nombre, adjunto_tipo, recurrente_id, movimiento_id, motivo_anulacion, user_id, ts_ms FROM fin_gastos ${w.length ? `WHERE ${w.join(' AND ')}` : ''} ORDER BY id DESC LIMIT ?`, [...p, Math.min(Number(limite) || 100, 500)]);
+  const [filas] = await pool.query(`SELECT id, id_global, fecha, categoria_id, cuenta_id, importe, moneda, descripcion, proveedor, estado, origen, fiscal, comprobante, clave, adjunto_nombre, adjunto_tipo, recurrente_id, movimiento_id, motivo_anulacion, user_id, ts_ms FROM fin_gastos WHERE ${w.join(' AND ')} ORDER BY id DESC LIMIT ?`, [...p, Math.min(Number(limite) || 100, 500)]);
   return filas.map(vista);
 };
 
 const adjuntoDe = async (id) => {
-  const [[g]] = await pool.query('SELECT adjunto_nombre, adjunto_tipo, adjunto FROM fin_gastos WHERE id = ?', [id]);
+  const [[g]] = await pool.query('SELECT adjunto_nombre, adjunto_tipo, adjunto FROM fin_gastos WHERE id = ? AND sucursal_id = ?', [id, await Sucursal.id()]);
   if (!g?.adjunto) throw invalida('El gasto no tiene adjunto.', 404);
   return g;
 };

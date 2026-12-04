@@ -2,7 +2,7 @@ const pool = require('../config/db');
 const Funciones = require('../funciones/servicio');
 const Monedas = require('../servicios/monedaService');
 const Cuentas = require('./cuentaService');
-const { invalida, r2 } = require('./comun');
+const { invalida, r2, cuentaVisible, enCuentaVisible } = require('./comun');
 
 // Informes de Financiero (RF14, RF16, RF15). Balance de actividad con el criterio de lo percibido (RN16): una venta a cuenta corriente cuenta recién cuando se cobra.
 const iso = (f) => (f instanceof Date ? f.toISOString().slice(0, 10) : f);
@@ -25,10 +25,11 @@ const ETIQUETA = `CASE
 const balanceUno = async (desde, hasta, agrupar) => {
   const [d, h] = rango(desde, hasta);
   const grupo = agrupar === 'cuenta' ? 'c.nombre' : `COALESCE(k.nombre, ${ETIQUETA})`;
+  const v = await cuentaVisible();
   const [filas] = await pool.query(
     `SELECT ${grupo} AS grupo, COALESCE(SUM(CASE WHEN m.importe > 0 THEN m.importe END), 0) AS ingresos, COALESCE(SUM(CASE WHEN m.importe < 0 THEN -m.importe END), 0) AS egresos
      FROM fin_movimientos m JOIN fin_cuentas c ON c.id = m.cuenta_id LEFT JOIN fin_categorias k ON k.id = m.categoria_id
-     WHERE m.moneda = 'ARS' AND m.tipo NOT IN (?) AND NOT (m.tipo = 'ajuste' AND m.forma_pago IS NULL) AND m.fecha_ms BETWEEN ? AND ? GROUP BY grupo ORDER BY grupo`, [INTERNOS, d, h]);
+     WHERE ${v.sql} AND m.moneda = 'ARS' AND m.tipo NOT IN (?) AND NOT (m.tipo = 'ajuste' AND m.forma_pago IS NULL) AND m.fecha_ms BETWEEN ? AND ? GROUP BY grupo ORDER BY grupo`, [...v.params, INTERNOS, d, h]);
   const lista = filas.map((f) => ({ grupo: f.grupo, ingresos: r2(f.ingresos), egresos: r2(f.egresos), neto: r2(f.ingresos - f.egresos) }));
   return { desde, hasta, filas: lista, ingresos: r2(lista.reduce((a, f) => a + f.ingresos, 0)), egresos: r2(lista.reduce((a, f) => a + f.egresos, 0)) };
 };
@@ -51,12 +52,13 @@ const balance = async ({ desde, hasta, agrupar = 'categoria', comparar } = {}) =
 
 // Historial de turnos con las diferencias por cajero, los cierres sucesivos de cada turno y sus reaperturas (RF16, RF18).
 const turnos = async ({ desde, hasta, cuentaId, userId } = {}) => {
-  const w = [], p = [];
+  const v = await enCuentaVisible('t.cuenta_id');
+  const w = [v.sql], p = [...v.params];
   if (desde) { w.push('t.abierto_ms >= ?'); p.push(new Date(`${desde}T00:00:00`).getTime()); }
   if (hasta) { w.push('t.abierto_ms <= ?'); p.push(new Date(`${hasta}T23:59:59.999`).getTime()); }
   if (cuentaId) { w.push('t.cuenta_id = ?'); p.push(Number(cuentaId)); }
   if (userId) { w.push('t.user_id = ?'); p.push(Number(userId)); }
-  const [ts] = await pool.query(`SELECT t.id, t.abierto_ms, t.cerrado_ms, t.estado, t.reaperturas, t.fondo_apertura, c.nombre AS caja, u.username AS cajero FROM fin_turnos t JOIN fin_cuentas c ON c.id = t.cuenta_id JOIN users u ON u.id = t.user_id ${w.length ? `WHERE ${w.join(' AND ')}` : ''} ORDER BY t.id DESC LIMIT 500`, p);
+  const [ts] = await pool.query(`SELECT t.id, t.abierto_ms, t.cerrado_ms, t.estado, t.reaperturas, t.fondo_apertura, c.nombre AS caja, u.username AS cajero FROM fin_turnos t JOIN fin_cuentas c ON c.id = t.cuenta_id JOIN users u ON u.id = t.user_id WHERE ${w.join(' AND ')} ORDER BY t.id DESC LIMIT 500`, p);
   const ids = ts.map((t) => t.id);
   const [cs] = ids.length ? await pool.query('SELECT turno_id, version, diferencia, contado, teorico, pendientes_no_verificados FROM fin_cierres WHERE turno_id IN (?) ORDER BY version', [ids]) : [[]];
   const filas = ts.map((t) => {
@@ -79,7 +81,8 @@ const turnos = async ({ desde, hasta, cuentaId, userId } = {}) => {
 // Valuación de los saldos en moneda extranjera a la cotización vigente (RF15): el valor en pesos contra lo que costó según la cotización de cada movimiento.
 const valuacion = async () => {
   if (!(await Funciones.estaActiva('FIN-MONEDA-EXT'))) throw invalida('La valuación de divisas necesita la función FIN-MONEDA-EXT.', 409, { codigo: 'FUNCION_INACTIVA' });
-  const [cuentas] = await pool.query("SELECT * FROM fin_cuentas WHERE moneda <> 'ARS' AND activa = 1 ORDER BY moneda, nombre");
+  const v = await cuentaVisible('c');
+  const [cuentas] = await pool.query(`SELECT * FROM fin_cuentas c WHERE c.moneda <> 'ARS' AND c.activa = 1 AND ${v.sql} ORDER BY c.moneda, c.nombre`, v.params);
   const filas = [];
   for (const c of cuentas) {
     const saldo = await Cuentas.saldoDe(c.id);

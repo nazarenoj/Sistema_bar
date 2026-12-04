@@ -3,6 +3,7 @@ const registro = require('../instancias/registro');
 const Funciones = require('../funciones/servicio');
 const Modulos = require('../modulos/registro');
 const Alcance = require('../middleware/requiereAlcance');
+const Sucursal = require('../sucursales/contexto');
 
 // Tablero de indicadores (Usuarios RF19, RN34 a RN37, EX19). Servicio de plataforma de solo lectura: cada módulo registra sus indicadores
 // con su módulo, función y permiso, y es el dueño de la fórmula (`calcular`). El tablero muestra solo los de módulos instalados, funciones
@@ -48,7 +49,7 @@ const visible = async (def, ctx) => {
 
 const conLimite = (p) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error('tardó demasiado')), LIMITE_MS).unref())]);
 const calcular = async (def, desde, hasta, usuarioId, alcance = null, userId = null) => {
-  const k = `${registro.actual().codigo}|${def.id}|${desde}|${hasta}|${usuarioId ?? '*'}|${alcance ? userId : '*'}`;
+  const k = `${registro.actual().codigo}|${(await Sucursal.actual())?.id ?? '*'}|${def.id}|${desde}|${hasta}|${usuarioId ?? '*'}|${alcance ? userId : '*'}`;
   const previo = cache.get(k);
   if (previo && Date.now() - previo.t < CACHE_MS) return previo.r;
   try {

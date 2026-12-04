@@ -50,7 +50,7 @@ router.put('/categorias/:id', CONFIGURAR, manejar(async (req, res) => res.json(a
 router.get('/config', VER, manejar(async (req, res) => res.json(await Cuentas.config())));
 router.put('/config', CONFIGURAR, manejar(async (req, res) => {
   const c = await Cuentas.actualizarConfig(req.body);
-  await auditar(req, { modulo: 'financiero', accion: 'cambio_configuracion', entidad: 'fin_config', entidad_id: '1', detalle: JSON.stringify(c) });
+  await auditar(req, { modulo: 'financiero', accion: 'cambio_configuracion', entidad: 'fin_config', entidad_id: String(await require('../sucursales/contexto').empresaId()), detalle: JSON.stringify(c) });
   res.json(c);
 }));
 

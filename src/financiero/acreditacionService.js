@@ -1,7 +1,7 @@
 const pool = require('../config/db');
 const { idGlobal } = require('../utils/idGlobal');
 const Cuentas = require('./cuentaService');
-const { invalida, r2, cts, movimiento } = require('./comun');
+const { invalida, r2, cts, movimiento, enCuentaVisible } = require('./comun');
 const Contable = require('./aContable');
 
 // Acreditaciones de tarjetas y billeteras y liquidaciones del procesador (Financiero RF06, RN15, EX11). Cada cobro en una cuenta de procesador, billetera o
@@ -30,12 +30,13 @@ const reducir = async (conn, movimientoOriginalId, importe) => {
 };
 
 const listar = async ({ estado = 'pendiente', cuentaId, hasta } = {}) => {
-  const w = [], p = [];
+  const v = await enCuentaVisible('a.cuenta_id');
+  const w = [v.sql], p = [...v.params];
   if (estado !== 'todas') { w.push('a.estado = ?'); p.push(estado); }
   if (cuentaId) { w.push('a.cuenta_id = ?'); p.push(Number(cuentaId)); }
   if (hasta) { w.push('a.fecha_estimada <= ?'); p.push(hasta); }
   const [filas] = await pool.query(
-    `SELECT a.*, c.nombre AS cuenta FROM fin_acreditaciones a JOIN fin_cuentas c ON c.id = a.cuenta_id ${w.length ? `WHERE ${w.join(' AND ')}` : ''} ORDER BY a.fecha_estimada, a.id LIMIT 1000`, p);
+    `SELECT a.*, c.nombre AS cuenta FROM fin_acreditaciones a JOIN fin_cuentas c ON c.id = a.cuenta_id WHERE ${w.join(' AND ')} ORDER BY a.fecha_estimada, a.id LIMIT 1000`, p);
   const lista = filas.map((a) => ({ id: a.id, cuenta_id: a.cuenta_id, cuenta: a.cuenta, forma: a.forma_codigo, venta: a.doc_id_global, referencia: a.referencia, bruto: Number(a.bruto),
     comision_estimada: Number(a.comision_estimada), fecha_estimada: a.fecha_estimada instanceof Date ? a.fecha_estimada.toISOString().slice(0, 10) : a.fecha_estimada, estado: a.estado, liquidacion_id: a.liquidacion_id }));
   return { total: r2(lista.reduce((s, a) => s + a.bruto, 0)), acreditaciones: lista };
@@ -131,12 +132,16 @@ const vistaLiq = (l) => ({
   comision_estimada: Number(l.comision_estimada), diferencia_comision: r2(Number(l.comision) + Number(l.iva_comision) - Number(l.comision_estimada)), ts_ms: Number(l.ts_ms),
 });
 const obtener = async (id) => {
-  const [[l]] = await pool.query('SELECT * FROM fin_liquidaciones WHERE id = ?', [id]);
+  const v = await enCuentaVisible('cuenta_id');
+  const [[l]] = await pool.query(`SELECT * FROM fin_liquidaciones WHERE id = ? AND ${v.sql}`, [id, ...v.params]);
   if (!l) throw invalida('Liquidación no encontrada.', 404);
   const [cup] = await pool.query('SELECT referencia, importe, estado, motivo FROM fin_liquidacion_cupones WHERE liquidacion_id = ? ORDER BY id', [id]);
   return { ...vistaLiq(l), cupones: cup.map((c) => ({ ...c, importe: Number(c.importe) })) };
 };
-const listarLiquidaciones = async ({ cuentaId, limite = 100 } = {}) =>
-  (await pool.query(`SELECT * FROM fin_liquidaciones ${cuentaId ? 'WHERE cuenta_id = ?' : ''} ORDER BY id DESC LIMIT ?`, cuentaId ? [Number(cuentaId), Math.min(Number(limite) || 100, 500)] : [Math.min(Number(limite) || 100, 500)]))[0].map(vistaLiq);
+const listarLiquidaciones = async ({ cuentaId, limite = 100 } = {}) => {
+  const v = await enCuentaVisible('cuenta_id');
+  return (await pool.query(`SELECT * FROM fin_liquidaciones WHERE ${v.sql}${cuentaId ? ' AND cuenta_id = ?' : ''} ORDER BY id DESC LIMIT ?`,
+    [...v.params, ...(cuentaId ? [Number(cuentaId)] : []), Math.min(Number(limite) || 100, 500)]))[0].map(vistaLiq);
+};
 
 module.exports = { CUENTAS_DE_COBRO, crear, reducir, listar, liquidar, obtener, listarLiquidaciones };

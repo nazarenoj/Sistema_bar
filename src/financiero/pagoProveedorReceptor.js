@@ -4,7 +4,8 @@ const Funciones = require('../funciones/servicio');
 const Cuentas = require('./cuentaService');
 const Turnos = require('./turnoService');
 const Cheques = require('./chequeService');
-const { r2, movimiento } = require('./comun');
+const { r2, movimiento, cuentaVisible } = require('./comun');
+const Sucursal = require('../sucursales/contexto');
 
 // Financiero como receptor del pago de una orden de Compras (Financiero RF17, RN32, EX07; Compras RF06): efectivo y transferencias salen de la caja o cuenta elegida (una caja no queda en
 // negativo y una cuenta solo hasta su descubierto), el cheque propio o e-cheq entra a la cartera y el cheque de terceros se endosa al proveedor. Un error de negocio rechaza el mensaje
@@ -20,7 +21,8 @@ M.registrarReceptor('financiero', 'pago_proveedor', async (conn, c, ctx) => {
   // 1) Se valida todo antes de mover nada.
   for (const [i, m] of c.medios.entries()) {
     if (['efectivo', 'transferencia', 'cheque_propio', 'echeq'].includes(m.medio)) {
-      const [[cuenta]] = await conn.query('SELECT * FROM fin_cuentas WHERE id = ? FOR UPDATE', [Number(m.cuenta_id)]);
+      const v = await cuentaVisible('c');
+      const [[cuenta]] = await conn.query(`SELECT * FROM fin_cuentas c WHERE c.id = ? AND ${v.sql} FOR UPDATE`, [Number(m.cuenta_id), ...v.params]);
       if (!cuenta || !cuenta.activa) throw fallo(`La caja o cuenta del medio ${i + 1} no existe o está desactivada.`);
       if (cuenta.moneda !== c.moneda) throw fallo(`La caja o cuenta "${cuenta.nombre}" es en ${cuenta.moneda} y la orden en ${c.moneda}.`);
       if (['efectivo', 'transferencia'].includes(m.medio)) {
@@ -34,7 +36,7 @@ M.registrarReceptor('financiero', 'pago_proveedor', async (conn, c, ctx) => {
     }
     if (['cheque_propio', 'echeq', 'cheque_tercero'].includes(m.medio) && !conCheques) throw fallo('Pagar con cheques necesita la función FIN-CHEQUES.');
     if (m.medio === 'cheque_tercero') {
-      const [[ch]] = await conn.query('SELECT * FROM fin_cheques WHERE id = ?', [Number(m.cheque_id)]);
+      const [[ch]] = await conn.query('SELECT * FROM fin_cheques WHERE id = ? AND empresa_id = ?', [Number(m.cheque_id), await Sucursal.empresaId()]);
       if (!ch || ch.origen !== 'tercero') throw fallo(`El cheque de terceros del medio ${i + 1} no existe.`);
       if (ch.estado !== 'en_cartera') throw fallo(`El cheque ${ch.banco ?? ''} ${ch.numero ?? ch.identificador_red} está ${ch.estado}: solo se endosa uno en cartera.`);
       if (Number(ch.importe) !== Number(m.importe)) throw fallo(`El cheque vale ${Number(ch.importe)} y el medio es por ${m.importe}.`);

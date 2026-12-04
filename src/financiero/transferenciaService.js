@@ -2,7 +2,7 @@ const pool = require('../config/db');
 const { idGlobal } = require('../utils/idGlobal');
 const Cuentas = require('./cuentaService');
 const Turnos = require('./turnoService');
-const { invalida, r2, movimiento } = require('./comun');
+const { invalida, r2, movimiento, cuentaVisible } = require('./comun');
 const Contable = require('./aContable');
 
 // Transferencias entre cajas y cuentas (Financiero RF05): retiro a caja fuerte, depósito bancario, transferencia entre cuentas. Son dos movimientos vinculados que
@@ -58,15 +58,18 @@ const transferir = async (d) => {
   } catch (err) { await conn.rollback(); throw err; } finally { conn.release(); }
 };
 
-const listar = async ({ cuentaId, clase, desde, hasta, limite = 100 } = {}) => {
-  const w = [], p = [];
+const listar = async ({ cuentaId, clase, desde, hasta, limite = 100, soloCajas = false } = {}) => {
+  // Se ve la que toca una caja de la sucursal o una cuenta de la empresa (el extracto del banco muestra el mismo depósito).
+  const [o, d] = [await cuentaVisible('o'), await cuentaVisible('d')];
+  const caja = (a) => (soloCajas ? ` AND ${a}.tipo LIKE 'caja%'` : '');
+  const w = [`((${o.sql}${caja('o')}) OR (${d.sql}${caja('d')}))`], p = [...o.params, ...d.params];
   if (cuentaId) { w.push('(t.origen_id = ? OR t.destino_id = ?)'); p.push(Number(cuentaId), Number(cuentaId)); }
   if (clase) { w.push('t.clase = ?'); p.push(clase); }
   if (desde) { w.push('t.ts_ms >= ?'); p.push(new Date(`${desde}T00:00:00`).getTime()); }
   if (hasta) { w.push('t.ts_ms <= ?'); p.push(new Date(`${hasta}T23:59:59.999`).getTime()); }
   const [filas] = await pool.query(
     `SELECT t.*, o.nombre AS origen, d.nombre AS destino FROM fin_transferencias t JOIN fin_cuentas o ON o.id = t.origen_id JOIN fin_cuentas d ON d.id = t.destino_id
-     ${w.length ? `WHERE ${w.join(' AND ')}` : ''} ORDER BY t.id DESC LIMIT ?`, [...p, Math.min(Number(limite) || 100, 500)]);
+     WHERE ${w.join(' AND ')} ORDER BY t.id DESC LIMIT ?`, [...p, Math.min(Number(limite) || 100, 500)]);
   return filas.map((t) => ({ id: t.id, clase: t.clase, origen_id: t.origen_id, origen: t.origen, destino_id: t.destino_id, destino: t.destino, importe: Number(t.importe), motivo: t.motivo,
     mov_origen_id: Number(t.mov_origen_id), mov_destino_id: Number(t.mov_destino_id), ts_ms: Number(t.ts_ms) }));
 };
