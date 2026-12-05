@@ -31,7 +31,7 @@ const EMPRESA = lista(`
   con_config con_controles con_cuentas con_ejercicios con_equivalencias_consol con_modelos con_modos con_numeracion
   con_pendientes con_periodos con_previos_inicio con_reglas con_reprocesos
   onl_tienda onl_publicados onl_ajustes_categoria onl_carritos onl_clientes onl_cupones onl_paginas onl_pagos
-  onl_reintegros onl_sync onl_visitantes onl_visitas
+  onl_reintegros onl_visitantes onl_visitas
 `);
 
 // Una por sucursal.
@@ -48,7 +48,7 @@ const SUCURSAL = lista(`
   stock_capas stock_costos stock_costo_referencia stock_pedidos_transito item_agotado item_reposicion_sucursal etiquetas_impresas
   cmp_pedidos cmp_pedido_recepcion_lineas cmp_devoluciones devoluciones_proveedor
   fin_destino_forma_pago fin_turnos_servicio fin_gastos fin_gastos_recurrentes
-  onl_pedidos onl_zonas onl_disponibilidad onl_conectores onl_conector_eventos onl_reservas
+  onl_pedidos onl_zonas onl_disponibilidad onl_sync onl_conectores onl_conector_eventos onl_reservas
 `);
 
 // Una para todos, y cada sucursal puede cambiar algún valor.

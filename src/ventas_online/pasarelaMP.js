@@ -1,10 +1,10 @@
 const crypto = require('crypto');
-const pool = require('../config/db');
+const Tienda = require('./tiendaService');
 
 // Mercado Pago detrás de una interfaz interna (Ventas Online RF10): Checkout Pro para abrir el cobro, webhooks firmados con HMAC, consulta de pagos y reintegros por API. La tienda no
 // toca tarjetas (RN08): el cliente paga en la página de la pasarela. Cualquier otro proveedor implementa las mismas cinco operaciones; las pruebas usan uno simulado (`usarProveedor`).
 const API = 'https://api.mercadopago.com';
-const credenciales = async () => (await pool.query('SELECT mp_access_token, mp_webhook_secret FROM onl_tienda WHERE id = 1'))[0][0];
+const credenciales = () => Tienda.fila();
 
 const llamar = async (metodo, ruta, { token, cuerpo, idem } = {}) => {
   const r = await fetch(`${API}${ruta}`, { method: metodo, headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}`, ...(idem && { 'X-Idempotency-Key': idem }) }, ...(cuerpo && { body: JSON.stringify(cuerpo) }), signal: AbortSignal.timeout(15000) });

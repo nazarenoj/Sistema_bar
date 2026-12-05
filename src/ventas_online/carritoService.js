@@ -1,11 +1,13 @@
 const crypto = require('crypto');
 const pool = require('../config/db');
+const Sucursal = require('../sucursales/contexto');
 const Catalogo = require('./catalogoService');
 const Cuentas = require('./cuentaService');
 const Cupones = require('./cuponService');
 const puertos = require('../modulos/puertos');
 const Funciones = require('../funciones/servicio');
 const Promos = require('../services/promocionService');
+const Tienda = require('./tiendaService');
 const { TiendaInvalida } = require('./tiendaService');
 
 // Carrito (Ventas Online RF06, RN05, RN23, EX09, EX12): se guarda N días para invitados y para cuentas, y se recalcula (precio, disponibilidad, cupón) cada vez que se muestra. Un artículo
@@ -15,20 +17,20 @@ const r2 = (x) => Math.round(Number(x) * 100) / 100;
 const MAX_LINEAS = 50;
 
 const cargar = async (token, db = pool) => {
-  const [[c]] = await db.query('SELECT * FROM onl_carritos WHERE token = ?', [String(token ?? '')]);
+  const [[c]] = await db.query('SELECT * FROM onl_carritos WHERE empresa_id = ? AND token = ?', [await Sucursal.empresaId(), String(token ?? '')]);
   if (!c || Number(c.vence_ms) <= Date.now()) return null;
   return { ...c, items: JSON.parse(c.items), cliente_online_id: c.cliente_online_id };
 };
 const guardar = async (c) => {
-  const [[t]] = await pool.query('SELECT carrito_dias FROM onl_tienda WHERE id = 1');
+  const t = await Tienda.fila();
   const ahora = Date.now();
   await pool.query('UPDATE onl_carritos SET items = ?, cupon = ?, cliente_online_id = ?, actualizado_ms = ?, vence_ms = ? WHERE token = ?', [JSON.stringify(c.items), c.cupon ?? null, c.cliente_online_id ?? null, ahora, ahora + t.carrito_dias * 86400000, c.token]);
 };
 const nuevo = async (cuenta) => {
   const token = crypto.randomBytes(24).toString('hex');
-  const [[t]] = await pool.query('SELECT carrito_dias FROM onl_tienda WHERE id = 1');
+  const t = await Tienda.fila();
   const ahora = Date.now();
-  await pool.query('INSERT INTO onl_carritos (token, cliente_online_id, items, creado_ms, actualizado_ms, vence_ms) VALUES (?, ?, ?, ?, ?, ?)', [token, cuenta?.id ?? null, '[]', ahora, ahora, ahora + t.carrito_dias * 86400000]);
+  await pool.query('INSERT INTO onl_carritos (empresa_id, token, cliente_online_id, items, creado_ms, actualizado_ms, vence_ms) VALUES (?, ?, ?, ?, ?, ?, ?)', [await Sucursal.empresaId(), token, cuenta?.id ?? null, '[]', ahora, ahora, ahora + t.carrito_dias * 86400000]);
   return cargar(token);
 };
 const exigirCarrito = async (token) => {
@@ -177,6 +179,6 @@ const asociar = async (token, cuenta) => {
   return mostrar(token, cuenta);
 };
 
-const limpiarVencidos = async () => (await pool.query('DELETE FROM onl_carritos WHERE vence_ms < ?', [Date.now()]))[0].affectedRows;
+const limpiarVencidos = async () => (await pool.query('DELETE FROM onl_carritos WHERE empresa_id = ? AND vence_ms < ?', [await Sucursal.empresaId(), Date.now()]))[0].affectedRows;
 
 module.exports = { evaluarCupon, mostrar, agregar, modificar, quitar, ponerCupon, sacarCupon, asociar, calcular, cargar, exigirCarrito, limpiarVencidos };

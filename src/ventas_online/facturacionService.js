@@ -1,4 +1,6 @@
 const pool = require('../config/db');
+const Sucursal = require('../sucursales/contexto');
+const Tienda = require('./tiendaService');
 const llamar = require('../modulos/llamar');
 const PedidoOnline = require('../services/pedidoOnlineService');
 const Eventos = require('./eventos');
@@ -13,7 +15,7 @@ const invalida = (m, status = 400, extra = {}) => Object.assign(new TiendaInvali
 const r2 = (x) => Math.round(Number(x) * 100) / 100;
 const COND = { 'responsable inscripto': 1, exento: 4, monotributo: 6, monotributista: 6, 'consumidor final': 5 };
 
-const pedido = async (id) => { const [[p]] = await pool.query('SELECT * FROM onl_pedidos WHERE id = ?', [id]); if (!p) throw invalida('Pedido no encontrado.', 404); return p; };
+const pedido = async (id) => { const [[p]] = await pool.query('SELECT * FROM onl_pedidos WHERE id = ? AND sucursal_id = ?', [id, await Sucursal.id()]); if (!p) throw invalida('Pedido no encontrado.', 404); return p; };
 
 // El comprador, para el comprobante: consumidor final, o CUIT y condición de IVA para la factura A (RN10).
 const receptorDe = (p) => {
@@ -29,7 +31,7 @@ const listoParaFacturar = async (p) => {
   if (n) return false; // un cobro adicional se aprueba antes de facturar lo no cobrado
   const delivery = p.entrega_tipo === 'delivery';
   if (p.tiene_pesables) return p.pesaje_estado === 'confirmado' && (delivery ? ['despachado', 'entregado'] : ['entregado']).includes(p.estado);
-  const [[t]] = await pool.query('SELECT facturar_en FROM onl_tienda WHERE id = 1');
+  const t = await Tienda.fila();
   if (t.facturar_en === 'despacho') return (delivery ? ['despachado', 'entregado'] : ['listo', 'entregado']).includes(p.estado);
   return true;
 };
@@ -57,7 +59,7 @@ const facturar = async (id) => {
 };
 const intentar = async (id) => { try { return await facturar(id); } catch { return { estado: 'error' }; } };
 const reintentarPendientes = async () => {
-  const [ids] = await pool.query("SELECT p.id FROM onl_pedidos p WHERE p.entrega_ventas_estado = 'entregado' AND p.pagado_ms IS NOT NULL AND NOT EXISTS (SELECT 1 FROM onl_comprobantes c WHERE c.pedido_id = p.id AND c.tipo = 'factura') AND p.estado NOT IN ('cancelado', 'devuelto') ORDER BY p.id");
+  const [ids] = await pool.query("SELECT p.id FROM onl_pedidos p WHERE p.sucursal_id = ? AND p.entrega_ventas_estado = 'entregado' AND p.pagado_ms IS NOT NULL AND NOT EXISTS (SELECT 1 FROM onl_comprobantes c WHERE c.pedido_id = p.id AND c.tipo = 'factura') AND p.estado NOT IN ('cancelado', 'devuelto') ORDER BY p.id", [await Sucursal.id()]);
   const salida = { emitidas: 0, pendientes: 0, en_espera: 0 };
   for (const { id } of ids) { const r = await intentar(id); if (r.estado === 'emitida') salida.emitidas++; else if (r.estado === 'pendiente') salida.pendientes++; else salida.en_espera++; }
   return salida;
@@ -83,13 +85,13 @@ const alinear = async (id) => {
   return { alineacion: estado, cobrado, reintegrado, facturado_neto: fact };
 };
 const alinearTodos = async () => {
-  const [ids] = await pool.query("SELECT id FROM onl_pedidos WHERE pagado_ms IS NOT NULL ORDER BY id DESC LIMIT 500");
+  const [ids] = await pool.query("SELECT id FROM onl_pedidos WHERE sucursal_id = ? AND pagado_ms IS NOT NULL ORDER BY id DESC LIMIT 500", [await Sucursal.id()]);
   const salida = {};
   for (const { id } of ids) { const r = await alinear(id).catch(() => ({ alineacion: 'error' })); salida[r.alineacion] = (salida[r.alineacion] ?? 0) + 1; }
   return salida;
 };
 
-const comprobantes = async (id) => (await pool.query('SELECT tipo, tipo_comprobante, punto_venta, numero, cae, importe, ts_ms FROM onl_comprobantes WHERE pedido_id = ? ORDER BY id', [id]))[0].map((c) => ({ ...c, numero: c.numero === null ? null : Number(c.numero), importe: Number(c.importe), ts_ms: Number(c.ts_ms) }));
+const comprobantes = async (id) => (await pedido(id), await pool.query('SELECT tipo, tipo_comprobante, punto_venta, numero, cae, importe, ts_ms FROM onl_comprobantes WHERE pedido_id = ? ORDER BY id', [id]))[0].map((c) => ({ ...c, numero: c.numero === null ? null : Number(c.numero), importe: Number(c.importe), ts_ms: Number(c.ts_ms) }));
 
 // Enlaces: el pedido se factura al pagarse (si corresponde) y cada cambio de estado puede ser el momento.
 Eventos.suscribirPagado(async (id) => { await intentar(id); }, 10);

@@ -1,4 +1,6 @@
 const pool = require('../config/db');
+const Sucursal = require('../sucursales/contexto');
+const Tienda = require('./tiendaService');
 const Correo = require('../servicios/correoService');
 const Mensajeria = require('../mensajeria/servicio');
 const PedidoOnline = require('../services/pedidoOnlineService');
@@ -14,7 +16,7 @@ const invalida = (m, status = 400, extra = {}) => Object.assign(new TiendaInvali
 
 // ---- Entrega a Ventas ----
 
-const pedido = async (id) => { const [[p]] = await pool.query('SELECT * FROM onl_pedidos WHERE id = ?', [id]); if (!p) throw invalida('Pedido no encontrado.', 404); return p; };
+const pedido = async (id) => { const [[p]] = await pool.query('SELECT * FROM onl_pedidos WHERE id = ? AND sucursal_id = ?', [id, await Sucursal.id()]); if (!p) throw invalida('Pedido no encontrado.', 404); return p; };
 
 const FORMA = { plataforma: 'cobro_plataforma', pasarela: 'cobro_online', transferencia: 'transferencia', pago_al_retirar: 'efectivo', efectivo_contra_entrega: 'efectivo', cuenta_corriente: 'cuenta_corriente' };
 
@@ -27,11 +29,14 @@ const armarEntrega = async (p) => {
   if (canje) pagos.push({ forma: 'vale', importe: Number(p.canje_importe), instrumento: canje.codigo ?? null, puntos: !!canje.puntos, retencion_id: p.retencion_id });
   if (Number(p.a_pagar) > 0) pagos.push({ forma: FORMA[p.medio_pago] ?? 'otro', importe: Number(p.a_pagar), referencia: pago?.id_externo ?? p.id_global });
   const clienteId = cta?.cliente_id ?? null;
-  // El efectivo se cobra en el local que entrega: la terminal configurada en la tienda o, si no hay, la de la primera caja de efectivo activa (Financiero lo asienta en esa caja y su turno).
+  // El efectivo se cobra en el local que entrega: la terminal configurada en la tienda (si es de esta sucursal) o, si no, la de su primera caja de efectivo activa (Financiero lo asienta en esa caja y su turno).
+  // shortcut: la tienda tiene una sola terminal configurada para toda la empresa; una por sucursal, cuando haya pantalla de sucursales.
   let terminalId = null;
   if (pagos.some((x) => x.forma === 'efectivo')) {
-    terminalId = (await pool.query('SELECT terminal_cobro_id FROM onl_tienda WHERE id = 1'))[0][0]?.terminal_cobro_id ?? null;
-    if (!terminalId) terminalId = (await pool.query("SELECT terminal_id FROM fin_cuentas WHERE tipo = 'caja_efectivo' AND activa = 1 AND terminal_id IS NOT NULL ORDER BY id LIMIT 1").then((r) => r[0][0]?.terminal_id).catch(() => null)) ?? null;
+    const sucursal = await Sucursal.id();
+    const [[propia]] = await pool.query('SELECT id FROM terminales WHERE id = ? AND sucursal_id = ?', [(await Tienda.fila()).terminal_cobro_id, sucursal]);
+    terminalId = propia?.id ?? null;
+    if (!terminalId) terminalId = (await pool.query("SELECT terminal_id FROM fin_cuentas WHERE sucursal_id = ? AND tipo = 'caja_efectivo' AND activa = 1 AND terminal_id IS NOT NULL ORDER BY id LIMIT 1", [sucursal]).then((r) => r[0][0]?.terminal_id).catch(() => null)) ?? null;
   }
   return {
     terminalId,
@@ -62,7 +67,7 @@ const entregarAVentas = async (id) => {
   }
 };
 const entregarPendientes = async () => {
-  const [ids] = await pool.query("SELECT id FROM onl_pedidos WHERE entrega_ventas_estado = 'pendiente' AND estado IN ('pagado', 'en_preparacion', 'listo', 'despachado') AND reserva_estado NOT IN ('pendiente', 'rechazada') ORDER BY created_ms");
+  const [ids] = await pool.query("SELECT id FROM onl_pedidos WHERE sucursal_id = ? AND entrega_ventas_estado = 'pendiente' AND estado IN ('pagado', 'en_preparacion', 'listo', 'despachado') AND reserva_estado NOT IN ('pendiente', 'rechazada') ORDER BY created_ms", [await Sucursal.id()]);
   const salida = { entregados: 0, pendientes: 0 };
   for (const { id } of ids) { const r = await entregarAVentas(id); if (r.estado === 'entregado') salida.entregados++; else salida.pendientes++; }
   return salida;
@@ -126,7 +131,7 @@ const marcarConFaltante = async (id, { motivo, userId }) => {
 // La pantalla de cocina y barra manda (RN36): «En preparación» → En preparación, «Listo» → Listo, «Entregado» → Entregado. Se avanza paso a paso para no saltear avisos.
 const ORDEN = ['pagado', 'en_preparacion', 'listo', 'entregado'];
 const sincronizarCocina = async () => {
-  const [peds] = await pool.query("SELECT id, id_global, estado, entrega_tipo FROM onl_pedidos WHERE estado IN ('pagado', 'en_preparacion', 'listo') AND entrega_ventas_estado = 'entregado'");
+  const [peds] = await pool.query("SELECT id, id_global, estado, entrega_tipo FROM onl_pedidos WHERE sucursal_id = ? AND estado IN ('pagado', 'en_preparacion', 'listo') AND entrega_ventas_estado = 'entregado'", [await Sucursal.id()]);
   let cambios = 0;
   for (const p of peds) {
     const av = await PedidoOnline.avanceDe(p.id_global);
@@ -146,14 +151,14 @@ const sincronizarCocina = async () => {
 // ---- Panel ----
 
 const listar = async ({ estado, q, desde, hasta, alineacion, origen, limite = 200 } = {}) => {
-  const w = [], par = [];
+  const w = ['sucursal_id = ?'], par = [await Sucursal.id()];
   if (estado) { w.push('estado = ?'); par.push(estado); }
   if (q) { w.push('(nombre LIKE ? OR email LIKE ? OR numero_retiro = ? OR id = ?)'); par.push(`%${q}%`, `%${q}%`, q, Number(q) || 0); }
   if (alineacion) { w.push('alineacion = ?'); par.push(alineacion); }
   if (origen) { w.push('origen = ?'); par.push(origen); }
   if (desde) { w.push('created_ms >= ?'); par.push(new Date(`${desde}T00:00:00`).getTime()); }
   if (hasta) { w.push('created_ms <= ?'); par.push(new Date(`${hasta}T23:59:59`).getTime()); }
-  const [filas] = await pool.query(`SELECT id FROM onl_pedidos ${w.length ? `WHERE ${w.join(' AND ')}` : ''} ORDER BY COALESCE(programado_ms, created_ms), id LIMIT ?`, [...par, Math.min(Number(limite) || 200, 500)]);
+  const [filas] = await pool.query(`SELECT id FROM onl_pedidos WHERE ${w.join(' AND ')} ORDER BY COALESCE(programado_ms, created_ms), id LIMIT ?`, [...par, Math.min(Number(limite) || 200, 500)]);
   return Promise.all(filas.map(async ({ id }) => { const v = await Checkout.vista(id); const { lineas, ...resto } = v; return { ...resto, lineas: lineas.length }; }));
 };
 const detalle = async (id) => {
@@ -168,7 +173,7 @@ const detalle = async (id) => {
 };
 // La lista de preparación: lo que hay que armar, por hora comprometida (RN36).
 const preparacion = async () => {
-  const [peds] = await pool.query("SELECT id, nombre, numero_retiro, entrega_tipo, programado_ms, tiempo_estimado_min, estado FROM onl_pedidos WHERE estado IN ('pagado', 'en_preparacion') ORDER BY COALESCE(programado_ms, created_ms), id");
+  const [peds] = await pool.query("SELECT id, nombre, numero_retiro, entrega_tipo, programado_ms, tiempo_estimado_min, estado FROM onl_pedidos WHERE sucursal_id = ? AND estado IN ('pagado', 'en_preparacion') ORDER BY COALESCE(programado_ms, created_ms), id", [await Sucursal.id()]);
   const salida = [];
   for (const p of peds) {
     const [ls] = await pool.query('SELECT titulo, cantidad, observaciones, opciones FROM onl_pedido_lineas WHERE pedido_id = ? ORDER BY linea', [p.id]);

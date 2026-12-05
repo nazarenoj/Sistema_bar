@@ -1,5 +1,7 @@
 const crypto = require('crypto');
 const pool = require('../config/db');
+const Sucursal = require('../sucursales/contexto');
+const Tienda = require('./tiendaService');
 const Correo = require('../servicios/correoService');
 const PedidoOnline = require('../services/pedidoOnlineService');
 const Pasarela = require('./pasarelaMP');
@@ -17,9 +19,9 @@ const invalida = (m, status = 400, extra = {}) => Object.assign(new TiendaInvali
 const r2 = (x) => Math.round(Number(x) * 100) / 100;
 const r3 = (x) => Math.round(Number(x) * 1000) / 1000;
 
-const pedido = async (id) => { const [[p]] = await pool.query('SELECT * FROM onl_pedidos WHERE id = ?', [id]); if (!p) throw invalida('Pedido no encontrado.', 404); return p; };
+const pedido = async (id) => { const [[p]] = await pool.query('SELECT * FROM onl_pedidos WHERE id = ? AND sucursal_id = ?', [id, await Sucursal.id()]); if (!p) throw invalida('Pedido no encontrado.', 404); return p; };
 const tolerancia = async (importeLinea) => {
-  const [[t]] = await pool.query('SELECT tolerancia_peso_pct, tolerancia_peso_importe FROM onl_tienda WHERE id = 1');
+  const t = await Tienda.fila();
   return r2(t.tolerancia_peso_importe !== null ? Number(t.tolerancia_peso_importe) : importeLinea * Number(t.tolerancia_peso_pct) / 100);
 };
 const lineaVista = (l, tol = null) => ({ linea: l.linea, titulo: l.titulo, peso_estimado: Number(l.cantidad), peso_min: l.peso_min === null ? null : Number(l.peso_min), peso_max: l.peso_max === null ? null : Number(l.peso_max), precio_unitario: Number(l.precio_unitario),
@@ -65,7 +67,7 @@ const solicitarAceptacion = async (id, linea, { baseUrl }) => {
   if (!l) throw invalida('No hay un pesaje que supere la tolerancia en esa línea.', 409);
   const [[ya]] = await pool.query("SELECT id FROM onl_ajustes WHERE pedido_id = ? AND estado = 'requiere_aceptacion' AND detalle = ?", [id, `linea:${linea}`]);
   if (ya) throw invalida('Ya se le pidió la aceptación al cliente.', 409);
-  const [[t]] = await pool.query('SELECT aceptacion_horas FROM onl_tienda WHERE id = 1');
+  const t = await Tienda.fila();
   const token = crypto.randomBytes(24).toString('hex');
   const ahora = Date.now();
   const tol = await tolerancia(Number(l.importe));
@@ -77,7 +79,7 @@ const solicitarAceptacion = async (id, linea, { baseUrl }) => {
 };
 
 const ajusteConToken = async (idGlobal, token, email) => {
-  const [[p]] = await pool.query('SELECT * FROM onl_pedidos WHERE id_global = ? AND email = ?', [idGlobal, String(email ?? '').toLowerCase()]);
+  const [[p]] = await pool.query('SELECT * FROM onl_pedidos WHERE id_global = ? AND email = ? AND sucursal_id = ?', [idGlobal, String(email ?? '').toLowerCase(), await Sucursal.id()]);
   if (!p) throw invalida('Pedido no encontrado.', 404);
   const [[a]] = await pool.query('SELECT * FROM onl_ajustes WHERE pedido_id = ? AND aceptacion_hash = ?', [p.id, crypto.createHash('sha256').update(String(token ?? '')).digest('hex')]);
   if (!a) throw invalida('El enlace no es válido.', 404, { codigo: 'ENLACE_INVALIDO' });
@@ -130,7 +132,7 @@ const cobroAdicionalAprobado = async (referencia, { idExterno, monto }) => {
   return { estado: 'cobrado' };
 };
 const vencerAceptaciones = async () => {
-  const [vencidas] = await pool.query("SELECT * FROM onl_ajustes WHERE estado = 'requiere_aceptacion' AND aceptacion_vence_ms <= ?", [Date.now()]);
+  const [vencidas] = await pool.query("SELECT a.* FROM onl_ajustes a JOIN onl_pedidos p ON p.id = a.pedido_id WHERE p.sucursal_id = ? AND a.estado = 'requiere_aceptacion' AND a.aceptacion_vence_ms <= ?", [await Sucursal.id(), Date.now()]);
   for (const a of vencidas) await absorber(await pedido(a.pedido_id), a);
   return vencidas.length;
 };
@@ -205,7 +207,7 @@ const completarAjustes = async (id) => {
 };
 // Reintentos: reintegros pendientes (EX11) que ya se pueden registrar en Ventas.
 const reintentarAjustes = async () => {
-  const [ids] = await pool.query("SELECT DISTINCT pedido_id FROM onl_ajustes WHERE estado IN ('pendiente_comprobante', 'pendiente_reintegro')");
+  const [ids] = await pool.query("SELECT DISTINCT a.pedido_id FROM onl_ajustes a JOIN onl_pedidos p ON p.id = a.pedido_id WHERE p.sucursal_id = ? AND a.estado IN ('pendiente_comprobante', 'pendiente_reintegro')", [await Sucursal.id()]);
   for (const { pedido_id: id } of ids) {
     const [pend] = await pool.query("SELECT a.id FROM onl_ajustes a WHERE a.pedido_id = ? AND a.estado = 'pendiente_reintegro'", [id]);
     for (const a of pend) {

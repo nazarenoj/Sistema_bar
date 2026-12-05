@@ -1,9 +1,10 @@
 const pool = require('../config/db');
 const registro = require('../instancias/registro');
+const Sucursal = require('../sucursales/contexto');
 const { cuitValido } = require('../services/padronService');
 
-// La tienda de la instancia (Ventas Online RF01, RN01): configuración, páginas informativas y lo que la parte pública puede mostrar. Cada tienda pertenece a una sola instancia
-// y se publica como subruta del dominio: /tienda/<codigo>. La parte pública jamás sale de la base de la instancia que resolvió el código.
+// La tienda de una empresa (Ventas Online RF01, RN01): configuración, páginas informativas y lo que la parte pública puede mostrar. Hay una por CUIT y se publica como subruta del
+// dominio: /tienda/<codigo>; el comprador elige en qué sucursal compra. La parte pública jamás sale de la base de la instancia ni de la empresa que resolvió el código.
 class TiendaInvalida extends Error {}
 const invalida = (m, status = 400, extra = {}) => Object.assign(new TiendaInvalida(m), { status, ...extra });
 
@@ -12,7 +13,21 @@ const RESERVADOS = ['api', 'tienda', 'admin', 'health', 'static', 'assets', 'log
 const PAGINAS = { envios: 'Envíos', cambios: 'Cambios y devoluciones', privacidad: 'Política de privacidad', terminos: 'Términos y condiciones' };
 const HEX = /^#[0-9a-fA-F]{6}$/;
 
-const fila = async () => (await pool.query('SELECT * FROM onl_tienda WHERE id = 1'))[0][0];
+// La configuración de la tienda de la empresa en contexto; la de una empresa que todavía no la tocó nace con los valores por omisión.
+const fila = async () => {
+  const empresa = await Sucursal.empresaId();
+  const leer = async () => (await pool.query('SELECT * FROM onl_tienda WHERE empresa_id = ?', [empresa]))[0][0];
+  const t = await leer();
+  if (t) return t;
+  await pool.query('INSERT IGNORE INTO onl_tienda (empresa_id) VALUES (?)', [empresa]);
+  return leer();
+};
+const guardar = async (campos) => {
+  const claves = Object.keys(campos);
+  if (!claves.length) return;
+  const t = await fila();
+  await pool.query(`UPDATE onl_tienda SET ${claves.map((k) => `${k} = ?`).join(', ')} WHERE id = ?`, [...claves.map((k) => campos[k]), t.id]);
+};
 const horariosDe = (t) => (t.horarios ? JSON.parse(t.horarios) : null);
 
 const completa = (t) => ({
@@ -54,7 +69,7 @@ const entero = (v, nombre, min, max) => {
   return v;
 };
 
-// El código de la subruta es único entre todas las instancias de la app.
+// El código de la subruta es único entre todas las instancias de la app (entre las empresas de una base lo asegura la clave única).
 const codigoEnUso = async (codigo) => {
   for (const inst of registro.listar()) {
     if (inst === registro.actual()) continue;
@@ -97,7 +112,7 @@ const actualizar = async (d) => {
   if (d.terminal_cobro_id !== undefined) {
     if (d.terminal_cobro_id === null) campos.terminal_cobro_id = null;
     else {
-      const [[tm]] = await pool.query('SELECT id FROM terminales WHERE id = ?', [Number(d.terminal_cobro_id)]);
+      const [[tm]] = await pool.query('SELECT t.id FROM terminales t JOIN sucursales s ON s.id = t.sucursal_id WHERE t.id = ? AND s.empresa_id = ?', [Number(d.terminal_cobro_id), await Sucursal.empresaId()]);
       if (!tm) throw invalida('La terminal de cobro no existe.', 404);
       campos.terminal_cobro_id = tm.id;
     }
@@ -110,12 +125,9 @@ const actualizar = async (d) => {
   const futuro = { ...t, ...campos };
   if (futuro.activa && !(futuro.codigo && futuro.nombre && futuro.razon_social && futuro.cuit && futuro.domicilio))
     throw invalida('Para activar la tienda hacen falta el código, el nombre y los datos legales (razón social, CUIT y domicilio).', 409, { codigo: 'TIENDA_INCOMPLETA' });
-  const claves = Object.keys(campos);
-  if (claves.length) {
-    try { await pool.query(`UPDATE onl_tienda SET ${claves.map((k) => `${k} = ?`).join(', ')} WHERE id = 1`, claves.map((k) => campos[k])); } catch (err) {
-      if (err.code === 'ER_DUP_ENTRY') throw invalida('Ese código de tienda ya está en uso.', 409, { codigo: 'CODIGO_EN_USO' });
-      throw err;
-    }
+  try { await guardar(campos); } catch (err) {
+    if (err.code === 'ER_DUP_ENTRY') throw invalida('Ese código de tienda ya está en uso.', 409, { codigo: 'CODIGO_EN_USO' });
+    throw err;
   }
   olvidar();
   return config();
@@ -123,13 +135,13 @@ const actualizar = async (d) => {
 
 // ---- Páginas informativas ----
 
-const paginas = async () => (await pool.query('SELECT slug, titulo, contenido, updated_ms FROM onl_paginas ORDER BY slug'))[0].map((p) => ({ ...p, updated_ms: Number(p.updated_ms) }));
+const paginas = async () => (await pool.query('SELECT slug, titulo, contenido, updated_ms FROM onl_paginas WHERE empresa_id = ? ORDER BY slug', [await Sucursal.empresaId()]))[0].map((p) => ({ ...p, updated_ms: Number(p.updated_ms) }));
 const guardarPagina = async (slug, { titulo, contenido }) => {
   if (!PAGINAS[slug]) throw invalida(`La página es una de: ${Object.keys(PAGINAS).join(', ')}.`, 404);
   const t = texto(titulo ?? PAGINAS[slug], 'el título', 100, { obligatorio: true });
   if (typeof contenido !== 'string' || !contenido.trim()) throw invalida('Falta el contenido de la página.');
   if (contenido.length > 20000) throw invalida('El contenido admite hasta 20.000 caracteres.');
-  await pool.query('INSERT INTO onl_paginas (slug, titulo, contenido, updated_ms) VALUES (?, ?, ?, ?) ON DUPLICATE KEY UPDATE titulo = VALUES(titulo), contenido = VALUES(contenido), updated_ms = VALUES(updated_ms)', [slug, t, contenido, Date.now()]);
+  await pool.query('INSERT INTO onl_paginas (empresa_id, slug, titulo, contenido, updated_ms) VALUES (?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE titulo = VALUES(titulo), contenido = VALUES(contenido), updated_ms = VALUES(updated_ms)', [await Sucursal.empresaId(), slug, t, contenido, Date.now()]);
   return (await paginas()).find((p) => p.slug === slug);
 };
 
@@ -142,6 +154,12 @@ const abiertaAhora = (horarios, ahora = new Date()) => {
   return (horarios[dia] ?? []).some((t) => hm >= t.desde && hm < t.hasta);
 };
 
+// Las sucursales entre las que elige el comprador.
+const sucursales = async () => {
+  const empresa = await Sucursal.empresaId();
+  return (await Sucursal.activas()).filter((s) => s.empresa_id === empresa).map((s) => ({ codigo: s.codigo, nombre: s.nombre }));
+};
+
 // Solo lo que se puede mostrar: nada de límites internos, ids ni parámetros.
 const publica = async (ahora) => {
   const t = await fila();
@@ -150,12 +168,16 @@ const publica = async (ahora) => {
     codigo: t.codigo, nombre: t.nombre, logo_url: t.logo_url, colores: { primario: t.color_primario, acento: t.color_acento }, horarios: h, abierta: abiertaAhora(h, ahora),
     comercio: { razon_social: t.razon_social, cuit: t.cuit, domicilio: t.domicilio, telefono: t.telefono, email: t.email },
     paginas: (await paginas()).map((p) => ({ slug: p.slug, titulo: p.titulo })),
+    sucursales: await sucursales(),
   };
 };
 const paginaPublica = async (slug) => {
-  const [[p]] = await pool.query('SELECT slug, titulo, contenido FROM onl_paginas WHERE slug = ?', [slug]);
+  const [[p]] = await pool.query('SELECT slug, titulo, contenido FROM onl_paginas WHERE empresa_id = ? AND slug = ?', [await Sucursal.empresaId(), slug]);
   return p ?? null;
 };
+
+// La empresa dueña del código, ya dentro de la instancia que lo resolvió.
+const empresaDe = async (codigo) => (await pool.query('SELECT empresa_id FROM onl_tienda WHERE codigo = ? AND activa = 1', [String(codigo).toLowerCase()]))[0][0]?.empresa_id ?? null;
 
 // ---- Resolución del código de la subruta (entre todas las instancias) ----
 
@@ -177,4 +199,4 @@ const resolverCodigo = async (codigo, preferida) => {
   return null;
 };
 
-module.exports = { TiendaInvalida, PAGINAS, config, actualizar, paginas, guardarPagina, publica, paginaPublica, abiertaAhora, resolverCodigo, olvidar, fila };
+module.exports = { TiendaInvalida, PAGINAS, config, actualizar, paginas, guardarPagina, publica, paginaPublica, abiertaAhora, resolverCodigo, olvidar, fila, guardar, empresaDe, sucursales };

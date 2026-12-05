@@ -1,9 +1,11 @@
 const pool = require('../config/db');
 const PorSucursal = require('../models/productoSucursalModel');
+const Sucursal = require('../sucursales/contexto');
 const puertos = require('../modulos/puertos');
 const Funciones = require('../funciones/servicio');
 const Alergenos = require('../services/alergenoVentaService');
 const Modificadores = require('../services/modificadorService');
+const Tienda = require('./tiendaService');
 const { TiendaInvalida } = require('./tiendaService');
 
 // Publicación del catálogo, precios online y disponibilidad (Ventas Online RF02 a RF04, RN03, RN04). Los artículos y sus precios son de Ventas; la tienda elige cuáles publica y cómo,
@@ -26,31 +28,33 @@ const publicar = async (productoId, d = {}) => {
   const margen = d.margen_seguridad === undefined ? undefined : Number(d.margen_seguridad);
   if (margen !== undefined && !(margen >= 0)) throw invalida('El margen de seguridad no puede ser negativo.');
   if (d.atributos !== undefined && (typeof d.atributos !== 'object' || Array.isArray(d.atributos) || d.atributos === null)) throw invalida('Los atributos son un objeto (por ejemplo { "molienda": "espresso" }).');
-  const [[prev]] = await pool.query('SELECT * FROM onl_publicados WHERE producto_id = ?', [productoId]);
+  const empresa = await Sucursal.empresaId();
+  const [[prev]] = await pool.query('SELECT * FROM onl_publicados WHERE empresa_id = ? AND producto_id = ?', [empresa, productoId]);
   const v = (k, nuevo, viejo) => (nuevo === undefined ? viejo ?? null : nuevo);
   await pool.query(
-    `INSERT INTO onl_publicados (producto_id, titulo, descripcion, fotos, categoria_online, orden, visible_desde, visible_hasta, margen_seguridad, atributos, publicado_ms) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `INSERT INTO onl_publicados (empresa_id, producto_id, titulo, descripcion, fotos, categoria_online, orden, visible_desde, visible_hasta, margen_seguridad, atributos, publicado_ms) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON DUPLICATE KEY UPDATE titulo = VALUES(titulo), descripcion = VALUES(descripcion), fotos = VALUES(fotos), categoria_online = VALUES(categoria_online), orden = VALUES(orden), visible_desde = VALUES(visible_desde),
        visible_hasta = VALUES(visible_hasta), margen_seguridad = VALUES(margen_seguridad), atributos = VALUES(atributos)`,
-    [productoId, v('titulo', d.titulo === undefined ? undefined : String(d.titulo).slice(0, 120), prev?.titulo), v('descripcion', d.descripcion, prev?.descripcion), fotos === undefined ? prev?.fotos ?? null : JSON.stringify(fotos),
+    [empresa, productoId, v('titulo', d.titulo === undefined ? undefined : String(d.titulo).slice(0, 120), prev?.titulo), v('descripcion', d.descripcion, prev?.descripcion), fotos === undefined ? prev?.fotos ?? null : JSON.stringify(fotos),
       v('categoria_online', d.categoria_online === undefined ? undefined : String(d.categoria_online).slice(0, 80), prev?.categoria_online), d.orden === undefined ? prev?.orden ?? 0 : Number(d.orden) || 0,
       d.visible_desde === undefined ? prev?.visible_desde ?? null : desde, d.visible_hasta === undefined ? prev?.visible_hasta ?? null : hasta, margen ?? Number(prev?.margen_seguridad ?? 0),
       d.atributos === undefined ? prev?.atributos ?? null : JSON.stringify(d.atributos), Date.now()]);
-  await pool.query('INSERT IGNORE INTO onl_disponibilidad (producto_id, cantidad, agotado, fuente, actualizada_ms) VALUES (?, NULL, 0, ?, ?)', [productoId, 'manual', Date.now()]);
+  await pool.query('INSERT IGNORE INTO onl_disponibilidad (sucursal_id, producto_id, cantidad, agotado, fuente, actualizada_ms) VALUES (?, ?, NULL, 0, ?, ?)', [await Sucursal.id(), productoId, 'manual', Date.now()]);
   return (await administrar()).find((x) => x.producto_id === productoId);
 };
 
 const despublicar = async (productoId) => {
-  const [r] = await pool.query('DELETE FROM onl_publicados WHERE producto_id = ?', [productoId]);
+  const empresa = await Sucursal.empresaId();
+  const [r] = await pool.query('DELETE FROM onl_publicados WHERE empresa_id = ? AND producto_id = ?', [empresa, productoId]);
   if (!r.affectedRows) throw invalida('El artículo no está publicado.', 404);
-  await pool.query('DELETE FROM onl_disponibilidad WHERE producto_id = ?', [productoId]);
+  await pool.query('DELETE FROM onl_disponibilidad WHERE producto_id = ? AND sucursal_id IN (SELECT id FROM sucursales WHERE empresa_id = ?)', [productoId, empresa]);
   return { producto_id: productoId, publicado: false };
 };
 
 const administrar = async () => (await pool.query(
   `SELECT p.id AS producto_id, p.nombre, p.precio, p.tipo, pub.titulo, pub.descripcion, pub.fotos, pub.categoria_online, pub.orden, pub.visible_desde, pub.visible_hasta, pub.margen_seguridad, pub.atributos, pub.producto_id IS NOT NULL AS publicado,
           d.cantidad, d.agotado AS agotado_online, d.fuente, d.actualizada_ms
-   FROM productos p LEFT JOIN onl_publicados pub ON pub.producto_id = p.id LEFT JOIN onl_disponibilidad d ON d.producto_id = p.id ORDER BY p.nombre`))[0]
+   FROM productos p LEFT JOIN onl_publicados pub ON pub.producto_id = p.id AND pub.empresa_id = ? LEFT JOIN onl_disponibilidad d ON d.producto_id = p.id AND d.sucursal_id = ? ORDER BY p.nombre`, [await Sucursal.empresaId(), await Sucursal.id()]))[0]
   .map((r) => ({ producto_id: r.producto_id, nombre: r.nombre, precio_ventas: num(r.precio), tipo: r.tipo, publicado: !!r.publicado, titulo: r.titulo, descripcion: r.descripcion, fotos: r.fotos ? JSON.parse(r.fotos) : [],
     categoria_online: r.categoria_online, orden: r.orden, visible_desde: r.visible_desde, visible_hasta: r.visible_hasta, margen_seguridad: num(r.margen_seguridad ?? 0), atributos: r.atributos ? JSON.parse(r.atributos) : {},
     disponibilidad: r.publicado ? { cantidad: r.cantidad === null ? null : num(r.cantidad), agotado: !!r.agotado_online, fuente: r.fuente, actualizada_ms: r.actualizada_ms ? Number(r.actualizada_ms) : null } : null }));
@@ -58,21 +62,21 @@ const administrar = async () => (await pool.query(
 // ---- Precios (RF03) ----
 
 const ajustes = async () => {
-  const [[t]] = await pool.query('SELECT ajuste_pct FROM onl_tienda WHERE id = 1');
-  const cats = (await pool.query('SELECT categoria_id, pct FROM onl_ajustes_categoria'))[0].map((c) => ({ categoria_id: c.categoria_id, pct: num(c.pct) }));
+  const t = await Tienda.fila();
+  const cats = (await pool.query('SELECT categoria_id, pct FROM onl_ajustes_categoria WHERE empresa_id = ?', [await Sucursal.empresaId()]))[0].map((c) => ({ categoria_id: c.categoria_id, pct: num(c.pct) }));
   return { global: num(t.ajuste_pct), categorias: cats };
 };
 const fijarAjustes = async ({ global, categorias }) => {
   if (global !== undefined) {
     if (typeof global !== 'number' || global < -90 || global > 500) throw invalida('El ajuste global es un porcentaje entre -90 y 500.');
-    await pool.query('UPDATE onl_tienda SET ajuste_pct = ? WHERE id = 1', [global]);
+    await Tienda.guardar({ ajuste_pct: global });
   }
   for (const c of categorias ?? []) {
     if (typeof c.pct !== 'number' || c.pct < -90 || c.pct > 500) throw invalida('El ajuste por categoría es un porcentaje entre -90 y 500.');
     const [[ok]] = await pool.query('SELECT id FROM categorias_producto WHERE id = ?', [c.categoria_id]);
     if (!ok) throw invalida(`La categoría ${c.categoria_id} no existe.`, 404);
-    if (c.pct === null) await pool.query('DELETE FROM onl_ajustes_categoria WHERE categoria_id = ?', [c.categoria_id]);
-    else await pool.query('INSERT INTO onl_ajustes_categoria (categoria_id, pct) VALUES (?, ?) ON DUPLICATE KEY UPDATE pct = VALUES(pct)', [c.categoria_id, c.pct]);
+    if (c.pct === null) await pool.query('DELETE FROM onl_ajustes_categoria WHERE empresa_id = ? AND categoria_id = ?', [await Sucursal.empresaId(), c.categoria_id]);
+    else await pool.query('INSERT INTO onl_ajustes_categoria (empresa_id, categoria_id, pct) VALUES (?, ?, ?) ON DUPLICATE KEY UPDATE pct = VALUES(pct)', [await Sucursal.empresaId(), c.categoria_id, c.pct]);
   }
   return ajustes();
 };
@@ -80,14 +84,16 @@ const fijarAjustes = async ({ global, categorias }) => {
 // El precio online de un artículo: { precio, lista, base }. `listaId` es la lista de un cliente registrado (con la prioridad «cliente», RN47). Sin precio en la lista elegida, se usa el
 // base de Ventas y la lista registrada es la Minorista.
 const precioOnline = async (productoId, { listaId = null, conn = pool } = {}) => {
-  const [[p]] = await conn.query('SELECT precio, categoria_id FROM productos WHERE id = ?', [productoId]);
+  const [[p]] = await conn.query('SELECT id, precio, categoria_id FROM productos WHERE id = ?', [productoId]);
   if (!p) return null;
+  await PorSucursal.aplicar([p], conn); // la sucursal puede tener precio propio
   const base = num(p.precio);
   if (await Funciones.estaActiva('VEN-LISTAS', conn)) {
     const hoy = new Date().toLocaleDateString('en-CA');
-    const lista = listaId
+    let lista = listaId
       ? (await conn.query('SELECT id, nombre FROM listas_precio WHERE id = ? AND activa = 1 AND (vigente_desde IS NULL OR vigente_desde <= ?) AND (vigente_hasta IS NULL OR vigente_hasta >= ?)', [listaId, hoy, hoy]))[0][0]
       : (await conn.query("SELECT id, nombre FROM listas_precio WHERE tipo = 'online' AND activa = 1 AND (vigente_desde IS NULL OR vigente_desde <= ?) AND (vigente_hasta IS NULL OR vigente_hasta >= ?) ORDER BY id LIMIT 1", [hoy, hoy]))[0][0];
+    if (lista && (await PorSucursal.excluidos('lista_precio', conn)).has(lista.id)) lista = null; // la sucursal no usa esa lista
     if (lista) {
       const [[i]] = await conn.query('SELECT precio FROM lista_precio_items WHERE lista_id = ? AND producto_id = ?', [lista.id, productoId]);
       if (i) return { precio: num(i.precio), lista: lista.nombre, lista_id: lista.id, base };
@@ -104,19 +110,26 @@ const precioOnline = async (productoId, { listaId = null, conn = pool } = {}) =>
 // ---- Disponibilidad (RN03, RN04) ----
 
 const fijarDisponibilidad = async (productoId, { cantidad, agotado }) => {
-  const [[pub]] = await pool.query('SELECT producto_id FROM onl_publicados WHERE producto_id = ?', [productoId]);
+  const [[pub]] = await pool.query('SELECT producto_id FROM onl_publicados WHERE empresa_id = ? AND producto_id = ?', [await Sucursal.empresaId(), productoId]);
   if (!pub) throw invalida('El artículo no está publicado.', 404);
   if (cantidad !== undefined && cantidad !== null && !(Number(cantidad) >= 0)) throw invalida('La cantidad no puede ser negativa.');
-  const [[d]] = await pool.query('SELECT * FROM onl_disponibilidad WHERE producto_id = ?', [productoId]);
-  await pool.query('UPDATE onl_disponibilidad SET cantidad = ?, agotado = ?, fuente = ?, actualizada_ms = ? WHERE producto_id = ?',
-    [cantidad === undefined ? d.cantidad : cantidad, agotado === undefined ? d.agotado : agotado ? 1 : 0, 'manual', Date.now(), productoId]);
+  const sucursal = await Sucursal.id();
+  const [[d]] = await pool.query('SELECT * FROM onl_disponibilidad WHERE sucursal_id = ? AND producto_id = ?', [sucursal, productoId]);
+  await publicarDisponible(sucursal, productoId, cantidad === undefined ? d?.cantidad ?? null : cantidad, agotado === undefined ? d?.agotado ?? 0 : agotado ? 1 : 0, 'manual');
   return (await administrar()).find((x) => x.producto_id === productoId).disponibilidad;
 };
+
+// Una sucursal que se suma después de publicar no tiene fila todavía.
+const publicarDisponible = (sucursal, productoId, cantidad, agotado, fuente) => pool.query(
+  `INSERT INTO onl_disponibilidad (sucursal_id, producto_id, cantidad, agotado, fuente, actualizada_ms) VALUES (?, ?, ?, ?, ?, ?)
+   ON DUPLICATE KEY UPDATE cantidad = VALUES(cantidad), agotado = VALUES(agotado), fuente = VALUES(fuente), actualizada_ms = VALUES(actualizada_ms)`,
+  [sucursal, productoId, cantidad, agotado, fuente, Date.now()]);
 
 // Sincronización (RF04): lee de Stock lo que se puede vender de cada artículo publicado (el combo, el mínimo de sus componentes), le resta el margen de seguridad y lo publica.
 // Si Stock no responde, se conserva lo último publicado y se avisa (RN02, RN04). Sin Stock la disponibilidad queda como está (manual).
 const sincronizar = async () => {
-  const [pubs] = await pool.query('SELECT producto_id, margen_seguridad FROM onl_publicados');
+  const sucursal = await Sucursal.id();
+  const [pubs] = await pool.query('SELECT producto_id, margen_seguridad FROM onl_publicados WHERE empresa_id = ?', [await Sucursal.empresaId()]);
   const puerto = await puertos.obtener('stock');
   let actualizados = 0, fallo = null;
   if (puerto.disponibleUnidades) {
@@ -125,20 +138,21 @@ const sincronizar = async () => {
         const r = await puerto.disponibleUnidades(p.producto_id);
         if (!r || r.cantidad === undefined) continue;
         const cant = r.cantidad === null ? null : Math.max(0, Math.floor(r.cantidad - num(p.margen_seguridad)));
-        await pool.query('UPDATE onl_disponibilidad SET cantidad = ?, agotado = 0, fuente = ?, actualizada_ms = ? WHERE producto_id = ?', [cant, 'stock', Date.now(), p.producto_id]);
+        await publicarDisponible(sucursal, p.producto_id, cant, 0, 'stock');
         actualizados++;
       } catch (err) { fallo = err.message; break; }
     }
   }
-  await pool.query('UPDATE onl_sync SET ultima_ms = ?, publicados = ?, detalle = ? WHERE id = 1', [fallo ? null : Date.now(), actualizados, fallo ? `Stock no respondió: ${fallo}`.slice(0, 255) : null]);
-  if (fallo) await pool.query('UPDATE onl_sync SET ultima_ms = COALESCE(ultima_ms, (SELECT MAX(actualizada_ms) FROM onl_disponibilidad)) WHERE id = 1');
+  await pool.query('INSERT IGNORE INTO onl_sync (sucursal_id) VALUES (?)', [sucursal]);
+  await pool.query('UPDATE onl_sync SET ultima_ms = ?, publicados = ?, detalle = ? WHERE sucursal_id = ?', [fallo ? null : Date.now(), actualizados, fallo ? `Stock no respondió: ${fallo}`.slice(0, 255) : null, sucursal]);
+  if (fallo) await pool.query('UPDATE onl_sync SET ultima_ms = COALESCE(ultima_ms, (SELECT MAX(actualizada_ms) FROM onl_disponibilidad WHERE sucursal_id = ?)) WHERE sucursal_id = ?', [sucursal, sucursal]);
   return estadoSync();
 };
 const estadoSync = async () => {
-  const [[s]] = await pool.query('SELECT * FROM onl_sync WHERE id = 1');
-  const [[t]] = await pool.query('SELECT disponibilidad_alerta_min FROM onl_tienda WHERE id = 1');
-  const ultima = s.ultima_ms ? Number(s.ultima_ms) : null;
-  return { ultima_ms: ultima, publicados: s.publicados, detalle: s.detalle, desactualizada: ultima === null ? false : Date.now() - ultima > t.disponibilidad_alerta_min * 60000 };
+  const [[s]] = await pool.query('SELECT * FROM onl_sync WHERE sucursal_id = ?', [await Sucursal.id()]);
+  const t = await Tienda.fila();
+  const ultima = s?.ultima_ms ? Number(s.ultima_ms) : null;
+  return { ultima_ms: ultima, publicados: s?.publicados ?? 0, detalle: s?.detalle ?? null, desactualizada: ultima === null ? false : Date.now() - ultima > t.disponibilidad_alerta_min * 60000 };
 };
 
 // ---- Lo público (RF02) ----
@@ -158,7 +172,7 @@ const ficha = async (p, { listaId = null, ahora = new Date(), sync } = {}) => {
 };
 const publicados = async ({ q, categoria, orden, listaId, sinAlergenos = [], ahora = new Date() } = {}) => {
   const [filas] = await pool.query(
-    `SELECT pub.*, p.nombre, p.tipo, p.agotado, p.agotado_auto, d.cantidad, d.agotado AS agotado_online FROM onl_publicados pub JOIN productos p ON p.id = pub.producto_id LEFT JOIN onl_disponibilidad d ON d.producto_id = pub.producto_id ORDER BY pub.orden, p.nombre`);
+    `SELECT pub.*, p.nombre, p.tipo, p.agotado, p.agotado_auto, d.cantidad, d.agotado AS agotado_online FROM onl_publicados pub JOIN productos p ON p.id = pub.producto_id LEFT JOIN onl_disponibilidad d ON d.producto_id = pub.producto_id AND d.sucursal_id = ? WHERE pub.empresa_id = ? ORDER BY pub.orden, p.nombre`, [await Sucursal.id(), await Sucursal.empresaId()]);
   await PorSucursal.aplicar(filas, pool, 'producto_id'); // el agotado es de la sucursal
   const sync = await estadoSync();
   let lista = [];
@@ -206,7 +220,7 @@ const gruposDe = async (productoId) => {
 };
 const publicado = async (productoId, ahora = new Date()) => {
   const [[f]] = await pool.query(
-    `SELECT pub.*, p.nombre, p.tipo, p.agotado, p.agotado_auto, d.cantidad, d.agotado AS agotado_online FROM onl_publicados pub JOIN productos p ON p.id = pub.producto_id LEFT JOIN onl_disponibilidad d ON d.producto_id = pub.producto_id WHERE pub.producto_id = ?`, [productoId]);
+    `SELECT pub.*, p.nombre, p.tipo, p.agotado, p.agotado_auto, d.cantidad, d.agotado AS agotado_online FROM onl_publicados pub JOIN productos p ON p.id = pub.producto_id LEFT JOIN onl_disponibilidad d ON d.producto_id = pub.producto_id AND d.sucursal_id = ? WHERE pub.empresa_id = ? AND pub.producto_id = ?`, [await Sucursal.id(), await Sucursal.empresaId(), productoId]);
   if (f) await PorSucursal.aplicar([f], pool, 'producto_id');
   return f && visible(f, ahora) ? f : null;
 };

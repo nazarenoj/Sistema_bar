@@ -1,4 +1,5 @@
 const pool = require('../config/db');
+const Sucursal = require('../sucursales/contexto');
 const puertos = require('../modulos/puertos');
 const Funciones = require('../funciones/servicio');
 const Pasarela = require('./pasarelaMP');
@@ -7,7 +8,8 @@ const Reintegros = require('./reintegroService');
 const Eventos = require('./eventos');
 const Pesaje = require('./pesajeService');
 const Checkout = require('./checkoutService');
-const { TiendaInvalida } = require('./tiendaService');
+const Tienda = require('./tiendaService');
+const { TiendaInvalida } = Tienda;
 
 // Pagos de la tienda (Ventas Online RF10, RN06, RN08, RN09, EX01 a EX03, EX29). El cobro por pasarela se abre solo con la reserva de stock confirmada y se confirma por la notificación firmada de
 // la pasarela, una sola vez por transacción. Los medios sin pasarela (transferencia, pago al retirar, efectivo contra entrega, cuenta corriente) los confirma el comercio. Ventas Online no registra
@@ -17,7 +19,7 @@ const r2 = (x) => Math.round(Number(x) * 100) / 100;
 const alerta = (clave, mensaje, severidad = 'alta') => Reintegros.alertar(clave, severidad, mensaje);
 
 const pedido = async (id, conn = pool) => {
-  const [[p]] = await conn.query('SELECT * FROM onl_pedidos WHERE id = ?', [id]);
+  const [[p]] = await conn.query('SELECT * FROM onl_pedidos WHERE id = ? AND sucursal_id = ?', [id, await Sucursal.id()]);
   if (!p) throw invalida('Pedido no encontrado.', 404);
   return p;
 };
@@ -94,25 +96,31 @@ const llamarFirmar = async (idReserva) => { const s = await puertos.obtener('sto
 const procesarPago = async (idExterno) => {
   const prov = Pasarela.proveedor();
   const x = await prov.obtenerPago(idExterno);
+  // El aviso llega a la tienda de la empresa: se procesa en la sucursal de su pedido.
+  const [[de]] = await pool.query('SELECT sucursal_id FROM onl_pedidos WHERE id_global = ? AND sucursal_id IN (SELECT id FROM sucursales WHERE empresa_id = ?)',
+    [String(x.referencia ?? '').replace(/:AJ\d+$/, ''), await Sucursal.empresaId()]);
+  return Sucursal.en(de?.sucursal_id, () => aplicarPago(prov, x));
+};
+const aplicarPago = async (prov, x) => {
   const estadoLocal = { approved: 'aprobado', rejected: 'rechazado', cancelled: 'rechazado', pending: 'pendiente', in_process: 'pendiente', refunded: 'reintegrado', charged_back: 'reintegrado' }[x.estado] ?? 'pendiente';
   // Cobro adicional por una diferencia de peso que el cliente aceptó (la referencia termina en :AJ<id>): confirma ese ajuste, no un pedido.
   if (/:AJ\d+$/.test(x.referencia ?? '')) {
-    const [[base]] = await pool.query('SELECT id FROM onl_pedidos WHERE id_global = ?', [String(x.referencia).replace(/:AJ\d+$/, '')]);
+    const [[base]] = await pool.query('SELECT id FROM onl_pedidos WHERE id_global = ? AND sucursal_id = ?', [String(x.referencia).replace(/:AJ\d+$/, ''), await Sucursal.id()]);
     const [[yaAdic]] = await pool.query('SELECT estado FROM onl_pagos WHERE proveedor = ? AND id_externo = ?', [prov.nombre, x.id]);
     if (yaAdic) return { ya_procesado: true, estado: yaAdic.estado };
-    await pool.query('INSERT INTO onl_pagos (pedido_id, proveedor, id_externo, referencia, estado, importe, metodo, detalle, creado_ms, actualizado_ms) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', [base?.id ?? null, prov.nombre, x.id, x.referencia, estadoLocal === 'aprobado' ? 'adicional' : estadoLocal, x.monto, x.metodo, 'Cobro adicional por diferencia de peso', Date.now(), Date.now()]);
+    await pool.query('INSERT INTO onl_pagos (empresa_id, pedido_id, proveedor, id_externo, referencia, estado, importe, metodo, detalle, creado_ms, actualizado_ms) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', [await Sucursal.empresaId(), base?.id ?? null, prov.nombre, x.id, x.referencia, estadoLocal === 'aprobado' ? 'adicional' : estadoLocal, x.monto, x.metodo, 'Cobro adicional por diferencia de peso', Date.now(), Date.now()]);
     if (estadoLocal === 'aprobado') await Pesaje.cobroAdicionalAprobado(x.referencia, { idExterno: x.id, monto: x.monto });
     return { ya_procesado: false, estado: estadoLocal === 'aprobado' ? 'adicional' : estadoLocal };
   }
-  const [[ped]] = await pool.query('SELECT * FROM onl_pedidos WHERE id_global = ?', [x.referencia ?? '']);
+  const [[ped]] = await pool.query('SELECT * FROM onl_pedidos WHERE id_global = ? AND sucursal_id = ?', [x.referencia ?? '', await Sucursal.id()]);
   const [[previo]] = await pool.query('SELECT * FROM onl_pagos WHERE proveedor = ? AND id_externo = ?', [prov.nombre, x.id]);
   if (previo && previo.estado === estadoLocal) return { ya_procesado: true, estado: previo.estado, pedido_estado: ped?.estado ?? null };
   if (previo && ['duplicado', 'sin_pedido'].includes(previo.estado)) return { ya_procesado: true, estado: previo.estado }; // ya tuvo su desenlace: no se reintegra dos veces
   if (previo && ['aprobado', 'duplicado', 'sin_pedido', 'importe_distinto'].includes(previo.estado) && estadoLocal === 'pendiente') return { ya_procesado: true, estado: previo.estado }; // una pendiente tardía no retrocede
   const ahora = Date.now();
   if (!previo) {
-    await pool.query('INSERT INTO onl_pagos (pedido_id, proveedor, id_externo, referencia, estado, importe, metodo, detalle, creado_ms, actualizado_ms) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-      [ped?.id ?? null, prov.nombre, x.id, x.referencia, estadoLocal === 'aprobado' ? 'recibido' : estadoLocal, x.monto, x.metodo, x.detalle, ahora, ahora]);
+    await pool.query('INSERT INTO onl_pagos (empresa_id, pedido_id, proveedor, id_externo, referencia, estado, importe, metodo, detalle, creado_ms, actualizado_ms) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      [await Sucursal.empresaId(), ped?.id ?? null, prov.nombre, x.id, x.referencia, estadoLocal === 'aprobado' ? 'recibido' : estadoLocal, x.monto, x.metodo, x.detalle, ahora, ahora]);
   } else if (!['aprobado'].includes(previo.estado)) await pool.query('UPDATE onl_pagos SET estado = ?, detalle = ?, actualizado_ms = ? WHERE id = ?', [estadoLocal === 'aprobado' ? 'recibido' : estadoLocal, x.detalle, ahora, previo.id]);
   const [[pago]] = await pool.query('SELECT * FROM onl_pagos WHERE proveedor = ? AND id_externo = ?', [prov.nombre, x.id]);
   const marcar = (estado, detalle) => pool.query('UPDATE onl_pagos SET estado = ?, detalle = ?, actualizado_ms = ? WHERE id = ?', [estado, detalle ?? null, Date.now(), pago.id]);
@@ -143,7 +151,7 @@ const procesarPago = async (idExterno) => {
 
 // EX02: si la notificación no llega, se consulta la pasarela por la referencia del pedido antes de cancelarlo por tiempo.
 const consultarPendientes = async () => {
-  const [peds] = await pool.query("SELECT id, id_global FROM onl_pedidos WHERE estado = 'pendiente_pago' AND medio_pago = 'pasarela' AND EXISTS (SELECT 1 FROM onl_cobros c WHERE c.pedido_id = onl_pedidos.id)");
+  const [peds] = await pool.query("SELECT id, id_global FROM onl_pedidos WHERE sucursal_id = ? AND estado = 'pendiente_pago' AND medio_pago = 'pasarela' AND EXISTS (SELECT 1 FROM onl_cobros c WHERE c.pedido_id = onl_pedidos.id)", [await Sucursal.id()]);
   const salida = { revisados: peds.length, aprobados: 0 };
   for (const p of peds) {
     const pagos = await Pasarela.proveedor().buscarPagos(p.id_global).catch(() => []);
@@ -161,8 +169,8 @@ const confirmarTransferencia = async (id, { referencia, userId }) => {
   if (p.estado !== 'pendiente_pago') throw invalida(`El pedido está ${p.estado}.`, 409);
   if (typeof referencia !== 'string' || referencia.trim().length < 3) throw invalida('Cargá la referencia de la transferencia.');
   const ahora = Date.now();
-  const [r] = await pool.query('INSERT IGNORE INTO onl_pagos (pedido_id, proveedor, id_externo, referencia, estado, importe, metodo, detalle, creado_ms, actualizado_ms) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-    [id, 'manual', `transferencia:${p.id_global}`, p.id_global, 'aprobado', p.a_pagar, 'transferencia', referencia.trim().slice(0, 200), ahora, ahora]);
+  const [r] = await pool.query('INSERT IGNORE INTO onl_pagos (empresa_id, pedido_id, proveedor, id_externo, referencia, estado, importe, metodo, detalle, creado_ms, actualizado_ms) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    [await Sucursal.empresaId(), id, 'manual', `transferencia:${p.id_global}`, p.id_global, 'aprobado', p.a_pagar, 'transferencia', referencia.trim().slice(0, 200), ahora, ahora]);
   if (!r.affectedRows) throw invalida('La transferencia ya estaba confirmada.', 409);
   void userId;
   return confirmarPago(id, `Transferencia confirmada (${referencia.trim()})`);
@@ -179,15 +187,15 @@ const aceptarPedido = async (id, { userId } = {}) => {
   return confirmarPago(id, 'Pedido aceptado por el comercio');
 };
 
-const pagosDe = async (pedidoId) => (await pool.query('SELECT id, proveedor, id_externo, estado, importe, metodo, detalle, reintegrado FROM onl_pagos WHERE pedido_id = ? ORDER BY id', [pedidoId]))[0]
+const pagosDe = async (pedidoId) => (await pedido(pedidoId), await pool.query('SELECT id, proveedor, id_externo, estado, importe, metodo, detalle, reintegrado FROM onl_pagos WHERE pedido_id = ? ORDER BY id', [pedidoId]))[0]
   .map((x) => ({ ...x, importe: Number(x.importe), reintegrado: Number(x.reintegrado) }));
 
 // Configuración de la pasarela (las credenciales no se devuelven).
 const configurar = async ({ access_token: token, webhook_secret: secreto }) => {
-  if (token !== undefined) await pool.query('UPDATE onl_tienda SET mp_access_token = ? WHERE id = 1', [token ? String(token).slice(0, 255) : null]);
-  if (secreto !== undefined) await pool.query('UPDATE onl_tienda SET mp_webhook_secret = ? WHERE id = 1', [secreto ? String(secreto).slice(0, 120) : null]);
+  if (token !== undefined) await Tienda.guardar({ mp_access_token: token ? String(token).slice(0, 255) : null });
+  if (secreto !== undefined) await Tienda.guardar({ mp_webhook_secret: secreto ? String(secreto).slice(0, 120) : null });
   return estadoConfig();
 };
-const estadoConfig = async () => { const [[t]] = await pool.query('SELECT mp_access_token, mp_webhook_secret FROM onl_tienda WHERE id = 1'); return { access_token: !!t.mp_access_token, webhook_secret: !!t.mp_webhook_secret }; };
+const estadoConfig = async () => { const t = await Tienda.fila(); return { access_token: !!t.mp_access_token, webhook_secret: !!t.mp_webhook_secret }; };
 
 module.exports = { abrirCobro, procesarPago, consultarPendientes, confirmarPago, confirmarTransferencia, aceptarPedido, pagosDe, configurar, estadoConfig, r2 };

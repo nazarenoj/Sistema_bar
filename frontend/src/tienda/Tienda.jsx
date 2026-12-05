@@ -109,14 +109,25 @@ export default function Tienda() {
   const [error, setError] = useState('')
   const [vista, setVista] = useState(() => vistaInicial(resto.join('/')))
   const [carrito, setCarrito] = useState(null)
+  const [sucursal, setSucursal] = useState(() => api.guardado('sucursal'))
 
   const refrescar = useCallback(async () => {
     const t = api.guardado('carrito')
     if (!t) return setCarrito(null)
-    try { setCarrito(await api(`/carrito/${t}`)) } catch { api.guardar('carrito', null); setCarrito(null) } // venció
+    try { setCarrito(await api(`/carrito/${t}`)) } catch (e) {
+      if (e.codigo !== 'SUCURSAL_REQUERIDA') api.guardar('carrito', null) // venció
+      setCarrito(null)
+    }
   }, [api])
-  useEffect(() => { api('').then(t => { setTienda(t); document.title = t.nombre }).catch(e => setError(e.message)) }, [api])
-  useEffect(() => { refrescar() }, [refrescar])
+  useEffect(() => {
+    api('').then(t => {
+      // Con una sola sucursal no hay nada que elegir; una elegida antes que ya no atiende se olvida.
+      if (t.sucursales.length < 2 || !t.sucursales.some(s => s.codigo === api.guardado('sucursal'))) { api.guardar('sucursal', null); setSucursal(null) }
+      setTienda(t); document.title = t.nombre
+    }).catch(e => setError(e.message))
+  }, [api])
+  const faltaElegir = tienda?.sucursales.length > 1 && !sucursal
+  useEffect(() => { if (tienda && !faltaElegir) refrescar() }, [refrescar, tienda, faltaElegir, sucursal])
 
   const agregar = async (linea) => {
     const t = api.guardado('carrito')
@@ -126,6 +137,12 @@ export default function Tienda() {
 
   if (!tienda) return <main className="p-8"><Aviso error={error}>Cargando la tienda…</Aviso></main>
   const ir = (v, extra) => setVista({ v, ...extra })
+  const elegir = (codigoSucursal) => {
+    api.guardar('sucursal', codigoSucursal); setCarrito(null); setSucursal(codigoSucursal)
+    if (['articulo', 'checkout'].includes(vista.v)) ir('catalogo') // el precio y lo disponible cambian con el local
+  }
+  // Seguir un pedido o una reserva, la cuenta y las páginas no dependen del local.
+  const elegirAntes = faltaElegir && !['pedido', 'reserva', 'cuenta', 'pagina'].includes(vista.v)
   const pestañas = [['catalogo', 'Catálogo'], ['carrito', `Carrito${carrito?.lineas.length ? ` (${carrito.lineas.length})` : ''}`], ['reservas', 'Reservas'], ['cuenta', 'Mi cuenta']]
   const comun = { api, tienda, ir, carrito, setCarrito, refrescar }
   return (
@@ -134,6 +151,12 @@ export default function Tienda() {
         <div className="max-w-5xl mx-auto flex flex-wrap items-center gap-3">
           {tienda.logo_url && <img src={tienda.logo_url} alt="" className="h-10" />}
           <h1 className="font-titulo text-2xl mr-auto">{tienda.nombre}</h1>
+          {tienda.sucursales.length > 1 && (
+            <select aria-label="Sucursal" value={sucursal ?? ''} onChange={e => elegir(e.target.value)} className="campo text-sm text-stone-800">
+              <option value="" disabled>Elegí sucursal</option>
+              {tienda.sucursales.map(s => <option key={s.codigo} value={s.codigo}>{s.nombre || s.codigo}</option>)}
+            </select>
+          )}
           <nav className="flex flex-wrap gap-1">
             {pestañas.map(([v, t]) => <button key={v} onClick={() => ir(v)} aria-current={vista.v === v ? 'page' : undefined} className={`px-3 py-1 rounded-lg text-sm ${vista.v === v ? 'bg-white/25 font-semibold' : 'hover:bg-white/10'}`}>{t}</button>)}
           </nav>
@@ -141,15 +164,24 @@ export default function Tienda() {
       </header>
       <main className="flex-1 w-full max-w-5xl mx-auto p-4">
         {!tienda.abierta && <p className="mb-3 text-sm bg-amber-100 text-amber-900 rounded-lg px-3 py-2">Ahora estamos fuera del horario de pedidos: podés programarlo para más tarde.</p>}
-        {vista.v === 'catalogo' && <Catalogo api={api} ver={id => ir('articulo', { id })} />}
-        {vista.v === 'articulo' && <Articulo api={api} id={vista.id} agregar={agregar} volver={() => ir('catalogo')} />}
-        {vista.v === 'carrito' && <Carrito {...comun} />}
-        {vista.v === 'checkout' && <Checkout {...comun} />}
-        {vista.v === 'pedido' && <Pedido {...comun} id={vista.id} email={vista.email} />}
-        {vista.v === 'cuenta' && <Cuenta {...comun} />}
-        {vista.v === 'reservas' && <Reservas {...comun} />}
-        {vista.v === 'reserva' && <Reserva {...comun} token={vista.id} />}
-        {vista.v === 'pagina' && <Pagina api={api} slug={vista.id} />}
+        {elegirAntes ? (
+          <section className="max-w-md space-y-3">
+            <h2 className="font-titulo text-2xl">¿En qué sucursal querés comprar?</h2>
+            {tienda.sucursales.map(s => <button key={s.codigo} onClick={() => elegir(s.codigo)} className="block w-full text-left bg-white border border-stone-200 rounded-xl p-4 hover:shadow">{s.nombre || s.codigo}</button>)}
+          </section>
+        ) : (
+          <div key={sucursal ?? ''}>
+            {vista.v === 'catalogo' && <Catalogo api={api} ver={id => ir('articulo', { id })} />}
+            {vista.v === 'articulo' && <Articulo api={api} id={vista.id} agregar={agregar} volver={() => ir('catalogo')} />}
+            {vista.v === 'carrito' && <Carrito {...comun} />}
+            {vista.v === 'checkout' && <Checkout {...comun} />}
+            {vista.v === 'pedido' && <Pedido {...comun} id={vista.id} email={vista.email} />}
+            {vista.v === 'cuenta' && <Cuenta {...comun} />}
+            {vista.v === 'reservas' && <Reservas {...comun} />}
+            {vista.v === 'reserva' && <Reserva {...comun} token={vista.id} />}
+            {vista.v === 'pagina' && <Pagina api={api} slug={vista.id} />}
+          </div>
+        )}
       </main>
       <footer className="border-t border-stone-200 p-4 text-sm text-stone-600">
         <div className="max-w-5xl mx-auto space-y-2">

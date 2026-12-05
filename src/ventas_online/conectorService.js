@@ -1,5 +1,7 @@
 const crypto = require('crypto');
 const pool = require('../config/db');
+const Sucursal = require('../sucursales/contexto');
+const PorSucursal = require('../models/productoSucursalModel');
 const Modulos = require('../modulos/registro');
 const Funciones = require('../funciones/servicio');
 const Mensajeria = require('../mensajeria/servicio');
@@ -28,7 +30,7 @@ const hash = (t) => crypto.createHash('sha256').update(String(t)).digest('hex');
 const vista = (c) => ({ id: c.id, codigo: c.codigo, nombre: c.nombre, comision_pct: Number(c.comision_pct), lista_precio_id: c.lista_precio_id, ajuste_pct: Number(c.ajuste_pct), aceptacion_auto: !!c.aceptacion_auto, acepta_minutos: c.acepta_minutos,
   pausado: !!c.pausado, pausa_motivo: c.pausa_motivo, conexion: c.conexion, ultima_publicacion_ms: c.ultima_publicacion_ms ? Number(c.ultima_publicacion_ms) : null, activo: !!c.activo });
 const fila = async (idOCodigo) => {
-  const [[c]] = await pool.query(`SELECT * FROM onl_conectores WHERE ${Number.isInteger(idOCodigo) ? 'id' : 'codigo'} = ?`, [idOCodigo]);
+  const [[c]] = await pool.query(`SELECT * FROM onl_conectores WHERE ${Number.isInteger(idOCodigo) ? 'id' : 'codigo'} = ? AND sucursal_id = ?`, [idOCodigo, await Sucursal.id()]);
   if (!c) throw invalida('Conector no encontrado.', 404);
   return c;
 };
@@ -43,12 +45,12 @@ const crear = async (d) => {
   if (!(com >= 0 && com <= 100) || !(aj >= -90 && aj <= 500)) throw invalida('La comisión es un porcentaje entre 0 y 100 y el ajuste entre -90 y 500.');
   const token = crypto.randomBytes(24).toString('hex');
   try {
-    const [r] = await pool.query('INSERT INTO onl_conectores (codigo, nombre, comision_pct, lista_precio_id, ajuste_pct, aceptacion_auto, acepta_minutos, token_hash) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-      [d.codigo, d.nombre.trim().slice(0, 80), com, d.lista_precio_id ?? null, aj, d.aceptacion_auto === false ? 0 : 1, d.acepta_minutos ?? 2, hash(token)]);
+    const [r] = await pool.query('INSERT INTO onl_conectores (sucursal_id, codigo, nombre, comision_pct, lista_precio_id, ajuste_pct, aceptacion_auto, acepta_minutos, token_hash) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      [await Sucursal.id(), d.codigo, d.nombre.trim().slice(0, 80), com, d.lista_precio_id ?? null, aj, d.aceptacion_auto === false ? 0 : 1, d.acepta_minutos ?? 2, hash(token)]);
     return { ...vista(await fila(r.insertId)), token }; // el secreto se muestra una sola vez
   } catch (err) { if (err.code === 'ER_DUP_ENTRY') throw invalida('Ya hay un conector con ese código.', 409); throw err; }
 };
-const listar = async () => (await pool.query('SELECT * FROM onl_conectores ORDER BY nombre'))[0].map(vista);
+const listar = async () => (await pool.query('SELECT * FROM onl_conectores WHERE sucursal_id = ? ORDER BY nombre', [await Sucursal.id()]))[0].map(vista);
 const editar = async (id, d) => {
   const c = await fila(id);
   const campos = {};
@@ -65,6 +67,7 @@ const editar = async (id, d) => {
 // La pausa manual queda registrada con su motivo (RN26).
 const pausar = async (id, pausado, motivo) => {
   if (pausado && (typeof motivo !== 'string' || motivo.trim().length < 3)) throw invalida('Indicá el motivo de la pausa.');
+  await fila(id);
   await pool.query('UPDATE onl_conectores SET pausado = ?, pausa_motivo = ? WHERE id = ?', [pausado ? 1 : 0, pausado ? motivo.trim().slice(0, 160) : null, id]);
   return vista(await fila(id));
 };
@@ -78,13 +81,14 @@ const vincularArticulo = async (id, { producto_id: productoId, id_externo: exter
   }
   return articulos(c.id);
 };
-const articulos = async (id) => (await pool.query('SELECT a.producto_id, a.id_externo, p.nombre FROM onl_conector_articulos a JOIN productos p ON p.id = a.producto_id WHERE a.conector_id = ? ORDER BY p.nombre', [id]))[0];
+const articulos = async (id) => (await fila(Number(id)), await pool.query('SELECT a.producto_id, a.id_externo, p.nombre FROM onl_conector_articulos a JOIN productos p ON p.id = a.producto_id WHERE a.conector_id = ? ORDER BY p.nombre', [id]))[0];
 
 // ---- Publicación: menú, precio y disponibilidad ----
 
 const precioDe = async (c, productoId) => {
   if (c.lista_precio_id && (await Funciones.estaActiva('VEN-LISTAS'))) return (await Catalogo.precioOnline(productoId, { listaId: c.lista_precio_id })).precio;
-  const [[p]] = await pool.query('SELECT precio FROM productos WHERE id = ?', [productoId]);
+  const [[p]] = await pool.query('SELECT id, precio FROM productos WHERE id = ?', [productoId]);
+  await PorSucursal.aplicar([p]);
   return r2(Number(p.precio) * (1 + Number(c.ajuste_pct) / 100));
 };
 // Lo que se manda a la plataforma. Con la disponibilidad desactualizada se pausan los elaborados en todos los conectores (RN26); un conector pausado a mano no publica.
@@ -149,9 +153,9 @@ const recibirPedido = async (codigoConector, token, d) => {
     await conn.beginTransaction();
     const cfg = await Funciones.estado(conn);
     const [r] = await conn.query(
-      `INSERT INTO onl_pedidos (id_global, id_solicitud, estado, nombre, email, telefono, facturacion, entrega_tipo, entrega_datos, medio_pago, subtotal, descuento, envio, total, a_pagar, reserva_estado, config_version, config_instantanea, terminos_ms, created_ms, updated_ms, origen, conector_id, id_externo, comision, pagado_ms)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'plataforma', ?, 0, 0, ?, ?, 'no_aplica', ?, ?, ?, ?, ?, 'plataforma', ?, ?, ?, ?)`,
-      [await idGlobal(), `plat:${c.codigo}:${externo}`.slice(0, 64), estado, String(d.nombre_comprador ?? 'Comprador de plataforma').slice(0, 100), String(d.email_comprador ?? `${externo}@${c.codigo}.plataforma`).slice(0, 120), d.telefono_comprador ?? null, fact,
+      `INSERT INTO onl_pedidos (sucursal_id, id_global, id_solicitud, estado, nombre, email, telefono, facturacion, entrega_tipo, entrega_datos, medio_pago, subtotal, descuento, envio, total, a_pagar, reserva_estado, config_version, config_instantanea, terminos_ms, created_ms, updated_ms, origen, conector_id, id_externo, comision, pagado_ms)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'plataforma', ?, 0, 0, ?, ?, 'no_aplica', ?, ?, ?, ?, ?, 'plataforma', ?, ?, ?, ?)`,
+      [c.sucursal_id, await idGlobal(), `plat:${c.codigo}:${externo}`.slice(0, 64), estado, String(d.nombre_comprador ?? 'Comprador de plataforma').slice(0, 100), String(d.email_comprador ?? `${externo}@${c.codigo}.plataforma`).slice(0, 120), d.telefono_comprador ?? null, fact,
         d.entrega === 'delivery' ? 'delivery' : 'retiro', JSON.stringify({ direccion: d.direccion ?? null, plataforma: c.nombre }), total, total, total, cfg.version, JSON.stringify([]), ahora, ahora, ahora, c.id, externo, comision, estado === 'pagado' ? ahora : null]);
     id = r.insertId;
     for (const [n, l] of lineas.entries()) await conn.query('INSERT INTO onl_pedido_lineas (pedido_id, linea, producto_id, titulo, cantidad, precio_unitario, importe, opciones, alergenos, observaciones) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', [id, n + 1, l.producto_id ?? 0, l.titulo, l.cantidad, l.precio, r2(l.cantidad * l.precio), '[]', '[]', l.producto_id ? null : `ext:${l.externo}`]);
@@ -168,7 +172,7 @@ const recibirPedido = async (codigoConector, token, d) => {
 };
 
 const pedidoDe = async (id) => {
-  const [[p]] = await pool.query("SELECT * FROM onl_pedidos WHERE id = ? AND origen = 'plataforma'", [id]);
+  const [[p]] = await pool.query("SELECT * FROM onl_pedidos WHERE id = ? AND sucursal_id = ? AND origen = 'plataforma'", [id, await Sucursal.id()]);
   if (!p) throw invalida('Pedido de plataforma no encontrado.', 404);
   return p;
 };
@@ -210,7 +214,7 @@ const vincularPedido = async (id, vinculos) => {
 };
 // Alerta de los pedidos que nadie aceptó dentro del plazo (RN27).
 const alertarSinAceptar = async () => {
-  const [peds] = await pool.query("SELECT p.id, p.id_externo, c.nombre, c.acepta_minutos FROM onl_pedidos p JOIN onl_conectores c ON c.id = p.conector_id WHERE p.estado = 'pendiente_aceptacion' AND p.created_ms < ?", [Date.now() - 2 * 60000]);
+  const [peds] = await pool.query("SELECT p.id, p.id_externo, c.nombre, c.acepta_minutos FROM onl_pedidos p JOIN onl_conectores c ON c.id = p.conector_id WHERE p.sucursal_id = ? AND p.estado = 'pendiente_aceptacion' AND p.created_ms < ?", [await Sucursal.id(), Date.now() - 2 * 60000]);
   let n = 0;
   for (const p of peds) if (Date.now() - 0 > 0) { await Notificacion.crear({ modulo: 'ventas_online', tipo: 'pedido_sin_aceptar', severidad: 'alta', roles: ['gerente', 'encargado'], clave: `psa-${p.id}`, mensaje: `El pedido ${p.id_externo} de ${p.nombre} espera aceptación.` }).catch(() => {}); n++; }
   return n;
@@ -223,7 +227,7 @@ const informarEstado = async (pedidoId, estado) => {
   const [[p]] = await pool.query("SELECT id, conector_id FROM onl_pedidos WHERE id = ? AND origen = 'plataforma'", [pedidoId]);
   if (!p || !AVISABLES.includes(estado)) return;
   const c = await fila(p.conector_id);
-  const [r] = await pool.query('INSERT INTO onl_conector_eventos (conector_id, pedido_id, evento, ts_ms) VALUES (?, ?, ?, ?)', [c.id, pedidoId, estado, Date.now()]);
+  const [r] = await pool.query('INSERT INTO onl_conector_eventos (sucursal_id, conector_id, pedido_id, evento, ts_ms) VALUES (?, ?, ?, ?, ?)', [c.sucursal_id, c.id, pedidoId, estado, Date.now()]);
   if (transporte) await enviarEvento(r.insertId);
   else await pool.query("UPDATE onl_conector_eventos SET error = ? WHERE id = ?", [SIN_CLIENTE(c.nombre).slice(0, 255), r.insertId]);
   if (estado === 'entregado') await entregarComision(pedidoId);
@@ -238,10 +242,11 @@ const enviarEvento = async (id) => {
 };
 const reintentarEventos = async () => {
   if (!transporte) return { enviados: 0, pendientes: 0, error: SIN_CLIENTE() };
-  const [ids] = await pool.query("SELECT id FROM onl_conector_eventos WHERE estado <> 'enviado' ORDER BY id LIMIT 200");
+  const sucursal = await Sucursal.id();
+  const [ids] = await pool.query("SELECT id FROM onl_conector_eventos WHERE sucursal_id = ? AND estado <> 'enviado' ORDER BY id LIMIT 200", [sucursal]);
   let enviados = 0;
   for (const { id } of ids) { await enviarEvento(id); enviados += (await pool.query("SELECT estado FROM onl_conector_eventos WHERE id = ?", [id]))[0][0].estado === 'enviado' ? 1 : 0; }
-  if (enviados) await pool.query("UPDATE onl_conectores SET conexion = 'conectado'");
+  if (enviados) await pool.query("UPDATE onl_conectores SET conexion = 'conectado' WHERE sucursal_id = ?", [sucursal]);
   return { enviados, pendientes: ids.length - enviados };
 };
 // La comisión de cada pedido entregado va a Financiero (idempotente por el pedido, RN28). Sin Financiero queda el informe de estimadas.
@@ -276,7 +281,7 @@ const enviarLiquidacion = async (codigo, d) => {
 };
 // Sin Financiero: solo la comisión estimada por pedido y plataforma.
 const comisionesEstimadas = async ({ desde, hasta } = {}) => {
-  const w = ["p.origen = 'plataforma'", "p.estado NOT IN ('cancelado', 'pendiente_aceptacion', 'pendiente_vinculacion')"], par = [];
+  const w = ['p.sucursal_id = ?', "p.origen = 'plataforma'", "p.estado NOT IN ('cancelado', 'pendiente_aceptacion', 'pendiente_vinculacion')"], par = [await Sucursal.id()];
   if (desde) { w.push('p.created_ms >= ?'); par.push(new Date(`${desde}T00:00:00`).getTime()); }
   if (hasta) { w.push('p.created_ms <= ?'); par.push(new Date(`${hasta}T23:59:59`).getTime()); }
   return (await pool.query(`SELECT c.codigo AS plataforma, COUNT(*) AS pedidos, SUM(p.total) AS bruto, SUM(p.comision) AS comision FROM onl_pedidos p JOIN onl_conectores c ON c.id = p.conector_id WHERE ${w.join(' AND ')} GROUP BY c.codigo`, par))[0]

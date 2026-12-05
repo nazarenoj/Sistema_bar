@@ -1,5 +1,7 @@
 const pool = require('../config/db');
+const Sucursal = require('../sucursales/contexto');
 const Funciones = require('../funciones/servicio');
+const Tienda = require('./tiendaService');
 const { TiendaInvalida } = require('./tiendaService');
 
 // Cupones y regla de envío gratis (Ventas Online RF07, RN23, RN24, EX10). Un cupón es porcentaje o monto, con mínimo de compra, vigencia, usos máximos (totales y por cliente) y alcance
@@ -12,7 +14,7 @@ const fechaOk = (v) => v === null || v === undefined || /^\d{4}-\d{2}-\d{2}$/.te
 const vista = (c) => ({ id: c.id, codigo: c.codigo, descripcion: c.descripcion, tipo: c.tipo, valor: Number(c.valor), minimo_compra: Number(c.minimo_compra), vigente_desde: c.vigente_desde ? new Date(c.vigente_desde).toISOString().slice(0, 10) : null,
   vigente_hasta: c.vigente_hasta ? new Date(c.vigente_hasta).toISOString().slice(0, 10) : null, usos_max: c.usos_max, usos_por_cliente: c.usos_por_cliente, usos: c.usos, alcance_tipo: c.alcance_tipo,
   alcance: c.alcance ? JSON.parse(c.alcance) : [], acumulable: !!c.acumulable, activo: !!c.activo });
-const porCodigo = async (codigo, db = pool) => (await db.query('SELECT * FROM onl_cupones WHERE codigo = ?', [String(codigo ?? '').trim()]))[0][0] ?? null;
+const porCodigo = async (codigo, db = pool) => (await db.query('SELECT * FROM onl_cupones WHERE empresa_id = ? AND codigo = ?', [await Sucursal.empresaId(), String(codigo ?? '').trim()]))[0][0] ?? null;
 
 const validar = async (d, previo) => {
   const x = { ...(previo ? vista(previo) : {}), ...d };
@@ -36,8 +38,8 @@ const validar = async (d, previo) => {
 const crear = async (d) => {
   const v = await validar(d);
   try {
-    const [r] = await pool.query('INSERT INTO onl_cupones (codigo, descripcion, tipo, valor, minimo_compra, vigente_desde, vigente_hasta, usos_max, usos_por_cliente, alcance_tipo, alcance, acumulable) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-      [v.codigo, v.descripcion, v.tipo, v.valor, v.minimo, v.desde, v.hasta, v.usosMax, v.porCliente, v.tipoAlcance, JSON.stringify(v.alcance), v.acumulable]);
+    const [r] = await pool.query('INSERT INTO onl_cupones (empresa_id, codigo, descripcion, tipo, valor, minimo_compra, vigente_desde, vigente_hasta, usos_max, usos_por_cliente, alcance_tipo, alcance, acumulable) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      [await Sucursal.empresaId(), v.codigo, v.descripcion, v.tipo, v.valor, v.minimo, v.desde, v.hasta, v.usosMax, v.porCliente, v.tipoAlcance, JSON.stringify(v.alcance), v.acumulable]);
     return vista((await pool.query('SELECT * FROM onl_cupones WHERE id = ?', [r.insertId]))[0][0]);
   } catch (err) {
     if (err.code === 'ER_DUP_ENTRY') throw invalida('Ya existe un cupón con ese código.', 409, { codigo: 'CUPON_DUPLICADO' });
@@ -45,14 +47,14 @@ const crear = async (d) => {
   }
 };
 const editar = async (id, d) => {
-  const [[p]] = await pool.query('SELECT * FROM onl_cupones WHERE id = ?', [id]);
+  const [[p]] = await pool.query('SELECT * FROM onl_cupones WHERE empresa_id = ? AND id = ?', [await Sucursal.empresaId(), id]);
   if (!p) throw invalida('Cupón no encontrado.', 404);
   const v = await validar({ ...d, codigo: p.codigo }, p);
   await pool.query('UPDATE onl_cupones SET descripcion = ?, tipo = ?, valor = ?, minimo_compra = ?, vigente_desde = ?, vigente_hasta = ?, usos_max = ?, usos_por_cliente = ?, alcance_tipo = ?, alcance = ?, acumulable = ?, activo = ? WHERE id = ?',
     [v.descripcion, v.tipo, v.valor, v.minimo, v.desde, v.hasta, v.usosMax, v.porCliente, v.tipoAlcance, JSON.stringify(v.alcance), v.acumulable, d.activo === undefined ? p.activo : d.activo ? 1 : 0, id]);
   return vista((await pool.query('SELECT * FROM onl_cupones WHERE id = ?', [id]))[0][0]);
 };
-const listar = async () => (await pool.query('SELECT * FROM onl_cupones ORDER BY id DESC'))[0].map(vista);
+const listar = async () => (await pool.query('SELECT * FROM onl_cupones WHERE empresa_id = ? ORDER BY id DESC', [await Sucursal.empresaId()]))[0].map(vista);
 
 // ---- Aplicación ----
 
@@ -95,13 +97,13 @@ const reponer = async (conn, cuponId, pedidoId) => {
 
 const envioGratis = async (subtotal) => {
   if (!(await Funciones.estaActiva('ONL-CUPONES'))) return { activo: false, gratis: false, minimo: null };
-  const [[t]] = await pool.query('SELECT envio_gratis_desde FROM onl_tienda WHERE id = 1');
+  const t = await Tienda.fila();
   const minimo = t.envio_gratis_desde === null ? null : Number(t.envio_gratis_desde);
   return { activo: minimo !== null, gratis: minimo !== null && subtotal >= minimo, minimo };
 };
 const fijarEnvioGratis = async (minimo) => {
   if (minimo !== null && !(Number(minimo) >= 0)) throw invalida('El monto mínimo no puede ser negativo.');
-  await pool.query('UPDATE onl_tienda SET envio_gratis_desde = ? WHERE id = 1', [minimo === null ? null : Number(minimo)]);
+  await Tienda.guardar({ envio_gratis_desde: minimo === null ? null : Number(minimo) });
   return { envio_gratis_desde: minimo === null ? null : Number(minimo) };
 };
 

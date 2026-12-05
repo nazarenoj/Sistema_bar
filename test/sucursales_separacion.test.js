@@ -9,7 +9,7 @@ const bcrypt = require('bcryptjs');
 Object.assign(process.env, { AFIP_CUIT: '20000000001', AFIP_PUNTO_VENTA: '1', AFIP_CONDICION_IVA_EMISOR: 'monotributista' });
 const { iniciarApp } = require('./ayudas');
 
-const TOPE = 197; // cantidad de rutas pendientes: bajarlo a medida que se verifican; nunca subirlo
+const TOPE = 81; // cantidad de rutas pendientes: bajarlo a medida que se verifican; nunca subirlo
 
 // Revisadas: o solo tocan datos del cliente entero, o filtran por la sucursal de la sesión.
 const VERIFICADAS = `
@@ -712,6 +712,122 @@ POST /api/contable/reprocesar
 GET /api/contable/retencion
 GET /api/contable/revaluacion
 POST /api/contable/revaluacion
+POST /api/ventas-online/alineacion/recalcular
+GET /api/ventas-online/arrepentimientos
+GET /api/ventas-online/catalogo
+DELETE /api/ventas-online/catalogo/:id
+PUT /api/ventas-online/catalogo/:id
+PUT /api/ventas-online/catalogo/:id/disponibilidad
+PUT /api/ventas-online/catalogo/:id/encargo
+PUT /api/ventas-online/catalogo/:id/preparacion
+GET /api/ventas-online/clientes
+PUT /api/ventas-online/clientes/:id/vinculo
+GET /api/ventas-online/cupones
+POST /api/ventas-online/cupones
+PUT /api/ventas-online/cupones/:id
+POST /api/ventas-online/devoluciones/reintentar
+PUT /api/ventas-online/envio-gratis
+PUT /api/ventas-online/envios/configuracion
+PUT /api/ventas-online/facturacion/configuracion
+POST /api/ventas-online/facturacion/reintentar
+GET /api/ventas-online/informes
+GET /api/ventas-online/informes/:tipo
+GET /api/ventas-online/paginas
+PUT /api/ventas-online/paginas/:slug
+POST /api/ventas-online/pagos/consultar-pendientes
+GET /api/ventas-online/pasarela
+PUT /api/ventas-online/pasarela
+GET /api/ventas-online/pedidos
+GET /api/ventas-online/pedidos/:id
+POST /api/ventas-online/pedidos/:id/aceptar
+POST /api/ventas-online/pedidos/:id/aceptar-plataforma
+POST /api/ventas-online/pedidos/:id/alineacion
+POST /api/ventas-online/pedidos/:id/autorizar-reserva
+POST /api/ventas-online/pedidos/:id/cancelar
+GET /api/ventas-online/pedidos/:id/comprobantes
+POST /api/ventas-online/pedidos/:id/con-faltante
+POST /api/ventas-online/pedidos/:id/confirmar-transferencia
+POST /api/ventas-online/pedidos/:id/despachar
+POST /api/ventas-online/pedidos/:id/devolucion
+GET /api/ventas-online/pedidos/:id/devoluciones
+POST /api/ventas-online/pedidos/:id/entregar-a-ventas
+POST /api/ventas-online/pedidos/:id/estado
+POST /api/ventas-online/pedidos/:id/facturar
+GET /api/ventas-online/pedidos/:id/pagos
+GET /api/ventas-online/pedidos/:id/pesaje
+POST /api/ventas-online/pedidos/:id/pesaje/:linea
+POST /api/ventas-online/pedidos/:id/pesaje/:linea/solicitar-aceptacion
+POST /api/ventas-online/pedidos/:id/rechazar-plataforma
+POST /api/ventas-online/pedidos/:id/vincular-articulos
+POST /api/ventas-online/pedidos/entregar-pendientes
+POST /api/ventas-online/pedidos/sincronizar-cocina
+GET /api/ventas-online/plataformas
+POST /api/ventas-online/plataformas
+GET /api/ventas-online/plataformas-comisiones-estimadas
+POST /api/ventas-online/plataformas/:codigo/liquidaciones
+PUT /api/ventas-online/plataformas/:id
+GET /api/ventas-online/plataformas/:id/articulos
+POST /api/ventas-online/plataformas/:id/articulos
+GET /api/ventas-online/plataformas/:id/menu
+POST /api/ventas-online/plataformas/:id/pausa
+POST /api/ventas-online/plataformas/:id/publicar
+POST /api/ventas-online/plataformas/eventos/reintentar
+GET /api/ventas-online/precios/ajustes
+PUT /api/ventas-online/precios/ajustes
+GET /api/ventas-online/preparacion
+GET /api/ventas-online/reintegros
+POST /api/ventas-online/reintegros/:id/manual
+POST /api/ventas-online/reintegros/reintentar
+GET /api/ventas-online/reservas-tienda
+POST /api/ventas-online/reservas-tienda/:id/confirmar
+PUT /api/ventas-online/reservas-tienda/configuracion
+GET /api/ventas-online/sincronizacion
+POST /api/ventas-online/sincronizar
+GET /api/ventas-online/tienda
+PUT /api/ventas-online/tienda
+GET /api/ventas-online/zonas
+POST /api/ventas-online/zonas
+PUT /api/ventas-online/zonas/:id
+GET /tienda/:codigo
+POST /tienda/:codigo/carrito
+GET /tienda/:codigo/carrito/:token
+POST /tienda/:codigo/carrito/:token/asociar
+DELETE /tienda/:codigo/carrito/:token/cupon
+PUT /tienda/:codigo/carrito/:token/cupon
+POST /tienda/:codigo/carrito/:token/items
+DELETE /tienda/:codigo/carrito/:token/items/:linea
+PUT /tienda/:codigo/carrito/:token/items/:linea
+GET /tienda/:codigo/catalogo
+GET /tienda/:codigo/catalogo/:id
+POST /tienda/:codigo/catalogo/:id/seleccion
+GET /tienda/:codigo/categorias
+POST /tienda/:codigo/checkout
+POST /tienda/:codigo/checkout/resumen
+GET /tienda/:codigo/cuenta
+PUT /tienda/:codigo/cuenta
+POST /tienda/:codigo/cuenta/ingresar
+POST /tienda/:codigo/cuenta/recuperar
+POST /tienda/:codigo/cuenta/registro
+POST /tienda/:codigo/cuenta/restablecer
+POST /tienda/:codigo/entrega/cotizar
+GET /tienda/:codigo/entrega/franjas
+GET /tienda/:codigo/entrega/zonas
+GET /tienda/:codigo/paginas/:slug
+GET /tienda/:codigo/pedidos/:idGlobal
+POST /tienda/:codigo/pedidos/:idGlobal/abandonar
+POST /tienda/:codigo/pedidos/:idGlobal/aceptar-diferencia
+POST /tienda/:codigo/pedidos/:idGlobal/arrepentimiento
+POST /tienda/:codigo/pedidos/:idGlobal/cancelar
+POST /tienda/:codigo/pedidos/:idGlobal/pagar
+POST /tienda/:codigo/pedidos/:idGlobal/renovar-reserva
+POST /tienda/:codigo/plataformas/:conector/pedidos
+DELETE /tienda/:codigo/reservas/:token
+GET /tienda/:codigo/reservas/:token
+GET /tienda/:codigo/reservas/cupos
+POST /tienda/:codigo/reservas/encargos
+POST /tienda/:codigo/reservas/mesa
+POST /tienda/:codigo/reservas/turnos/:id
+POST /tienda/:codigo/webhooks/mercadopago
 `.trim().split('\n');
 
 const ARCHIVO = path.join(__dirname, 'sucursales_rutas_pendientes.txt');
@@ -2346,6 +2462,290 @@ test('contable: cada empresa lleva su plan, sus períodos, sus reglas y sus libr
   await crearUsuario('conta3', { sucursal: [3, 'contador'] });
   const local = como((await login('conta3')).json.token);
   for (const ruta of ['config', 'cuentas', 'asientos', 'libros/diario', 'pendientes']) await bien(local('GET', `/api/contable/${ruta}`), 403);
+});
+
+test('tienda online: una por empresa con sus páginas, cupones, cuentas, carritos y precios; pedidos, zonas, plataformas y reservas de cada sucursal', async () => {
+  const { esperarMensajes } = require('./ayudas');
+  const como = (token) => (metodo, ruta, body, headers) => api(metodo, ruta, { token, body, headers });
+  const bien = async (promesa, estado) => { const r = await promesa; assert.ok(estado ? r.status === estado : r.status < 300, `${r.status} ${JSON.stringify(r.json)}`); return r.json; };
+  const limpio = async (promesa, que) => assert.doesNotMatch(JSON.stringify(await bien(promesa)), /MARCA2|SUC02/, que);
+  const marcado = async (promesa, que) => assert.match(JSON.stringify(await bien(promesa)), /MARCA2/, que);
+  require('./ayudas_online').simularArca();
+  const Pasarela = require('../src/ventas_online/pasarelaMP');
+  const Conectores = require('../src/ventas_online/conectorService');
+  const Limites = require('../src/ventas_online/limites');
+  await pool.query("INSERT IGNORE INTO sucursales (id, empresa_id, codigo, nombre) VALUES (3, 2, 'SUC03', 'MARCA2 Norte')");
+  Sucursal.invalidar();
+  // La 2 y la 3 son del mismo CUIT; la 1, de otro.
+  const [en1, en2, en3] = [como(uno), como(dos), como((await login('admin', { sucursal_id: 3 })).json.token)];
+  const instalar = await en1('POST', '/api/modulos/ventas_online/instalar', {});
+  assert.ok(instalar.status < 300 || instalar.status === 409, JSON.stringify(instalar.json));
+  const fin = await en1('POST', '/api/modulos/financiero/instalar', {});
+  assert.ok(fin.status < 300 || fin.status === 409, JSON.stringify(fin.json));
+  await bien(en1('POST', '/api/funciones/cambiar', { activar: ['ONL-CUPONES', 'ONL-MARKETPLACES', 'VEN-RESERVAS', 'ONL-RESERVAS'], motivo: 'prueba' }));
+
+  // ---- Tienda y páginas: una por empresa ----
+  const datos = (codigo, nombre) => ({ codigo, nombre, razon_social: `${nombre} SA`, cuit: '30711111111', domicilio: 'Mitre 1', activa: true });
+  await bien(en1('PUT', '/api/ventas-online/tienda', datos('tienda-uno', 'Uno')));
+  await bien(en2('PUT', '/api/ventas-online/tienda', datos('marca2-tienda', 'MARCA2')));
+  await limpio(en1('GET', '/api/ventas-online/tienda'), 'tienda');
+  await marcado(en3('GET', '/api/ventas-online/tienda'), 'la tienda es de la empresa');
+  assert.equal((await bien(en1('PUT', '/api/ventas-online/tienda', { codigo: 'marca2-tienda' }), 409)).codigo, 'CODIGO_EN_USO');
+  await bien(en2('PUT', '/api/ventas-online/paginas/envios', { titulo: 'MARCA2 envíos', contenido: 'MARCA2 texto' }));
+  await limpio(en1('GET', '/api/ventas-online/paginas'), 'páginas');
+  await bien(api('GET', '/tienda/tienda-uno/paginas/envios'), 404);
+  await marcado(api('GET', '/tienda/marca2-tienda/paginas/envios'), 'página pública');
+  assert.deepEqual((await bien(api('GET', '/tienda/marca2-tienda'))).sucursales.map((s) => s.codigo), ['SUC02', 'SUC03']);
+  const locales1 = (await bien(api('GET', '/tienda/tienda-uno'))).sucursales;
+  assert.equal(locales1.length, 1);
+  const cod1 = locales1[0].codigo;
+
+  // ---- Catálogo, precios y disponibilidad ----
+  const prod = await bien(en1('POST', '/api/productos', { nombre: 'Alfajor de tienda', precio: 1000, stock: 0 }));
+  const solo2 = await bien(en1('POST', '/api/productos', { nombre: 'Budín de tienda', precio: 500, stock: 0 }));
+  await bien(en2('PUT', `/api/ventas-online/catalogo/${prod.id}`, { titulo: 'MARCA2 web alfajor', categoria_online: 'MARCA2 web dulces' }));
+  await bien(en2('PUT', `/api/ventas-online/catalogo/${solo2.id}`, { titulo: 'MARCA2 web budín', categoria_online: 'MARCA2 web dulces' }));
+  await bien(en1('PUT', `/api/ventas-online/catalogo/${prod.id}`, { titulo: 'Alfajor', categoria_online: 'Dulces' }));
+  const online = /MARCA2 web/;
+  const sinLoAjeno = async (promesa, que) => assert.doesNotMatch(JSON.stringify(await bien(promesa)), online, que);
+  await sinLoAjeno(en1('GET', '/api/ventas-online/catalogo'), 'catálogo');
+  await bien(en1('DELETE', `/api/ventas-online/catalogo/${solo2.id}`), 404);
+  await bien(en1('PUT', `/api/ventas-online/catalogo/${solo2.id}/disponibilidad`, { agotado: true }), 404);
+  await bien(en1('PUT', `/api/ventas-online/catalogo/${solo2.id}/preparacion`, { prep_min: 90 }), 404);
+  await bien(en1('PUT', `/api/ventas-online/catalogo/${solo2.id}/encargo`, { por_encargo: true }), 404);
+  await bien(en2('PUT', `/api/ventas-online/catalogo/${prod.id}/preparacion`, { prep_min: 10 }));
+  await bien(en2('PUT', `/api/ventas-online/catalogo/${solo2.id}/encargo`, { por_encargo: true, anticipacion_min_h: 1 }));
+  await bien(en2('PUT', `/api/ventas-online/catalogo/${prod.id}/disponibilidad`, { agotado: true }));
+  const agotadoEn = async (en) => (await bien(en('GET', '/api/ventas-online/catalogo'))).find((x) => x.id === prod.id || x.producto_id === prod.id);
+  assert.notDeepEqual(await agotadoEn(en2), await agotadoEn(en3), 'la disponibilidad es de la sucursal');
+  await bien(en2('PUT', `/api/ventas-online/catalogo/${prod.id}/disponibilidad`, { agotado: false }));
+  await bien(en2('PUT', '/api/ventas-online/precios/ajustes', { global: 50 }));
+  const ajustes = async (en) => JSON.stringify(await bien(en('GET', '/api/ventas-online/precios/ajustes')));
+  assert.notEqual(await ajustes(en1), await ajustes(en2));
+  assert.equal(await ajustes(en2), await ajustes(en3));
+  await bien(en2('POST', '/api/ventas-online/sincronizar', {}));
+  assert.equal((await bien(en1('GET', '/api/ventas-online/sincronizacion'))).ultima_ms, null);
+  assert.ok((await bien(en2('GET', '/api/ventas-online/sincronizacion'))).ultima_ms);
+  await bien(en1('POST', '/api/ventas-online/sincronizar', {}));
+  await bien(en3('POST', '/api/ventas-online/sincronizar', {}));
+
+  // ---- La parte pública pide la sucursal ----
+  const S2 = { 'X-Sucursal': 'SUC02' };
+  const pub = (metodo, ruta, body, headers) => api(metodo, `/tienda/marca2-tienda${ruta}`, { body, headers: { ...S2, ...headers } });
+  const otra = (metodo, ruta, body, headers) => api(metodo, `/tienda/tienda-uno${ruta}`, { body, headers });
+  assert.equal((await bien(api('GET', '/tienda/marca2-tienda/catalogo'), 409)).codigo, 'SUCURSAL_REQUERIDA');
+  assert.equal((await bien(api('GET', '/tienda/marca2-tienda/catalogo', { headers: { 'X-Sucursal': cod1 } }), 404)).codigo, 'SUCURSAL_NO_ENCONTRADA');
+  await marcado(pub('GET', '/catalogo'), 'catálogo público');
+  await marcado(pub('GET', '/categorias'), 'categorías');
+  await sinLoAjeno(otra('GET', '/catalogo'), 'catálogo de la otra tienda');
+  await sinLoAjeno(otra('GET', '/categorias'), 'categorías de la otra tienda');
+  await bien(otra('GET', `/catalogo/${solo2.id}`), 404);
+  assert.ok((await otra('POST', `/catalogo/${solo2.id}/seleccion`, { opciones: [] })).status >= 400);
+  await en1('POST', '/api/funciones/cambiar', { desactivar: ['VEN-LISTAS'], motivo: 'prueba' }); // con listas de precio no se aplica el ajuste de la tienda
+  assert.equal((await bien(pub('GET', `/catalogo/${prod.id}`))).precio, 1500);
+  assert.equal((await bien(otra('GET', `/catalogo/${prod.id}`))).precio, 1000);
+
+  // ---- Zonas, capacidad y envío gratis ----
+  const zona = await bien(en2('POST', '/api/ventas-online/zonas', { nombre: 'MARCA2 zona', codigos_postales: ['1000'], costo: 100, plazo_min: 30 }));
+  await limpio(en1('GET', '/api/ventas-online/zonas'), 'zonas');
+  assert.deepEqual(await bien(en3('GET', '/api/ventas-online/zonas')), []);
+  for (const en of [en1, en3]) await bien(en('PUT', `/api/ventas-online/zonas/${zona.id}`, { nombre: 'ajena', codigos_postales: ['2000'], costo: 1, plazo_min: 10 }), 404);
+  await bien(en3('POST', '/api/ventas-online/zonas', { nombre: 'MARCA2 zona', codigos_postales: ['1000'], costo: 1, plazo_min: 10 }));
+  await marcado(pub('GET', '/entrega/zonas'), 'zonas públicas');
+  await limpio(otra('GET', '/entrega/zonas'), 'zonas de la otra tienda');
+  await bien(en2('PUT', '/api/ventas-online/envios/configuracion', { capacidad_franja: 7 }));
+  assert.notEqual((await bien(en1('PUT', '/api/ventas-online/envios/configuracion', {}))).capacidad_franja, 7);
+  assert.equal((await bien(en3('PUT', '/api/ventas-online/envios/configuracion', {}))).capacidad_franja, 7);
+  await bien(en2('PUT', '/api/ventas-online/envio-gratis', { minimo: 999999 }));
+  assert.equal((await bien(en1('GET', '/api/ventas-online/tienda'))).envio_gratis_desde ?? null, null);
+
+  // ---- Cupones y cuentas: de la empresa ----
+  const cupon = await bien(en2('POST', '/api/ventas-online/cupones', { codigo: 'MARCA2OFF', tipo: 'porcentaje', valor: 10 }));
+  await limpio(en1('GET', '/api/ventas-online/cupones'), 'cupones');
+  await marcado(en3('GET', '/api/ventas-online/cupones'), 'cupones de la empresa');
+  await bien(en1('PUT', `/api/ventas-online/cupones/${cupon.id}`, { activo: false }), 404);
+  await bien(en1('POST', '/api/ventas-online/cupones', { codigo: 'MARCA2OFF', tipo: 'porcentaje', valor: 5 }));
+  await pool.query('DELETE FROM onl_cupones WHERE empresa_id = 1');
+  const cuentaNueva = { email: 'ana@marca2.test', password: 'clave-larga-1', nombre: 'MARCA2 Ana' };
+  const reg = await bien(pub('POST', '/cuenta/registro', cuentaNueva));
+  const bearer = { Authorization: `Bearer ${reg.token}` };
+  await bien(pub('GET', '/cuenta', undefined, bearer));
+  assert.ok((await otra('GET', '/cuenta', undefined, bearer)).status === 401);
+  assert.ok((await otra('PUT', '/cuenta', { nombre: 'ajena' }, bearer)).status === 401);
+  assert.ok((await otra('POST', '/cuenta/ingresar', cuentaNueva)).status >= 400);
+  await bien(pub('POST', '/cuenta/ingresar', cuentaNueva));
+  await bien(otra('POST', '/cuenta/recuperar', { email: cuentaNueva.email }));
+  const [[sinReset]] = await pool.query('SELECT reset_hash FROM onl_clientes WHERE empresa_id = 2');
+  assert.equal(sinReset.reset_hash, null);
+  assert.ok((await otra('POST', '/cuenta/restablecer', { token: 'x'.repeat(40), password: 'clave-larga-2' })).status >= 400);
+  await limpio(en1('GET', '/api/ventas-online/clientes'), 'cuentas de la tienda');
+  const [cta] = await bien(en3('GET', '/api/ventas-online/clientes'));
+  await bien(en1('PUT', `/api/ventas-online/clientes/${cta.id}/vinculo`, { cliente_id: null }), 404);
+  await bien(otra('POST', '/cuenta/registro', cuentaNueva)); // el mismo correo en la otra empresa
+
+  // ---- Carrito y pedido ----
+  Limites.pedidos.reiniciar();
+  const carrito = await bien(pub('POST', '/carrito', { producto_id: prod.id, cantidad: 1 }));
+  const linea = carrito.lineas[0].linea;
+  await bien(otra('GET', `/carrito/${carrito.token}`), 404);
+  await bien(otra('POST', `/carrito/${carrito.token}/items`, { producto_id: prod.id, cantidad: 1 }), 404);
+  await bien(otra('PUT', `/carrito/${carrito.token}/items/${linea}`, { cantidad: 5 }), 404);
+  await bien(otra('DELETE', `/carrito/${carrito.token}/items/${linea}`), 404);
+  await bien(otra('PUT', `/carrito/${carrito.token}/cupon`, { codigo: 'MARCA2OFF' }), 404);
+  await bien(otra('DELETE', `/carrito/${carrito.token}/cupon`), 404);
+  assert.ok((await otra('POST', `/carrito/${carrito.token}/asociar`, {}, bearer)).status >= 400);
+  await bien(pub('PUT', `/carrito/${carrito.token}/cupon`, { codigo: 'MARCA2OFF' }));
+  await bien(pub('DELETE', `/carrito/${carrito.token}/cupon`));
+  await bien(pub('PUT', `/carrito/${carrito.token}/items/${linea}`, { cantidad: 2 }));
+  const extra = await bien(pub('POST', `/carrito/${carrito.token}/items`, { producto_id: solo2.id, cantidad: 1 }));
+  const sobra = extra.lineas.find((i) => i.producto_id === solo2.id);
+  const final = await bien(pub('DELETE', `/carrito/${carrito.token}/items/${sobra.linea}`));
+  const compra = { carrito: carrito.token, contacto: { nombre: 'MARCA2 Ana', email: 'ana@marca2.test' }, facturacion: { tipo: 'consumidor_final' }, entrega: { tipo: 'retiro' }, medio_pago: 'pago_al_retirar', acepta_terminos: true, total_confirmado: final.total };
+  assert.ok((await otra('POST', '/checkout/resumen', compra)).status >= 400);
+  assert.ok((await otra('POST', '/checkout', compra, { 'X-ID-Solicitud': 'onl-sep-ajeno-abcdefgh' })).status >= 400);
+  await bien(pub('POST', '/checkout/resumen', compra));
+  await bien(pub('POST', '/entrega/cotizar', { carrito: carrito.token }));
+  await bien(pub('GET', `/entrega/franjas?carrito=${carrito.token}&fecha=${new Date(Date.now() + 86400000).toLocaleDateString('en-CA')}`));
+  assert.ok((await otra('POST', '/entrega/cotizar', { carrito: carrito.token })).status >= 400);
+  await bien(otra('GET', `/entrega/franjas?carrito=${carrito.token}&fecha=${new Date(Date.now() + 86400000).toLocaleDateString('en-CA')}`), 404);
+  const pedido = await bien(pub('POST', '/checkout', compra, { 'X-ID-Solicitud': 'onl-sep-pedido-abcdefgh' }), 201);
+  const [[guardado]] = await pool.query('SELECT sucursal_id, id_global FROM onl_pedidos WHERE id = ?', [pedido.id]);
+  assert.deepEqual([guardado.sucursal_id, guardado.id_global.startsWith('SUC02-')], [2, true]);
+
+  // El seguimiento va con el pedido, sin volver a elegir sucursal; desde la otra tienda no existe.
+  const q = '?email=ana@marca2.test';
+  const ruta = `/pedidos/${pedido.id_global}`;
+  await bien(api('GET', `/tienda/marca2-tienda${ruta}${q}`));
+  await bien(otra('GET', `${ruta}${q}`), 404);
+  for (const accion of ['abandonar', 'renovar-reserva', 'cancelar', 'pagar', 'arrepentimiento', 'aceptar-diferencia']) {
+    const r = await otra('POST', `${ruta}/${accion}${q}`, { email: 'ana@marca2.test', motivo: 'ajeno', token: 'x', acepta: true });
+    assert.ok(r.status >= 400 && r.status < 500, `${accion}: ${r.status} ${JSON.stringify(r.json)}`);
+  }
+
+  // ---- Gestión del pedido: solo su sucursal ----
+  const antes = async () => JSON.stringify((await pool.query('SELECT estado, reserva_estado, entrega_ventas_estado, pesaje_estado, alineacion FROM onl_pedidos WHERE id = ?', [pedido.id]))[0]);
+  const foto = await antes();
+  const motivo = { motivo: 'intento desde otra sucursal', referencia: 'op 1', estado: 'en_preparacion', tipo: 'total', peso: 1, vinculos: [] };
+  for (const en of [en1, en3]) {
+    await limpio(en('GET', '/api/ventas-online/pedidos'), 'pedidos');
+    await limpio(en('GET', '/api/ventas-online/preparacion'), 'preparación');
+    await limpio(en('GET', '/api/ventas-online/arrepentimientos'), 'arrepentimientos');
+    await bien(en('GET', `/api/ventas-online/pedidos/${pedido.id}`), 404);
+    for (const x of ['comprobantes', 'devoluciones', 'pagos', 'pesaje']) await bien(en('GET', `/api/ventas-online/pedidos/${pedido.id}/${x}`), 404);
+    for (const x of ['aceptar', 'aceptar-plataforma', 'alineacion', 'autorizar-reserva', 'cancelar', 'con-faltante', 'confirmar-transferencia', 'despachar', 'devolucion', 'entregar-a-ventas', 'estado', 'facturar', 'pesaje/1', 'pesaje/1/solicitar-aceptacion', 'rechazar-plataforma', 'vincular-articulos']) {
+      const r = await en('POST', `/api/ventas-online/pedidos/${pedido.id}/${x}`, motivo, { 'X-ID-Solicitud': `onl-sep-${x.replace(/\W/g, '-')}-abcdefgh` });
+      assert.ok(r.status >= 400 && r.status < 500, `${x}: ${r.status} ${JSON.stringify(r.json)}`);
+    }
+  }
+  assert.equal(await antes(), foto, 'desde otra sucursal no cambió nada');
+  await marcado(en2('GET', '/api/ventas-online/pedidos'), 'pedidos propios');
+  await bien(en2('POST', `/api/ventas-online/pedidos/${pedido.id}/aceptar`, {}));
+  await esperarMensajes(pool);
+  const [[venta]] = await pool.query('SELECT sucursal_id FROM ventas_pedidos_online WHERE pedido_global = ?', [pedido.id_global]);
+  assert.equal(venta.sucursal_id, 2);
+  for (const x of ['comprobantes', 'devoluciones', 'pagos', 'pesaje']) await bien(en2('GET', `/api/ventas-online/pedidos/${pedido.id}/${x}`));
+
+  // ---- Tareas de mantenimiento: cada una sobre lo propio ----
+  const [pagoAjeno] = await pool.query("INSERT INTO onl_pagos (empresa_id, pedido_id, proveedor, id_externo, referencia, estado, importe, metodo, creado_ms, actualizado_ms) VALUES (2, ?, 'manual', 'MARCA2-pago', ?, 'aprobado', 100, 'MARCA2', ?, ?)", [pedido.id, guardado.id_global, Date.now(), Date.now()]);
+  const [reint] = await pool.query("INSERT INTO onl_reintegros (empresa_id, pedido_id, pago_id, importe, motivo, detalle, id_solicitud, creado_ms, vence_reintento_ms, actualizado_ms) VALUES (2, ?, ?, 10, 'MARCA2', 'MARCA2', 'MARCA2-reintegro', ?, ?, ?)", [pedido.id, pagoAjeno.insertId, Date.now(), Date.now() + 3600000, Date.now()]);
+  for (const en of [en1, en3]) {
+    await limpio(en('GET', '/api/ventas-online/reintegros'), 'reintegros');
+    await bien(en('POST', `/api/ventas-online/reintegros/${reint.insertId}/manual`, { medio: 'efectivo' }), 404);
+    for (const x of ['pedidos/sincronizar-cocina', 'pedidos/entregar-pendientes', 'pagos/consultar-pendientes', 'facturacion/reintentar', 'alineacion/recalcular', 'devoluciones/reintentar', 'reintegros/reintentar', 'plataformas/eventos/reintentar']) {
+      await limpio(en('POST', `/api/ventas-online/${x}`, {}), x);
+    }
+  }
+  const [[r0]] = await pool.query('SELECT estado, intentos FROM onl_reintegros WHERE id = ?', [reint.insertId]);
+  assert.deepEqual(r0, { estado: 'pendiente', intentos: 0 });
+  await marcado(en2('GET', '/api/ventas-online/reintegros'), 'reintegros propios');
+
+  // ---- Pasarela y facturación: de la empresa ----
+  await bien(en2('PUT', '/api/ventas-online/pasarela', { access_token: 'APP_USR-MARCA2', webhook_secret: 'secreto' }));
+  assert.equal((await bien(en1('GET', '/api/ventas-online/pasarela'))).access_token, false);
+  assert.equal((await bien(en3('GET', '/api/ventas-online/pasarela'))).access_token, true);
+  await bien(en2('PUT', '/api/ventas-online/facturacion/configuracion', { aceptacion_horas: 5 }));
+  assert.notEqual((await bien(en1('PUT', '/api/ventas-online/facturacion/configuracion', {}))).aceptacion_horas, 5);
+  Pasarela.usarProveedor({ ...Pasarela.mercadoPago, verificarFirma: async () => true, obtenerPago: async (id) => ({ id: String(id), estado: 'approved', monto: 1, referencia: guardado.id_global, metodo: 'MARCA2', detalle: null }) });
+  try {
+    await bien(otra('POST', '/webhooks/mercadopago?data.id=P-AJENO', { type: 'payment', data: { id: 'P-AJENO' } }));
+    const [[ajeno]] = await pool.query("SELECT empresa_id, pedido_id FROM onl_pagos WHERE id_externo = 'P-AJENO'");
+    assert.deepEqual(ajeno, { empresa_id: 1, pedido_id: null }, 'el aviso en otra tienda no toca el pedido');
+    await bien(api('POST', '/tienda/marca2-tienda/webhooks/mercadopago?data.id=P-PROPIO', { body: { type: 'payment', data: { id: 'P-PROPIO' } } }));
+    const [[propio]] = await pool.query("SELECT empresa_id, pedido_id FROM onl_pagos WHERE id_externo = 'P-PROPIO'");
+    assert.deepEqual(propio, { empresa_id: 2, pedido_id: pedido.id }, 'el aviso sin elegir sucursal va a la del pedido');
+  } finally { Pasarela.usarProveedor(null); }
+
+  // ---- Plataformas: de la sucursal ----
+  const conector = await bien(en2('POST', '/api/ventas-online/plataformas', { codigo: 'marca2app', nombre: 'MARCA2 app', comision_pct: 10 }), 201);
+  await bien(en2('POST', `/api/ventas-online/plataformas/${conector.id}/articulos`, { producto_id: prod.id, id_externo: 'M2-ALF' }), 201);
+  Conectores.usarTransporte(async () => {});
+  try {
+    for (const en of [en1, en3]) {
+      await limpio(en('GET', '/api/ventas-online/plataformas'), 'plataformas');
+      await limpio(en('GET', '/api/ventas-online/plataformas-comisiones-estimadas'), 'comisiones estimadas');
+      await bien(en('PUT', `/api/ventas-online/plataformas/${conector.id}`, { nombre: 'ajena' }), 404);
+      await bien(en('GET', `/api/ventas-online/plataformas/${conector.id}/articulos`), 404);
+      await bien(en('POST', `/api/ventas-online/plataformas/${conector.id}/articulos`, { producto_id: prod.id, id_externo: 'X' }), 404);
+      await bien(en('GET', `/api/ventas-online/plataformas/${conector.id}/menu`), 404);
+      await bien(en('POST', `/api/ventas-online/plataformas/${conector.id}/pausa`, { motivo: 'ajena' }), 404);
+      await bien(en('POST', `/api/ventas-online/plataformas/${conector.id}/publicar`, {}), 404);
+      await bien(en('POST', '/api/ventas-online/plataformas/marca2app/liquidaciones', { id_liquidacion: 'L1', desde: '2026-11-01', hasta: '2026-11-30', bruto: 1, comision: 0, neto: 1 }), 404);
+    }
+    await marcado(en2('GET', '/api/ventas-online/plataformas'), 'plataforma propia');
+    await bien(en2('GET', `/api/ventas-online/plataformas/${conector.id}/menu`));
+    await bien(en2('POST', `/api/ventas-online/plataformas/${conector.id}/publicar`, {}));
+    const orden = { id_externo: 'RP-SEP-1', cliente: 'MARCA2 cliente', items: [{ id_externo: 'M2-ALF', cantidad: 1, precio: 1500 }], total: 1500 };
+    const conToken = { 'X-Conector-Token': conector.token };
+    assert.ok((await otra('POST', '/plataformas/marca2app/pedidos', orden, conToken)).status >= 400);
+    const recibido = await bien(api('POST', '/tienda/marca2-tienda/plataformas/marca2app/pedidos', { body: orden, headers: conToken }));
+    const [[de]] = await pool.query('SELECT sucursal_id FROM onl_pedidos WHERE id = ?', [recibido.id]);
+    assert.equal(de.sucursal_id, 2);
+  } finally { Conectores.usarTransporte(null); }
+  await esperarMensajes(pool);
+
+  // ---- Reservas desde la tienda: de la sucursal ----
+  const manana = `${new Date(Date.now() + 3 * 86400000).toLocaleDateString('en-CA')} 20:00`;
+  const encargo = await bien(pub('POST', '/reservas/encargos', { nombre: 'MARCA2 Marta', email: 'marta@marca2.test', fecha_entrega: manana, items: [{ producto_id: solo2.id, cantidad: 1 }] }), 201);
+  assert.ok((await otra('POST', '/reservas/encargos', { nombre: 'Marta', email: 'm@x.test', fecha_entrega: manana, items: [{ producto_id: solo2.id, cantidad: 1 }] })).status >= 400);
+  for (const en of [en1, en3]) {
+    await limpio(en('GET', '/api/ventas-online/reservas-tienda'), 'reservas');
+    await bien(en('POST', `/api/ventas-online/reservas-tienda/${encargo.id}/confirmar`, {}), 404);
+  }
+  await marcado(en2('GET', '/api/ventas-online/reservas-tienda'), 'reservas propias');
+  await bien(otra('GET', `/reservas/${encargo.token}`), 404);
+  await bien(otra('DELETE', `/reservas/${encargo.token}`), 404);
+  await bien(api('GET', `/tienda/marca2-tienda/reservas/${encargo.token}`));
+  await bien(pub('GET', '/reservas/cupos'));
+  await limpio(otra('GET', '/reservas/cupos'), 'cupos de la otra tienda');
+  assert.ok((await otra('POST', '/reservas/turnos/999999', { nombre: 'Ana', email: 'a@x.test' })).status >= 400);
+  const mesa = await otra('POST', '/reservas/mesa', { nombre: 'Ana', email: 'a@x.test', personas: 2, fecha_hora: manana });
+  assert.ok(mesa.status < 500, JSON.stringify(mesa.json));
+  await limpio(en1('GET', '/api/ventas-online/reservas-tienda'), 'reservas');
+  await bien(api('DELETE', `/tienda/marca2-tienda/reservas/${encargo.token}`));
+  await bien(en2('PUT', '/api/ventas-online/reservas-tienda/configuracion', { reservas_cancelar_horas: 9 }));
+  assert.notEqual((await bien(en1('PUT', '/api/ventas-online/reservas-tienda/configuracion', {}))).reservas_cancelar_horas, 9);
+
+  // ---- Informes: la sucursal propia (visitas, carritos y cupones, la empresa) ----
+  const tipos = await bien(en1('GET', '/api/ventas-online/informes'));
+  for (const t of tipos) {
+    const tipo = t.tipo ?? t.id ?? t;
+    await limpio(en1('GET', `/api/ventas-online/informes/${tipo}`), tipo);
+    await bien(en2('GET', `/api/ventas-online/informes/${tipo}`));
+  }
+
+  // Con el rol en una sola sucursal se atienden sus pedidos, no la configuración de la tienda.
+  await crearUsuario('online3', { sucursal: [3, 'encargado'] });
+  const local = como((await login('online3')).json.token);
+  await limpio(local('GET', '/api/ventas-online/pedidos'), 'pedidos del rol local');
+  await bien(local('GET', `/api/ventas-online/pedidos/${pedido.id}`), 404);
+  await bien(local('PUT', '/api/ventas-online/tienda', { nombre: 'x' }), 403);
+  await bien(local('PUT', '/api/ventas-online/reservas-tienda/configuracion', { reservas_cancelar_horas: 1 }), 403);
+  await bien(local('PUT', `/api/ventas-online/catalogo/${solo2.id}/encargo`, { por_encargo: false }), 403);
+
+  // Despublicar saca el artículo de la tienda de la empresa y de sus sucursales, no de la otra.
+  await bien(en2('DELETE', `/api/ventas-online/catalogo/${prod.id}`));
+  await bien(otra('GET', `/catalogo/${prod.id}`));
+  await bien(pub('GET', `/catalogo/${prod.id}`), 404);
 });
 
 test('una copia anterior a las sucursales no pisa la tabla nueva con el registro de consolidación', () => {

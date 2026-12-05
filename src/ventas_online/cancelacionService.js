@@ -1,5 +1,7 @@
 const crypto = require('crypto');
 const pool = require('../config/db');
+const Sucursal = require('../sucursales/contexto');
+const Tienda = require('./tiendaService');
 const puertos = require('../modulos/puertos');
 const Correo = require('../servicios/correoService');
 const PedidoOnline = require('../services/pedidoOnlineService');
@@ -18,7 +20,7 @@ const { TiendaInvalida } = require('./tiendaService');
 const invalida = (m, status = 400, extra = {}) => Object.assign(new TiendaInvalida(m), { status, ...extra });
 const r2 = (x) => Math.round(Number(x) * 100) / 100;
 
-const pedido = async (id) => { const [[p]] = await pool.query('SELECT * FROM onl_pedidos WHERE id = ?', [id]); if (!p) throw invalida('Pedido no encontrado.', 404); return p; };
+const pedido = async (id) => { const [[p]] = await pool.query('SELECT * FROM onl_pedidos WHERE id = ? AND sucursal_id = ?', [id, await Sucursal.id()]); if (!p) throw invalida('Pedido no encontrado.', 404); return p; };
 const registrar = async (p, tipo, motivo, userId) => (await pool.query('INSERT INTO onl_devoluciones (pedido_id, tipo, motivo, estado, user_id, creado_ms, actualizado_ms) VALUES (?, ?, ?, ?, ?, ?, ?)', [p.id, tipo, String(motivo).slice(0, 255), 'iniciada', userId ?? null, Date.now(), Date.now()]))[0].insertId;
 const actualizar = (id, c) => { const k = Object.keys(c); return pool.query(`UPDATE onl_devoluciones SET ${k.map((x) => `${x} = ?`).join(', ')}, actualizado_ms = ? WHERE id = ?`, [...k.map((x) => c[x]), Date.now(), id]); };
 
@@ -119,7 +121,7 @@ const devolver = async (id, { lineas, todo, motivo, reingreso = 'reingreso', use
 
 // Reintentos: la nota de crédito que no salió (EX35) y, con ella, el reintegro retenido.
 const reintentarPendientes = async () => {
-  const [pend] = await pool.query("SELECT * FROM onl_devoluciones WHERE estado = 'nota_credito_pendiente'");
+  const [pend] = await pool.query("SELECT d.* FROM onl_devoluciones d JOIN onl_pedidos p ON p.id = d.pedido_id WHERE p.sucursal_id = ? AND d.estado = 'nota_credito_pendiente'", [await Sucursal.id()]);
   const salida = { reanudadas: 0, pendientes: 0 };
   for (const d of pend) {
     const r = await PedidoOnline.reintentarNotaCredito(d.nc_factura_id);
@@ -131,15 +133,15 @@ const reintentarPendientes = async () => {
   }
   return salida;
 };
-const listar = async (pedidoId) => (await pool.query('SELECT id, tipo, motivo, total_devuelto, reintegro_pasarela, estado, detalle, creado_ms FROM onl_devoluciones WHERE pedido_id = ? ORDER BY id', [pedidoId]))[0].map((d) => ({ ...d, total_devuelto: Number(d.total_devuelto), reintegro_pasarela: Number(d.reintegro_pasarela), creado_ms: Number(d.creado_ms) }));
+const listar = async (pedidoId) => (await pedido(pedidoId), await pool.query('SELECT id, tipo, motivo, total_devuelto, reintegro_pasarela, estado, detalle, creado_ms FROM onl_devoluciones WHERE pedido_id = ? ORDER BY id', [pedidoId]))[0].map((d) => ({ ...d, total_devuelto: Number(d.total_devuelto), reintegro_pasarela: Number(d.reintegro_pasarela), creado_ms: Number(d.creado_ms) }));
 
 // ---- Arrepentimiento (RN15) ----
 
 const solicitarArrepentimiento = async (idGlobal, { email, motivo = null }) => {
-  const [[p]] = await pool.query('SELECT * FROM onl_pedidos WHERE id_global = ? AND email = ?', [idGlobal, String(email ?? '').toLowerCase()]);
+  const [[p]] = await pool.query('SELECT * FROM onl_pedidos WHERE id_global = ? AND email = ? AND sucursal_id = ?', [idGlobal, String(email ?? '').toLowerCase(), await Sucursal.id()]);
   if (!p) throw invalida('Pedido no encontrado.', 404);
   if (!p.pagado_ms || ['cancelado', 'devuelto', 'pendiente_pago'].includes(p.estado)) throw invalida(`Un pedido ${p.estado} no tiene compra para revocar.`, 409);
-  const [[t]] = await pool.query('SELECT arrepentimiento_dias, arrepentimiento_reingreso FROM onl_tienda WHERE id = 1');
+  const t = await Tienda.fila();
   const [[ent]] = await pool.query("SELECT MAX(ts_ms) AS m FROM onl_pedido_historial WHERE pedido_id = ? AND estado = 'entregado'", [p.id]);
   const base = Math.max(Number(p.created_ms), Number(ent.m ?? 0)); // desde la entrega o desde la compra, lo que ocurra último
   const codigo = `ARR-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
@@ -155,6 +157,6 @@ const solicitarArrepentimiento = async (idGlobal, { email, motivo = null }) => {
   await pool.query("UPDATE onl_arrepentimientos SET estado = 'resuelto', resuelto_ms = ? WHERE id = ?", [Date.now(), r.insertId]);
   return { codigo, estado: 'resuelto', resultado: res.estado ?? 'cancelado' };
 };
-const arrepentimientos = async () => (await pool.query('SELECT a.id, a.pedido_id, a.codigo, a.estado, a.detalle, a.solicitado_ms, p.nombre, p.email FROM onl_arrepentimientos a JOIN onl_pedidos p ON p.id = a.pedido_id ORDER BY a.id DESC LIMIT 200'))[0].map((x) => ({ ...x, solicitado_ms: Number(x.solicitado_ms) }));
+const arrepentimientos = async () => (await pool.query('SELECT a.id, a.pedido_id, a.codigo, a.estado, a.detalle, a.solicitado_ms, p.nombre, p.email FROM onl_arrepentimientos a JOIN onl_pedidos p ON p.id = a.pedido_id WHERE p.sucursal_id = ? ORDER BY a.id DESC LIMIT 200', [await Sucursal.id()]))[0].map((x) => ({ ...x, solicitado_ms: Number(x.solicitado_ms) }));
 
 module.exports = { cancelar, devolver, reintentarPendientes, listar, solicitarArrepentimiento, arrepentimientos };

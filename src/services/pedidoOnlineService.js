@@ -1,4 +1,5 @@
 const pool = require('../config/db');
+const Sucursal = require('../sucursales/contexto');
 const Mesa = require('../models/mesaModel');
 const Pedido = require('../models/pedidoModel');
 const Venta = require('./ventaService');
@@ -62,7 +63,7 @@ const abrirPedido = async (d) => {
         await conn.query('UPDATE pedido_productos SET importe_descuento = ? WHERE id = ?', [parte, i.id]);
       }
     }
-    await conn.query('INSERT INTO ventas_pedidos_online (pedido_global, pedido_id, mesa_id, transaccion, created_ms) VALUES (?, ?, ?, ?, ?)', [d.idGlobal, pedido.id, mesa.id, d.transaccion ?? null, Date.now()]);
+    await conn.query('INSERT INTO ventas_pedidos_online (sucursal_id, pedido_global, pedido_id, mesa_id, transaccion, created_ms) VALUES (?, ?, ?, ?, ?, ?)', [await Sucursal.id(), d.idGlobal, pedido.id, mesa.id, d.transaccion ?? null, Date.now()]);
     await conn.commit();
     return { pedido_id: pedido.id, mesa_id: mesa.id };
   } catch (err) { await conn.rollback(); throw err; } finally { conn.release(); }
@@ -113,7 +114,7 @@ const avanceDe = async (pedidoGlobal) => {
 
 // ---- Comprobantes, devoluciones y totales de un pedido online (Ventas RF17, RN67): operaciones elementales que Ventas Online le pide y que Ventas ejecuta ----
 
-const movimiento = (idGlobal, tipo, importe, referencia, detalle = null) => pool.query('INSERT IGNORE INTO ventas_online_movs (pedido_global, tipo, importe, referencia, detalle, ts_ms) VALUES (?, ?, ?, ?, ?, ?)', [idGlobal, tipo, r2(importe), referencia, detalle, Date.now()]);
+const movimiento = async (idGlobal, tipo, importe, referencia, detalle = null) => pool.query('INSERT IGNORE INTO ventas_online_movs (sucursal_id, pedido_global, tipo, importe, referencia, detalle, ts_ms) VALUES (?, ?, ?, ?, ?, ?, ?)', [await Sucursal.id(), idGlobal, tipo, r2(importe), referencia, detalle, Date.now()]);
 const ventaDe = async (idGlobal) => {
   const [[m]] = await pool.query('SELECT v.id, v.mesa_id, v.sesion_apertura, v.total FROM ventas_pedidos_online o JOIN ventas v ON v.id_global = o.venta_id_global WHERE o.pedido_global = ?', [idGlobal]);
   if (!m) throw falla('El pedido todavía no pasó a Ventas.', 409, 'SIN_VENTA');

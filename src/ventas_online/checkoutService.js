@@ -1,4 +1,5 @@
 const pool = require('../config/db');
+const Sucursal = require('../sucursales/contexto');
 const puertos = require('../modulos/puertos');
 const llamar = require('../modulos/llamar');
 const Funciones = require('../funciones/servicio');
@@ -70,7 +71,7 @@ const resumen = async (token, d, cuenta) => vistaResumen(await armar(token, d ??
 // ---- Confirmación ----
 
 const vista = async (id) => {
-  const [[p]] = await pool.query('SELECT * FROM onl_pedidos WHERE id = ?', [id]);
+  const [[p]] = await pool.query('SELECT * FROM onl_pedidos WHERE id = ? AND sucursal_id = ?', [id, await Sucursal.id()]);
   if (!p) return null;
   const [lineas] = await pool.query('SELECT linea, producto_id, titulo, cantidad, precio_unitario, importe, opciones, alergenos, observaciones, lista FROM onl_pedido_lineas WHERE pedido_id = ? ORDER BY linea', [id]);
   return {
@@ -84,11 +85,18 @@ const vista = async (id) => {
   };
 };
 
+// El pedido que ya se creó con esa clave. Una clave usada en otra sucursal no se puede repetir en esta.
+const porSolicitud = async (solicitud) => {
+  const [[p]] = await pool.query('SELECT id, sucursal_id FROM onl_pedidos WHERE id_solicitud = ?', [solicitud]);
+  if (p && p.sucursal_id !== (await Sucursal.id())) throw invalida('Esa clave de solicitud ya se usó.', 409, { codigo: 'SOLICITUD_USADA' });
+  return p?.id ?? null;
+};
+
 const confirmar = async (token, d, cuenta, { idSolicitud } = {}) => {
   const solicitud = idSolicitud ?? d.id_solicitud;
   if (!solicitud || !/^[A-Za-z0-9._:-]{8,64}$/.test(String(solicitud))) throw invalida('Falta la clave de solicitud (8 a 64 caracteres).', 400, { codigo: 'FALTA_SOLICITUD' });
-  const [[previo]] = await pool.query('SELECT id FROM onl_pedidos WHERE id_solicitud = ?', [solicitud]);
-  if (previo) return { ...(await vista(previo.id)), repetido: true };
+  const previo = await porSolicitud(solicitud);
+  if (previo) return { ...(await vista(previo)), repetido: true };
 
   const cont = contacto(d.contacto ?? (cuenta && { nombre: cuenta.nombre, email: cuenta.email, telefono: cuenta.telefono }));
   const fact = facturacion(d.facturacion);
@@ -179,14 +187,15 @@ const confirmar = async (token, d, cuenta, { idSolicitud } = {}) => {
         for (const l of a.calculo.lineas) l.descuento_cupon = e.partes.get(l.linea) ?? 0;
       }
       const descuentoPedido = r2(descuento + (a.calculo.descuento_promos ?? 0)); // el descuento del pedido junta promociones y cupón
+      const sucursal = await Sucursal.id();
       const [r] = await conn.query(
-        `INSERT INTO onl_pedidos (id_global, id_solicitud, estado, cuenta_id, nombre, email, telefono, facturacion, entrega_tipo, entrega_datos, medio_pago, subtotal, descuento, envio, total, canje_importe, a_pagar, cupon_id, cupon_codigo,
+        `INSERT INTO onl_pedidos (sucursal_id, id_global, id_solicitud, estado, cuenta_id, nombre, email, telefono, facturacion, entrega_tipo, entrega_datos, medio_pago, subtotal, descuento, envio, total, canje_importe, a_pagar, cupon_id, cupon_codigo,
            reserva_id, reserva_estado, reserva_vence_ms, credito_reserva_id, retencion_id, canje_datos, config_version, config_instantanea, terminos_ms, observaciones, created_ms, updated_ms)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        [idG, solicitud, rs.estado === 'sin_reserva' ? 'pendiente_autorizacion' : 'pendiente_pago', cuenta?.id ?? null, cont.nombre, cont.email, cont.telefono, JSON.stringify(fact), a.entrega.tipo, JSON.stringify(a.entrega.datos ?? {}), medio, a.calculo.subtotal, descuentoPedido, a.envio, a.total, canjeImporte, aPagar, cuponId, a.calculo.cupon?.codigo ?? null,
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [sucursal, idG, solicitud, rs.estado === 'sin_reserva' ? 'pendiente_autorizacion' : 'pendiente_pago', cuenta?.id ?? null, cont.nombre, cont.email, cont.telefono, JSON.stringify(fact), a.entrega.tipo, JSON.stringify(a.entrega.datos ?? {}), medio, a.calculo.subtotal, descuentoPedido, a.envio, a.total, canjeImporte, aPagar, cuponId, a.calculo.cupon?.codigo ?? null,
           rs.id ?? null, rs.estado, rs.vence_ms ?? null, creditoId, canje?.id_retencion ?? null, canje ? JSON.stringify(canje) : null, cfg.version, JSON.stringify(activas), ahora, d.observaciones ? String(d.observaciones).slice(0, 255) : null, ahora, ahora]);
       const inicioDia = new Date(); inicioDia.setHours(0, 0, 0, 0);
-      const [[{ hoyN }]] = await conn.query('SELECT COUNT(*) AS hoyN FROM onl_pedidos WHERE created_ms >= ?', [inicioDia.getTime()]);
+      const [[{ hoyN }]] = await conn.query('SELECT COUNT(*) AS hoyN FROM onl_pedidos WHERE sucursal_id = ? AND created_ms >= ?', [sucursal, inicioDia.getTime()]);
       await conn.query('UPDATE onl_pedidos SET programado_ms = ?, tiempo_estimado_min = ?, zona_id = ?, numero_retiro = ? WHERE id = ?', [a.entrega.programado_ms ?? null, a.entrega.tiempo_estimado_min ?? 0, a.entrega.zona_id ?? null, a.entrega.tipo === 'retiro' ? `R${String(hoyN).padStart(3, '0')}` : null, r.insertId]);
       for (const l of a.calculo.lineas) await conn.query('INSERT INTO onl_pedido_lineas (pedido_id, linea, producto_id, titulo, cantidad, precio_unitario, importe, opciones, alergenos, observaciones, lista, descuento_linea, promociones) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
         [r.insertId, l.linea, l.producto_id, l.titulo, l.cantidad, l.precio_unitario, l.importe, JSON.stringify(l.opciones), JSON.stringify(l.alergenos), l.observaciones, null, r2((l.descuento_promo ?? 0) + (l.descuento_cupon ?? 0)), l.promociones ? JSON.stringify(l.promociones) : null]);
@@ -201,7 +210,7 @@ const confirmar = async (token, d, cuenta, { idSolicitud } = {}) => {
   } catch (err) {
     await liberarTodo();
     if (creditoId) await puertos.obtener('credito').then((p) => p.liberarReserva(creditoId)).catch(() => {});
-    if (err.code === 'ER_DUP_ENTRY') { const [[p]] = await pool.query('SELECT id FROM onl_pedidos WHERE id_solicitud = ?', [solicitud]); if (p) return { ...(await vista(p.id)), repetido: true }; }
+    if (err.code === 'ER_DUP_ENTRY') { const p = await porSolicitud(solicitud); if (p) return { ...(await vista(p)), repetido: true }; }
     throw err;
   }
 };
@@ -218,7 +227,7 @@ const obtener = async (id, { cuentaId = null, email = null, interno = false } = 
 
 // El cliente sigue en el checkout: se renueva la reserva (hasta 3 veces) y se muestra el tiempo restante.
 const renovarReserva = async (id) => {
-  const [[p]] = await pool.query('SELECT * FROM onl_pedidos WHERE id = ?', [id]);
+  const [[p]] = await pool.query('SELECT * FROM onl_pedidos WHERE id = ? AND sucursal_id = ?', [id, await Sucursal.id()]);
   if (!p) throw invalida('Pedido no encontrado.', 404);
   const r = await Reserva.renovar(p);
   return { reserva: (await vista(id)).reserva, renovacion: r };
@@ -230,7 +239,7 @@ const abandonar = async (id, { motivo = 'Abandonado por el cliente' } = {}) => {
   let p;
   try {
     await conn.beginTransaction();
-    [[p]] = await conn.query('SELECT * FROM onl_pedidos WHERE id = ? FOR UPDATE', [id]);
+    [[p]] = await conn.query('SELECT * FROM onl_pedidos WHERE id = ? AND sucursal_id = ? FOR UPDATE', [id, await Sucursal.id()]);
     if (!p) throw invalida('Pedido no encontrado.', 404);
     if (!['pendiente_pago', 'pendiente_autorizacion'].includes(p.estado)) throw invalida(`Un pedido ${p.estado} no se abandona.`, 409);
     await conn.query("UPDATE onl_pedidos SET estado = 'cancelado', reserva_estado = IF(reserva_estado = 'confirmada', 'liberada', reserva_estado), motivo_cancelacion = ?, updated_ms = ? WHERE id = ?", [motivo, Date.now(), id]);
@@ -248,7 +257,7 @@ const abandonar = async (id, { motivo = 'Abandonado por el cliente' } = {}) => {
 // Un supervisor autoriza la reserva de un pedido que superaba el tope sin pago, con motivo (RN56): se reserva y el pedido sigue como cualquier otro pendiente de pago.
 const autorizarReserva = async (id, { motivo, userId }) => {
   if (typeof motivo !== 'string' || motivo.trim().length < 3) throw invalida('La autorización pide un motivo.');
-  const [[p]] = await pool.query('SELECT * FROM onl_pedidos WHERE id = ?', [id]);
+  const [[p]] = await pool.query('SELECT * FROM onl_pedidos WHERE id = ? AND sucursal_id = ?', [id, await Sucursal.id()]);
   if (!p) throw invalida('Pedido no encontrado.', 404);
   if (p.estado !== 'pendiente_autorizacion') throw invalida(`El pedido está ${p.estado}: no necesita autorización.`, 409, { codigo: 'NO_PENDIENTE_AUTORIZACION' });
   const [lineas] = await pool.query('SELECT producto_id, cantidad FROM onl_pedido_lineas WHERE pedido_id = ?', [id]);
@@ -266,8 +275,8 @@ const autorizarReserva = async (id, { motivo, userId }) => {
 
 // Los impagos se cancelan pasadas N horas (RN06) y liberan todo lo que reservaron.
 const cancelarImpagos = async () => {
-  const [[t]] = await pool.query('SELECT impagos_horas FROM onl_tienda WHERE id = 1');
-  const [ids] = await pool.query("SELECT id FROM onl_pedidos WHERE estado IN ('pendiente_pago', 'pendiente_autorizacion') AND created_ms < ?", [Date.now() - t.impagos_horas * 3600000]);
+  const t = await Tienda.fila();
+  const [ids] = await pool.query("SELECT id FROM onl_pedidos WHERE sucursal_id = ? AND estado IN ('pendiente_pago', 'pendiente_autorizacion') AND created_ms < ?", [await Sucursal.id(), Date.now() - t.impagos_horas * 3600000]);
   let n = 0;
   for (const { id } of ids) { await abandonar(id, { motivo: `Sin pago pasadas ${t.impagos_horas} horas` }).then(() => n++).catch(() => {}); }
   return n;

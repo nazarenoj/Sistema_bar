@@ -47,13 +47,11 @@ Solo lo que falta de verdad. Lo resuelto está en el historial de commits y en `
 - **Números de serie:** activar y convertir un artículo valen para todo el cliente, porque la marca está en la ficha compartida.
 - **Alcance por depósito:** el formulario de Alcances solo ofrece los depósitos de la sucursal en la que se está; para limitar los de otra hay que ingresar en ella (Etapa 8).
 - **Copia hacia Casa Central:** el paquete de stock sigue sumando todo; se quita en la Etapa 8.
-- **Tienda online:** la disponibilidad todavía no es por sucursal (Etapa 7).
 
 ## Base única: lo que dejó la Etapa 4
 
 - **Informes financieros:** muestran las cajas de la sucursal y las cuentas de la empresa (el banco trae los movimientos de todas sus sucursales). El filtro «sucursal / todas» es de la Etapa 8.
 - **Rol de una sola sucursal:** no ve acreditaciones, liquidaciones, cheques ni conciliación (son de la empresa) y paga gastos solo desde sus cajas; la pantalla muestra el aviso de permiso, no oculta la sección.
-- **Tienda online:** al cobrar elige la caja de una terminal y suma las comisiones de plataforma sin distinguir sucursal ni empresa (Etapa 7).
 - **Copia hacia Casa Central:** el paquete financiero sigue sumando todo; se quita en la Etapa 8.
 - **Devolver efectivo en otra sucursal:** sale de la caja del local donde se devuelve.
 
@@ -71,6 +69,15 @@ Solo lo que falta de verdad. Lo resuelto está en el historial de commits y en `
 - **Libros por sucursal:** diario, mayor, balance y asientos muestran toda la empresa; cada asiento ya guarda su sucursal y el filtro «sucursal / todas» es de la Etapa 8.
 - **Asientos de la empresa** (apertura, cierre de ejercicio, revaluación): quedan en la sucursal desde la que se registran. Un resumen diario hay uno por sucursal; un asiento recurrente, en la sucursal donde se creó el modelo.
 - **Consolidación contable:** sigue como estaba, entre instalaciones separadas y sobre la empresa 1; se quita en la Etapa 8.
+
+## Base única: lo que dejó la Etapa 7
+
+- **Horarios, capacidad por franja, envío gratis y demás ajustes de la tienda:** son uno por empresa; las zonas de delivery sí son por sucursal.
+- **Terminal de cobro:** la tienda tiene una sola configurada; en las otras sucursales el efectivo entra a su primera caja con terminal.
+- **Código de un conector de plataforma:** es único en todo el cliente (dos sucursales no pueden llamar igual al de la misma plataforma).
+- **Informes de la tienda:** ventas, más vendidos e indicadores de pedidos son de la sucursal; visitas, carritos, conversión y cupones, de la empresa. El filtro «sucursal / todas» es de la Etapa 8.
+- **Permisos:** con el rol en una sola sucursal se gestionan, cancelan y devuelven sus pedidos; confirmar cobros, facturar, plataformas y configurar piden el rol en todas.
+- **Tareas de mantenimiento de la tienda** (vencer reservas, reintentos): las disparan rutas y pantallas, y cada una trabaja sobre su sucursal.
 
 ## Para correr las pruebas
 

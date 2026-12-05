@@ -1,4 +1,5 @@
 const pool = require('../config/db');
+const Sucursal = require('../sucursales/contexto');
 const Tienda = require('./tiendaService');
 
 // Entrega del pedido (Ventas Online RF11, RF26, RN37): retiro en barra o de vitrina y delivery propio por zonas. Se pide «lo antes posible» o para una hora programada dentro del horario de toma
@@ -23,17 +24,17 @@ const validarZona = (d) => {
   if (d.gratis_desde !== undefined && d.gratis_desde !== null && !(Number(d.gratis_desde) >= 0)) throw invalida('El envío gratis desde un monto no negativo.');
   return { nombre: d.nombre.trim(), cps, costo, minimo, plazo, gratis: d.gratis_desde ?? null };
 };
-const zonas = async () => (await pool.query('SELECT * FROM onl_zonas ORDER BY nombre'))[0].map(zonaVista);
+const zonas = async () => (await pool.query('SELECT * FROM onl_zonas WHERE sucursal_id = ? ORDER BY nombre', [await Sucursal.id()]))[0].map(zonaVista);
 const guardarZona = async (id, d) => {
   const v = validarZona(d);
   for (const z of await zonas()) if (z.id !== id && z.activa && z.codigos_postales.some((c) => v.cps.includes(c))) throw invalida(`El código postal ya está en la zona "${z.nombre}".`, 409, { codigo: 'CP_EN_OTRA_ZONA' });
   try {
     if (id) {
-      const [r] = await pool.query('UPDATE onl_zonas SET nombre = ?, codigos_postales = ?, costo = ?, plazo_min = ?, minimo_compra = ?, gratis_desde = ?, activa = ? WHERE id = ?', [v.nombre, JSON.stringify(v.cps), v.costo, v.plazo, v.minimo, v.gratis, d.activa === false ? 0 : 1, id]);
+      const [r] = await pool.query('UPDATE onl_zonas SET nombre = ?, codigos_postales = ?, costo = ?, plazo_min = ?, minimo_compra = ?, gratis_desde = ?, activa = ? WHERE id = ? AND sucursal_id = ?', [v.nombre, JSON.stringify(v.cps), v.costo, v.plazo, v.minimo, v.gratis, d.activa === false ? 0 : 1, id, await Sucursal.id()]);
       if (!r.affectedRows) throw invalida('Zona no encontrada.', 404);
       return (await zonas()).find((z) => z.id === id);
     }
-    const [r] = await pool.query('INSERT INTO onl_zonas (nombre, codigos_postales, costo, plazo_min, minimo_compra, gratis_desde) VALUES (?, ?, ?, ?, ?, ?)', [v.nombre, JSON.stringify(v.cps), v.costo, v.plazo, v.minimo, v.gratis]);
+    const [r] = await pool.query('INSERT INTO onl_zonas (sucursal_id, nombre, codigos_postales, costo, plazo_min, minimo_compra, gratis_desde) VALUES (?, ?, ?, ?, ?, ?, ?)', [await Sucursal.id(), v.nombre, JSON.stringify(v.cps), v.costo, v.plazo, v.minimo, v.gratis]);
     return (await zonas()).find((z) => z.id === r.insertId);
   } catch (err) {
     if (err.code === 'ER_DUP_ENTRY') throw invalida('Ya hay una zona con ese nombre.', 409);
@@ -47,14 +48,13 @@ const configurar = async (d) => {
     if (!Number.isInteger(d[k]) || d[k] < min || d[k] > max) throw invalida(`${k} es un entero entre ${min} y ${max}.`);
     campos[k] = d[k];
   }
-  const claves = Object.keys(campos);
-  if (claves.length) await pool.query(`UPDATE onl_tienda SET ${claves.map((k) => `${k} = ?`).join(', ')} WHERE id = 1`, claves.map((k) => campos[k]));
-  const [[t]] = await pool.query('SELECT capacidad_franja, anticipacion_max_dias, demora_carga_min FROM onl_tienda WHERE id = 1');
-  return t;
+  await Tienda.guardar(campos);
+  const { capacidad_franja, anticipacion_max_dias, demora_carga_min } = await Tienda.fila();
+  return { capacidad_franja, anticipacion_max_dias, demora_carga_min };
 };
 const fijarPreparacion = async (productoId, minutos) => {
   if (!Number.isInteger(minutos) || minutos < 0 || minutos > 480) throw invalida('El tiempo de preparación es un entero de minutos entre 0 y 480.');
-  const [r] = await pool.query('UPDATE onl_publicados SET prep_min = ? WHERE producto_id = ?', [minutos, productoId]);
+  const [r] = await pool.query('UPDATE onl_publicados SET prep_min = ? WHERE empresa_id = ? AND producto_id = ?', [minutos, await Sucursal.empresaId(), productoId]);
   if (!r.affectedRows) throw invalida('El artículo no está publicado.', 404);
   return { producto_id: productoId, prep_min: minutos };
 };
@@ -63,16 +63,16 @@ const fijarPreparacion = async (productoId, minutos) => {
 
 const tiempoEstimado = async (lineas) => {
   if (!lineas?.length) return 0;
-  const [filas] = await pool.query('SELECT MAX(prep_min) AS m FROM onl_publicados WHERE producto_id IN (?)', [lineas.map((l) => l.producto_id)]);
-  const [[t]] = await pool.query('SELECT demora_carga_min FROM onl_tienda WHERE id = 1');
+  const [filas] = await pool.query('SELECT MAX(prep_min) AS m FROM onl_publicados WHERE empresa_id = ? AND producto_id IN (?)', [await Sucursal.empresaId(), lineas.map((l) => l.producto_id)]);
+  const t = await Tienda.fila();
   const m = Number(filas[0].m ?? 0);
   return m > 0 ? m + t.demora_carga_min : 0; // el retiro de vitrina no tiene preparación
 };
-const ocupadas = async (franja) => Number((await pool.query("SELECT COUNT(*) AS n FROM onl_pedidos WHERE estado <> 'cancelado' AND tiempo_estimado_min > 0 AND programado_ms >= ? AND programado_ms < ?", [franja * FRANJA_MS, (franja + 1) * FRANJA_MS]))[0][0].n);
+const ocupadas = async (franja) => Number((await pool.query("SELECT COUNT(*) AS n FROM onl_pedidos WHERE sucursal_id = ? AND estado <> 'cancelado' AND tiempo_estimado_min > 0 AND programado_ms >= ? AND programado_ms < ?", [await Sucursal.id(), franja * FRANJA_MS, (franja + 1) * FRANJA_MS]))[0][0].n);
 
 // Franjas de 15 minutos de un día con cupo: dentro del horario de toma de pedidos, a partir de ahora más el tiempo estimado.
 const franjas = async ({ fecha, lineas = [], ahora = new Date() }) => {
-  const [[t]] = await pool.query('SELECT horarios, capacidad_franja, anticipacion_max_dias FROM onl_tienda WHERE id = 1');
+  const t = await Tienda.fila();
   const horarios = t.horarios ? JSON.parse(t.horarios) : null;
   if (!/^\d{4}-\d{2}-\d{2}$/.test(String(fecha))) throw invalida('La fecha va como AAAA-MM-DD.');
   const inicioDia = new Date(`${fecha}T00:00:00`);
@@ -96,7 +96,7 @@ const franjas = async ({ fecha, lineas = [], ahora = new Date() }) => {
 const cotizar = async ({ entrega = { tipo: 'retiro' }, subtotal, lineas = [], ahora = new Date() }) => {
   const tipo = entrega.tipo ?? 'retiro';
   if (!['retiro', 'delivery'].includes(tipo)) throw invalida('La entrega es retiro o delivery.', 409, { codigo: 'ENTREGA_NO_DISPONIBLE' });
-  const [[t]] = await pool.query('SELECT horarios, capacidad_franja, anticipacion_max_dias FROM onl_tienda WHERE id = 1');
+  const t = await Tienda.fila();
   const horarios = t.horarios ? JSON.parse(t.horarios) : null;
   const estimado = await tiempoEstimado(lineas);
   const conPreparacion = estimado > 0;
@@ -129,7 +129,7 @@ const cotizar = async ({ entrega = { tipo: 'retiro' }, subtotal, lineas = [], ah
 
 // Un envio no sale sin pago acreditado (RF11, RN37): solo el delivery se despacha. El cambio de estado y el aviso al cliente los hace la gestion de pedidos.
 const verificarDespacho = async (id) => {
-  const [[p]] = await pool.query('SELECT * FROM onl_pedidos WHERE id = ?', [id]);
+  const [[p]] = await pool.query('SELECT * FROM onl_pedidos WHERE id = ? AND sucursal_id = ?', [id, await Sucursal.id()]);
   if (!p) throw invalida('Pedido no encontrado.', 404);
   if (p.entrega_tipo !== 'delivery') throw invalida('Solo el delivery se despacha: el retiro se entrega en barra.', 409);
   if (!p.pagado_ms) throw invalida('El pedido no tiene el pago acreditado: no se despacha.', 409, { codigo: 'PEDIDO_NO_PAGADO' });

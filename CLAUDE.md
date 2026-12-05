@@ -53,9 +53,9 @@ Con esto termina el plan de módulos de `plan-checkpoints-opcionales.md`. Lo que
   (explicada en `docs/clasificacion-tablas.md`): **toda tabla nueva se declara ahí**.
   **Se implementa por etapas; están hechas la Etapa 0** (documentos y clasificación), **la Etapa 1**
   (cimientos, v111.0.0), **la Etapa 2** (ventas y facturación, v112.0.0), **la Etapa 3** (stock,
-  v113.0.0), **la Etapa 4** (financiero, v114.0.0), **la Etapa 5** (clientes y compras, v115.0.0) **y la Etapa 6** (contable, v116.0.0): la plataforma, el salón, los pedidos, la cocina,
+  v113.0.0), **la Etapa 4** (financiero, v114.0.0), **la Etapa 5** (clientes y compras, v115.0.0), **la Etapa 6** (contable, v116.0.0) **y la Etapa 7** (tienda online, v117.0.0): la plataforma, el salón, los pedidos, la cocina,
   las ventas, las devoluciones, la facturación, las reservas, el stock, el financiero, los clientes, las
-  compras y la contabilidad distinguen sucursal o empresa; la tienda todavía no. La contabilidad es de la
+  compras, la contabilidad y la tienda online distinguen sucursal o empresa. La tienda es una por empresa (configuración, páginas, catálogo publicado, cuentas, carritos, cupones, cobros y reintegros); el comprador elige la sucursal (cabecera `X-Sucursal`) y los pedidos, la disponibilidad, las zonas, los conectores y las reservas son de ella. La contabilidad es de la
   empresa (plan, ejercicios, períodos, reglas, libros) y cada asiento, pendiente y modelo recurrente lleva
   la sucursal; las plantillas de exportación son del cliente. Las fichas de clientes y
   proveedores son compartidas; cuentas corrientes, fidelización, comprobantes de compra, órdenes de pago,

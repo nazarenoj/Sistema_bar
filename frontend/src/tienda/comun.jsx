@@ -9,9 +9,10 @@ export const crearApi = (codigo) => {
   const guardar = (n, v) => (v ? localStorage.setItem(k(n), v) : localStorage.removeItem(k(n)))
   const api = async (ruta, { method = 'GET', body, solicitud } = {}) => {
     const token = guardado('cuenta')
+    const sucursal = ruta && guardado('sucursal') // la portada se pide sin sucursal: es la que dice cuáles hay
     const r = await fetch(`/tienda/${codigo}${ruta}`, {
       method,
-      headers: { Accept: 'application/json', ...(body && { 'Content-Type': 'application/json' }), ...(token && { Authorization: `Bearer ${token}` }), ...(solicitud && { 'X-ID-Solicitud': solicitud }) },
+      headers: { Accept: 'application/json', ...(body && { 'Content-Type': 'application/json' }), ...(token && { Authorization: `Bearer ${token}` }), ...(solicitud && { 'X-ID-Solicitud': solicitud }), ...(sucursal && { 'X-Sucursal': sucursal }) },
       ...(body && { body: JSON.stringify(body) }),
     })
     const d = await r.json().catch(() => ({}))

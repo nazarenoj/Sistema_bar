@@ -3,7 +3,7 @@
 Paso a un servidor y una base por cliente (ver `CLAUDE.md`). La lista que vale es
 `src/sucursales/tablas.js`; la prueba `test/sucursales_tablas.test.js` falla si aparece una tabla sin
 declarar. Hoy son 289. Están hechas la Etapa 0 (esta clasificación), la 1 (cimientos), la 2 (ventas y
-facturación), la 3 (stock), la 4 (financiero), la 5 (clientes y compras) y la 6 (contable).
+facturación), la 3 (stock), la 4 (financiero), la 5 (clientes y compras), la 6 (contable) y la 7 (tienda online).
 
 ## Criterios aplicados
 
@@ -78,6 +78,14 @@ Dados por aceptados al empezar la Etapa 1; los de stock, cajas y compras se pued
   controles, reprocesos y movimientos previos al inicio.
 - Cada asiento, pendiente y modelo recurrente lleva además la sucursal. Las plantillas de exportación son del cliente.
 - Lo que los otros módulos informan a Contable (inventario, remitos, saldos) es de toda la empresa.
+
+## Qué dejó la Etapa 7
+
+- Tienen empresa: la tienda (una fila por CUIT, con su código de subruta), sus páginas, artículos publicados, ajustes de
+  precio, visitas, cuentas de compradores, carritos, cupones, pagos y reintegros.
+- Tienen sucursal: pedidos online, disponibilidad publicada y su sincronización, zonas de delivery, conectores de
+  plataformas y sus eventos, reservas de la tienda y los pedidos que recibe Ventas.
+- El comprador elige la sucursal; un pedido, una reserva o un conector se atienden siempre en la suya.
 
 ### Compartidas por todo el cliente
 
@@ -187,7 +195,6 @@ Dados por aceptados al empezar la Etapa 1; los de stock, cajas y compras se pued
 - `onl_pagos`
 - `onl_publicados`
 - `onl_reintegros`
-- `onl_sync`
 - `onl_tienda`
 - `onl_visitantes`
 - `onl_visitas`
@@ -236,6 +243,7 @@ Dados por aceptados al empezar la Etapa 1; los de stock, cajas y compras se pued
 - `onl_disponibilidad`
 - `onl_pedidos` (con `onl_ajustes`, `onl_arrepentimientos`, `onl_cobros`, `onl_comprobantes`, `onl_devoluciones`, `onl_notificaciones`, `onl_pedido_historial`, `onl_pedido_lineas`)
 - `onl_reservas`
+- `onl_sync`
 - `onl_zonas`
 - `ordenes_produccion` (con `orden_consumos`)
 - `parametros_sucursal`

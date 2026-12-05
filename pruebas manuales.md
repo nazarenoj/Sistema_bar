@@ -370,3 +370,14 @@ Con una sola sucursal los libros tienen que dar lo mismo que antes.
 - [ ] **Pendientes y recurrentes** que estaban abiertos siguen ahí; imputar uno.
 - [ ] **Períodos:** cerrar el mes anterior y reabrirlo.
 - [ ] **Copia anterior:** restaurar una copia hecha antes de actualizar → termina bien y el balance coincide.
+
+## 15. Base única: Etapa 7, tienda online (v117.0.0)
+
+Con una sola sucursal la tienda se tiene que ver y comportar igual que antes: sin pedir sucursal.
+
+- [ ] **Actualización:** la tienda abre con el mismo código, catálogo, precios y páginas.
+- [ ] **Compra completa** como invitado: carrito, checkout, aviso de pago y seguimiento con el enlace del correo.
+- [ ] **Cuenta anterior** de un comprador: ingresa con la misma clave y ve sus datos.
+- [ ] **Panel:** los pedidos anteriores siguen listados; aceptar uno, pasarlo a listo y facturarlo.
+- [ ] **Zonas, cupones, conectores y reservas** anteriores siguen ahí.
+- [ ] **Sin selector:** con una sola sucursal no aparece la elección de sucursal.

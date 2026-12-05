@@ -1,13 +1,16 @@
 const pool = require('../config/db');
 const puertos = require('../modulos/puertos');
 const llamar = require('../modulos/llamar');
+const Sucursal = require('../sucursales/contexto');
+const Parametro = require('../models/parametroModel');
+const Tienda = require('./tiendaService');
 const { idGlobal } = require('../utils/idGlobal');
 
 // Reserva de stock de un pedido online (Ventas Online RN07, RN45, EX27 a EX30). Se pide ANTES del cobro, por todos los ítems que controlan stock y todo o nada, con la vigencia de la tienda
 // (15 minutos por defecto) y una espera máxima de 5 segundos (llamada n.º 7). Cada intento lleva su propia clave de solicitud; un intento nuevo reemplaza al anterior en una sola operación.
 // Si Stock no está instalado no hay reserva; si no responde, el pedido se acepta contra la disponibilidad publicada y la reserva queda pendiente de confirmación.
 const MAX_RENOVACIONES = 3;
-const config = async () => (await pool.query('SELECT vigencia_reserva_min, timeout_reserva_segundos FROM onl_tienda WHERE id = 1'))[0][0];
+const config = () => Tienda.fila();
 const items = (lineas) => lineas.map((l) => ({ producto_id: l.producto_id, cantidad: Number(l.cantidad) }));
 
 // -> { estado: 'confirmada' | 'pendiente' | 'no_aplica' | 'rechazada', id, vence_ms, sin_disponible? }
@@ -39,7 +42,7 @@ const excedeTopeSinPago = async (todas, { excluirPedido = null } = {}) => {
   let puerto;
   try { puerto = await puertos.obtener('stock'); } catch { return null; }
   if (!puerto?.disponibleUnidades) return null;
-  const pct = Number((await pool.query("SELECT valor FROM parametros WHERE clave = 'online_reserva_sin_pago_pct'"))[0][0]?.valor ?? 30);
+  const pct = Number(await Parametro.uno('online_reserva_sin_pago_pct', 30));
   if (!(pct > 0 && pct < 100)) return null;
   const pedidos = new Map();
   for (const l of lineas) pedidos.set(l.producto_id, (pedidos.get(l.producto_id) ?? 0) + Number(l.cantidad));
@@ -48,8 +51,8 @@ const excedeTopeSinPago = async (todas, { excluirPedido = null } = {}) => {
     const disp = await puerto.disponibleUnidades(productoId).catch(() => null);
     if (!disp || disp.cantidad === null || disp.cantidad === undefined) continue; // no controla stock
     const [[{ vigente }]] = await pool.query(`SELECT COALESCE(SUM(l.cantidad), 0) AS vigente FROM onl_pedido_lineas l JOIN onl_pedidos p ON p.id = l.pedido_id
-      WHERE l.producto_id = ? AND p.reserva_estado = 'confirmada' AND p.medio_pago IN (?) AND p.pagado_ms IS NULL AND p.estado NOT IN ('cancelado', 'entregado') ${excluirPedido ? 'AND p.id <> ?' : ''}`,
-    excluirPedido ? [productoId, SIN_PAGO, excluirPedido] : [productoId, SIN_PAGO]);
+      WHERE p.sucursal_id = ? AND l.producto_id = ? AND p.reserva_estado = 'confirmada' AND p.medio_pago IN (?) AND p.pagado_ms IS NULL AND p.estado NOT IN ('cancelado', 'entregado') ${excluirPedido ? 'AND p.id <> ?' : ''}`,
+    [await Sucursal.id(), productoId, SIN_PAGO, ...(excluirPedido ? [excluirPedido] : [])]);
     const base = Number(disp.cantidad) + Number(vigente); // lo que había antes de las reservas sin pago
     const tope = Math.floor(base * pct / 100);
     if (Number(vigente) + cantidad > tope) exceden.push({ producto_id: productoId, pedido: cantidad, reservado_sin_pago: Number(vigente), tope, porcentaje: pct });
@@ -81,13 +84,13 @@ const reintentar = async (pedido, lineas) => {
 
 // La reserva vence sola en Stock; acá se marca el pedido para que la tienda lo sepa (EX28).
 const marcarVencidas = async () => {
-  const [r] = await pool.query("UPDATE onl_pedidos SET reserva_estado = 'vencida', updated_ms = ? WHERE reserva_estado = 'confirmada' AND reserva_vence_ms < ? AND estado IN ('pendiente_pago')", [Date.now(), Date.now()]);
+  const [r] = await pool.query("UPDATE onl_pedidos SET reserva_estado = 'vencida', updated_ms = ? WHERE sucursal_id = ? AND reserva_estado = 'confirmada' AND reserva_vence_ms < ? AND estado IN ('pendiente_pago')", [Date.now(), await Sucursal.id(), Date.now()]);
   return r.affectedRows;
 };
 
 // RN45: cuando Stock vuelve a responder se piden las reservas pendientes, la más antigua primero; cada una es idempotente por su clave.
 const confirmarPendientes = async () => {
-  const [pend] = await pool.query("SELECT * FROM onl_pedidos WHERE reserva_estado = 'pendiente' AND estado NOT IN ('cancelado', 'entregado') ORDER BY created_ms, id");
+  const [pend] = await pool.query("SELECT * FROM onl_pedidos WHERE sucursal_id = ? AND reserva_estado = 'pendiente' AND estado NOT IN ('cancelado', 'entregado') ORDER BY created_ms, id", [await Sucursal.id()]);
   const salida = { confirmadas: 0, rechazadas: 0, sin_respuesta: 0 };
   for (const p of pend) {
     const [lineas] = await pool.query('SELECT producto_id, cantidad FROM onl_pedido_lineas WHERE pedido_id = ?', [p.id]);

@@ -1,4 +1,6 @@
 const pool = require('../config/db');
+const Sucursal = require('../sucursales/contexto');
+const Tienda = require('./tiendaService');
 const Notificacion = require('../models/notificacionModel');
 const Pasarela = require('./pasarelaMP');
 const { TiendaInvalida } = require('./tiendaService');
@@ -20,15 +22,19 @@ const solicitar = async ({ pedidoId, pagoId, importe, motivo, detalle = null, so
   if (!pago) throw invalida('El pago no existe.', 404);
   const imp = r2(importe ?? pago.importe);
   if (!(imp > 0) || r2(Number(pago.reintegrado) + imp) > r2(pago.importe) + 0.004) throw invalida(`Solo quedan ${r2(Number(pago.importe) - Number(pago.reintegrado))} por reintegrar de ese pago.`, 409, { codigo: 'REINTEGRO_EXCEDE' });
-  const [[t]] = await pool.query('SELECT horas_reintento_reintegro FROM onl_tienda WHERE id = 1');
+  const t = await Tienda.fila();
   const ahora = Date.now();
-  const [r] = await pool.query('INSERT INTO onl_reintegros (pedido_id, pago_id, importe, motivo, detalle, id_solicitud, creado_ms, vence_reintento_ms, actualizado_ms) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
-    [pedidoId, pagoId, imp, motivo, detalle, solicitud, ahora, ahora + t.horas_reintento_reintegro * 3600000, ahora]);
+  const [r] = await pool.query('INSERT INTO onl_reintegros (empresa_id, pedido_id, pago_id, importe, motivo, detalle, id_solicitud, creado_ms, vence_reintento_ms, actualizado_ms) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    [await Sucursal.empresaId(), pedidoId, pagoId, imp, motivo, detalle, solicitud, ahora, ahora + t.horas_reintento_reintegro * 3600000, ahora]);
   return ejecutar(r.insertId);
 };
 
+// Un reintegro lo maneja la sucursal de su pedido.
+const DE_ACA = 'pedido_id IN (SELECT id FROM onl_pedidos WHERE sucursal_id = ?)';
+const deAca = async (id) => (await pool.query(`SELECT * FROM onl_reintegros WHERE id = ? AND ${DE_ACA}`, [id, await Sucursal.id()]))[0][0];
+
 const ejecutar = async (id) => {
-  const [[r]] = await pool.query('SELECT * FROM onl_reintegros WHERE id = ?', [id]);
+  const r = await deAca(id);
   if (!r) throw invalida('Reintegro no encontrado.', 404);
   if (r.estado !== 'pendiente') return vista(r);
   const [[pago]] = await pool.query('SELECT * FROM onl_pagos WHERE id = ?', [r.pago_id]);
@@ -49,7 +55,7 @@ const ejecutar = async (id) => {
 
 // Reintenta los pendientes dentro del plazo con la misma clave (EX11).
 const reintentarPendientes = async () => {
-  const [ids] = await pool.query("SELECT id FROM onl_reintegros WHERE estado = 'pendiente' AND vence_reintento_ms > ? ORDER BY id", [Date.now()]);
+  const [ids] = await pool.query(`SELECT id FROM onl_reintegros WHERE estado = 'pendiente' AND vence_reintento_ms > ? AND ${DE_ACA} ORDER BY id`, [Date.now(), await Sucursal.id()]);
   const salida = { ejecutados: 0, pendientes: 0 };
   for (const { id } of ids) { const r = await ejecutar(id); if (r.estado === 'ejecutado') salida.ejecutados++; else salida.pendientes++; }
   return salida;
@@ -58,7 +64,7 @@ const reintentarPendientes = async () => {
 // Vencido el plazo, o antes si un usuario con permiso lo decide, el reintegro se hace por otro medio y se avisa a Ventas cuál fue (EX11).
 const resolverManual = async (id, { medio, userId }) => {
   if (typeof medio !== 'string' || medio.trim().length < 3) throw invalida('Indicá por qué medio se devolvió el dinero.');
-  const [[r]] = await pool.query('SELECT * FROM onl_reintegros WHERE id = ?', [id]);
+  const r = await deAca(id);
   if (!r) throw invalida('Reintegro no encontrado.', 404);
   if (r.estado !== 'pendiente') throw invalida(`El reintegro ya está ${r.estado}.`, 409);
   await pool.query("UPDATE onl_reintegros SET estado = 'manual', medio_manual = ?, actualizado_ms = ? WHERE id = ?", [medio.trim().slice(0, 60), Date.now(), id]);
@@ -68,10 +74,10 @@ const resolverManual = async (id, { medio, userId }) => {
 };
 
 const listar = async ({ pedidoId, estado } = {}) => {
-  const w = [], p = [];
+  const w = [DE_ACA], p = [await Sucursal.id()];
   if (pedidoId) { w.push('pedido_id = ?'); p.push(pedidoId); }
   if (estado) { w.push('estado = ?'); p.push(estado); }
-  return (await pool.query(`SELECT * FROM onl_reintegros ${w.length ? `WHERE ${w.join(' AND ')}` : ''} ORDER BY id DESC LIMIT 300`, p))[0].map(vista);
+  return (await pool.query(`SELECT * FROM onl_reintegros WHERE ${w.join(' AND ')} ORDER BY id DESC LIMIT 300`, p))[0].map(vista);
 };
 const pendientesDe = async (pedidoId) => (await pool.query("SELECT COALESCE(SUM(importe), 0) AS t FROM onl_reintegros WHERE pedido_id = ? AND estado = 'pendiente'", [pedidoId]))[0][0].t;
 

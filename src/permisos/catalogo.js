@@ -192,7 +192,8 @@ const DE_SUCURSAL = new Set(`
   compras.proveedores.ver compras.pedidos.ver compras.pedidos.armar compras.pedidos.confirmar compras.pedidos.enviar compras.devoluciones.ver
   financiero.cajas.ver financiero.movimientos.ver financiero.turnos.operar financiero.movimientos.registrar
   financiero.diferencias.autorizar financiero.turnos.reabrir financiero.gastos.ver financiero.gastos.registrar financiero.gastos.anular
-  ventas_online.pedidos.ver ventas_online.pedidos.gestionar ventas_online.envios.despachar ventas_online.pesaje.registrar
+  ventas_online.pedidos.ver ventas_online.pedidos.gestionar ventas_online.pedidos.cancelar ventas_online.pedidos.devolver
+  ventas_online.pedidos.autorizar_reserva ventas_online.envios.despachar ventas_online.pesaje.registrar
   ventas_online.pesaje.manual ventas_online.reservas.gestionar
   integracion.pendientes.ver integracion.pendientes.reintentar integracion.pendientes.descartar
 `.trim().split(/\s+/));
