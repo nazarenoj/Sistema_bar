@@ -199,9 +199,9 @@ const unificar = async ({ absorbido_id: absorbidoId, resultante_id: resultanteId
     await conn.beginTransaction();
     // El historial completo queda bajo la ficha resultante (RF18): sus cuentas pasan a ella. Con cuentas en distintas monedas siguen separadas (EX11); si las dos fichas
     // tienen cuenta en la misma moneda no se puede juntar sin perder la trazabilidad: se salda y se cierra una antes. La condición de socio también pasa.
-    const [cuentasA] = await conn.query('SELECT moneda FROM cuentas_corrientes WHERE cliente_id = ?', [a.id]);
-    const [cuentasR] = await conn.query('SELECT moneda FROM cuentas_corrientes WHERE cliente_id = ?', [r.id]);
-    const choque = cuentasA.find((c) => cuentasR.some((x) => x.moneda === c.moneda));
+    const [cuentasA] = await conn.query('SELECT empresa_id, moneda FROM cuentas_corrientes WHERE cliente_id = ?', [a.id]);
+    const [cuentasR] = await conn.query('SELECT empresa_id, moneda FROM cuentas_corrientes WHERE cliente_id = ?', [r.id]);
+    const choque = cuentasA.find((c) => cuentasR.some((x) => x.empresa_id === c.empresa_id && x.moneda === c.moneda)); // la cuenta es de cada empresa
     if (choque) throw invalida(`Las dos fichas tienen cuenta corriente en ${choque.moneda}: saldá y cerrá una antes de unificar.`, 409);
     await conn.query('UPDATE cuentas_corrientes SET cliente_id = ? WHERE cliente_id = ?', [r.id, a.id]);
     await conn.query("UPDATE fid_socios SET cliente_id = ? WHERE cliente_id = ? AND NOT EXISTS (SELECT 1 FROM (SELECT cliente_id FROM fid_socios WHERE cliente_id = ?) x)", [r.id, a.id, r.id]);

@@ -63,7 +63,7 @@ const evaluar = async (codigo, lineas, { quien = null, hoy = new Date() } = {}) 
   const c = await porCodigo(codigo);
   const no = (motivo, cod) => ({ valido: false, motivo, codigo: cod });
   if (!c || !c.activo) return no('El cupón no existe.', 'CUPON_NO_EXISTE');
-  const dia = hoy.toISOString().slice(0, 10);
+  const dia = hoy.toLocaleDateString('en-CA');
   if (c.vigente_desde && dia < new Date(c.vigente_desde).toISOString().slice(0, 10)) return no('El cupón todavía no está vigente.', 'CUPON_NO_VIGENTE');
   if (c.vigente_hasta && dia > new Date(c.vigente_hasta).toISOString().slice(0, 10)) return no('El cupón está vencido.', 'CUPON_VENCIDO');
   if (c.usos_max !== null && c.usos >= c.usos_max) return no('El cupón se agotó.', 'CUPON_AGOTADO');

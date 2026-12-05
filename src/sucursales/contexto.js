@@ -25,6 +25,8 @@ const todas = async () => {
 
 const invalidar = () => { cache.delete(registro.actual().codigo); };
 const activas = async () => (await todas()).filter((s) => s.activa);
+// Una sucursal activa de cada empresa: para el trabajo que es de la empresa y tiene que correr una sola vez por cada una.
+const unaPorEmpresa = async () => [...new Map((await activas()).reverse().map((s) => [s.empresa_id, s])).values()];
 
 const guardada = () => {
   const s = als.getStore();
@@ -67,4 +69,4 @@ const en = async (sucursalId, fn) => {
 // Prefijo de los ID_Global: el código de la sucursal; lo que es del cliente entero usa el de la instancia.
 const prefijo = async () => (await actual())?.codigo ?? Instancia.codigo();
 
-module.exports = { todas, activas, actual, exigida, id, empresaId, enCurso, dentroDe, en, prefijo, invalidar };
+module.exports = { todas, activas, unaPorEmpresa, actual, exigida, id, empresaId, enCurso, dentroDe, en, prefijo, invalidar };

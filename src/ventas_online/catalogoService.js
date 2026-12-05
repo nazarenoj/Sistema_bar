@@ -84,7 +84,7 @@ const precioOnline = async (productoId, { listaId = null, conn = pool } = {}) =>
   if (!p) return null;
   const base = num(p.precio);
   if (await Funciones.estaActiva('VEN-LISTAS', conn)) {
-    const hoy = new Date().toISOString().slice(0, 10);
+    const hoy = new Date().toLocaleDateString('en-CA');
     const lista = listaId
       ? (await conn.query('SELECT id, nombre FROM listas_precio WHERE id = ? AND activa = 1 AND (vigente_desde IS NULL OR vigente_desde <= ?) AND (vigente_hasta IS NULL OR vigente_hasta >= ?)', [listaId, hoy, hoy]))[0][0]
       : (await conn.query("SELECT id, nombre FROM listas_precio WHERE tipo = 'online' AND activa = 1 AND (vigente_desde IS NULL OR vigente_desde <= ?) AND (vigente_hasta IS NULL OR vigente_hasta >= ?) ORDER BY id LIMIT 1", [hoy, hoy]))[0][0];

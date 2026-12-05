@@ -8,6 +8,7 @@ const Comprobantes = require('./comprobanteService');
 const Proveedores = require('./proveedorService');
 const Vencimientos = require('./vencimientoService');
 const Retenciones = require('./retencionService');
+const Sucursal = require('../sucursales/contexto');
 const { invalida, r2, cts, hoy, iso } = require('./comun');
 
 // Órdenes de pago, anticipos y pagos programados (Compras RF06, RF07, RF08, RN09, RN10, RN33 a RN36, EX07). La orden aplica cuotas de comprobantes, notas de crédito y anticipos; la suma
@@ -25,7 +26,7 @@ const vistaOp = (o) => ({
   ejecutada: !!o.ejecutada_ms, medio_manual: o.medio_manual, observacion: o.observacion, motivo_anulacion: o.motivo_anulacion, ts_ms: Number(o.ts_ms),
 });
 const fila = async (id, db = pool) => {
-  const [[o]] = await db.query('SELECT o.*, p.razon_social AS proveedor FROM cmp_ordenes_pago o JOIN cmp_proveedores p ON p.id = o.proveedor_id WHERE o.id = ?', [id]);
+  const [[o]] = await db.query('SELECT o.*, p.razon_social AS proveedor FROM cmp_ordenes_pago o JOIN cmp_proveedores p ON p.id = o.proveedor_id WHERE o.id = ? AND o.empresa_id = ?', [id, await Sucursal.empresaId()]);
   if (!o) throw invalida('Orden de pago no encontrada.', 404);
   return o;
 };
@@ -52,22 +53,22 @@ const obtener = async (id) => {
 };
 
 const listar = async ({ proveedorId, estado, desde, hasta, tipo, limite = 200 } = {}) => {
-  const w = [], p = [];
+  const w = ['o.empresa_id = ?'], p = [await Sucursal.empresaId()];
   if (proveedorId) { w.push('o.proveedor_id = ?'); p.push(Number(proveedorId)); }
   if (estado) { w.push('o.estado = ?'); p.push(estado); }
   if (tipo) { w.push('o.tipo = ?'); p.push(tipo); }
   if (desde) { w.push('o.fecha >= ?'); p.push(desde); }
   if (hasta) { w.push('o.fecha <= ?'); p.push(hasta); }
-  const [filas] = await pool.query(`SELECT o.*, p.razon_social AS proveedor FROM cmp_ordenes_pago o JOIN cmp_proveedores p ON p.id = o.proveedor_id ${w.length ? `WHERE ${w.join(' AND ')}` : ''} ORDER BY o.numero DESC LIMIT ?`, [...p, Math.min(Number(limite) || 200, 1000)]);
+  const [filas] = await pool.query(`SELECT o.*, p.razon_social AS proveedor FROM cmp_ordenes_pago o JOIN cmp_proveedores p ON p.id = o.proveedor_id WHERE ${w.join(' AND ')} ORDER BY o.numero DESC LIMIT ?`, [...p, Math.min(Number(limite) || 200, 1000)]);
   return filas.map(vistaOp);
 };
 
 // ---- Armar la orden ----
 
 const aplicar = async (conn, d, prov, moneda) => {
-  const aplic = [];
+  const aplic = [], empresa = await Sucursal.empresaId();
   for (const a of d.aplicaciones ?? []) {
-    const [[v]] = await conn.query("SELECT v.*, c.proveedor_id, c.moneda, c.estado AS comp_estado, c.constatacion FROM cmp_vencimientos v JOIN cmp_comprobantes c ON c.id = v.comprobante_id WHERE v.id = ? FOR UPDATE", [Number(a.vencimiento_id)]);
+    const [[v]] = await conn.query("SELECT v.*, c.proveedor_id, c.moneda, c.estado AS comp_estado, c.constatacion FROM cmp_vencimientos v JOIN cmp_comprobantes c ON c.id = v.comprobante_id WHERE v.id = ? AND c.empresa_id = ? FOR UPDATE", [Number(a.vencimiento_id), empresa]);
     if (!v || v.proveedor_id !== prov.id) throw invalida(`La cuota ${a.vencimiento_id} no es de este proveedor.`, 404);
     if (v.moneda !== moneda) throw invalida('Las cuotas son de otra moneda.', 409);
     if (v.constatacion === 'cae_no_valido' && (await Proveedores.config(conn)).bloquear_cae_invalido) throw invalida(`El comprobante de la cuota ${a.vencimiento_id} tiene un CAE no valido segun ARCA: no se paga.`, 409, { codigo: 'CAE_NO_VALIDO' });
@@ -77,7 +78,7 @@ const aplicar = async (conn, d, prov, moneda) => {
     aplic.push({ tipo: 'deuda', vencimiento_id: v.id, comprobante_id: v.comprobante_id, importe });
   }
   for (const n of d.notas_credito ?? []) {
-    const [[c]] = await conn.query("SELECT id, proveedor_id, moneda, clase, total, estado FROM cmp_comprobantes WHERE id = ? FOR UPDATE", [Number(n.comprobante_id)]);
+    const [[c]] = await conn.query("SELECT id, proveedor_id, moneda, clase, total, estado FROM cmp_comprobantes WHERE id = ? AND empresa_id = ? FOR UPDATE", [Number(n.comprobante_id), empresa]);
     if (!c || c.proveedor_id !== prov.id || c.clase !== 'NOTA_CREDITO' || c.estado === 'anulado') throw invalida(`El comprobante ${n.comprobante_id} no es una nota de crédito vigente de este proveedor.`, 404);
     if (c.moneda !== moneda) throw invalida('La nota de crédito es de otra moneda.', 409);
     const disponible = await creditoDisponible(conn, c);
@@ -86,7 +87,7 @@ const aplicar = async (conn, d, prov, moneda) => {
     aplic.push({ tipo: 'nota_credito', comprobante_id: c.id, importe });
   }
   for (const a of d.anticipos ?? []) {
-    const [[x]] = await conn.query("SELECT * FROM cmp_anticipos WHERE id = ? FOR UPDATE", [Number(a.anticipo_id)]);
+    const [[x]] = await conn.query("SELECT * FROM cmp_anticipos WHERE id = ? AND empresa_id = ? FOR UPDATE", [Number(a.anticipo_id), empresa]);
     if (!x || x.proveedor_id !== prov.id || x.estado !== 'vigente') throw invalida(`El anticipo ${a.anticipo_id} no existe o no es de este proveedor.`, 404);
     if (x.moneda !== moneda) throw invalida('El anticipo es de otra moneda.', 409);
     const importe = r2(a.importe ?? x.saldo);
@@ -121,9 +122,12 @@ const validarMedios = async (medios, { conFin, neto }) => {
   return out;
 };
 
+// La numeración de las órdenes de pago es de cada empresa.
 const siguienteNumero = async (conn) => {
-  const [[n]] = await conn.query("SELECT ultimo FROM cmp_numeracion WHERE clave = 'orden_pago' FOR UPDATE");
-  await conn.query("UPDATE cmp_numeracion SET ultimo = ? WHERE clave = 'orden_pago'", [n.ultimo + 1]);
+  const empresa = await Sucursal.empresaId();
+  await conn.query("INSERT IGNORE INTO cmp_numeracion (empresa_id, clave, ultimo) VALUES (?, 'orden_pago', 0)", [empresa]);
+  const [[n]] = await conn.query("SELECT ultimo FROM cmp_numeracion WHERE empresa_id = ? AND clave = 'orden_pago' FOR UPDATE", [empresa]);
+  await conn.query("UPDATE cmp_numeracion SET ultimo = ? WHERE empresa_id = ? AND clave = 'orden_pago'", [n.ultimo + 1, empresa]);
   return n.ultimo + 1;
 };
 
@@ -181,9 +185,9 @@ const crear = async (d, ctx = {}) => {
     const numero = await siguienteNumero(conn);
     const idG = await idGlobal();
     const [r] = await conn.query(
-      `INSERT INTO cmp_ordenes_pago (id_global, numero, tipo, proveedor_id, moneda, fecha, estado, fecha_programada, deuda_aplicada, notas_credito, anticipos, retenciones, medios_total, instantanea, version_config, id_solicitud, creada_por, observacion, ts_ms)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      [idG, numero, tipo, prov.id, moneda, hoy(), estado, programada ? d.fecha_programada : null, deuda, nc, ant, totalRet, totalMedios, instantanea, fn.version, ctx.idSolicitud ?? null, ctx.userId ?? null, d.observacion ? String(d.observacion).slice(0, 255) : null, Date.now()]);
+      `INSERT INTO cmp_ordenes_pago (empresa_id, id_global, numero, tipo, proveedor_id, moneda, fecha, estado, fecha_programada, deuda_aplicada, notas_credito, anticipos, retenciones, medios_total, instantanea, version_config, id_solicitud, creada_por, observacion, ts_ms)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [await Sucursal.empresaId(), idG, numero, tipo, prov.id, moneda, hoy(), estado, programada ? d.fecha_programada : null, deuda, nc, ant, totalRet, totalMedios, instantanea, fn.version, ctx.idSolicitud ?? null, ctx.userId ?? null, d.observacion ? String(d.observacion).slice(0, 255) : null, Date.now()]);
     for (const a of aplic) {
       await conn.query('INSERT INTO cmp_op_aplicaciones (orden_id, tipo, vencimiento_id, comprobante_id, anticipo_id, importe) VALUES (?, ?, ?, ?, ?, ?)', [r.insertId, a.tipo, a.vencimiento_id ?? null, a.comprobante_id ?? null, a.anticipo_id ?? null, a.importe]);
       if (a.tipo === 'deuda') await conn.query("UPDATE cmp_vencimientos SET estado = IF(saldo - ? <= 0.001, 'pagado', estado), saldo = saldo - ? WHERE id = ?", [a.importe, a.importe, a.vencimiento_id]);
@@ -191,7 +195,7 @@ const crear = async (d, ctx = {}) => {
     }
     for (const m of medios) await conn.query('INSERT INTO cmp_op_medios (orden_id, medio, importe, cuenta_id, cheque, cheque_id, referencia) VALUES (?, ?, ?, ?, ?, ?, ?)', [r.insertId, m.medio, m.importe, m.cuenta_id, m.cheque ? JSON.stringify(m.cheque) : null, m.cheque_id, m.referencia]);
     if (!programada) await Retenciones.emitir(conn, r.insertId, rets.map((x) => ({ ...x })), hoy());
-    if (tipo === 'anticipo') await conn.query("INSERT INTO cmp_anticipos (proveedor_id, orden_id, moneda, importe, saldo, fecha) VALUES (?, ?, ?, ?, ?, ?)", [prov.id, r.insertId, moneda, neto, neto, hoy()]);
+    if (tipo === 'anticipo') await conn.query("INSERT INTO cmp_anticipos (empresa_id, proveedor_id, orden_id, moneda, importe, saldo, fecha) VALUES (?, ?, ?, ?, ?, ?, ?)", [await Sucursal.empresaId(), prov.id, r.insertId, moneda, neto, neto, hoy()]);
     if (!programada && estado === 'aprobada') await publicarOrden(conn, { id_global: idG, numero, tipo, proveedor: prov, moneda, deuda, totalRet, totalMedios });
     await conn.commit();
     M.despertar();
@@ -303,18 +307,18 @@ const anular = async (id, d, ctx) => {
 
 const anticipos = async ({ proveedorId } = {}) => (await pool.query(
   `SELECT a.id, a.proveedor_id, p.razon_social AS proveedor, a.orden_id, a.moneda, a.importe, a.saldo, a.fecha, a.estado FROM cmp_anticipos a JOIN cmp_proveedores p ON p.id = a.proveedor_id
-   WHERE a.estado = 'vigente' ${proveedorId ? 'AND a.proveedor_id = ?' : ''} ORDER BY a.id DESC`, proveedorId ? [Number(proveedorId)] : []))[0].map((a) => ({ ...a, fecha: iso(a.fecha), importe: Number(a.importe), saldo: Number(a.saldo) }));
+   WHERE a.empresa_id = ? AND a.estado = 'vigente' ${proveedorId ? 'AND a.proveedor_id = ?' : ''} ORDER BY a.id DESC`, [await Sucursal.empresaId(), ...(proveedorId ? [Number(proveedorId)] : [])]))[0].map((a) => ({ ...a, fecha: iso(a.fecha), importe: Number(a.importe), saldo: Number(a.saldo) }));
 
 // Las programadas avisan en su fecha y nunca se ejecutan solas (RF07).
 const avisarProgramadas = async () => {
-  const [filas] = await pool.query("SELECT o.id, o.numero, o.fecha_programada, p.razon_social FROM cmp_ordenes_pago o JOIN cmp_proveedores p ON p.id = o.proveedor_id WHERE o.estado IN ('programada', 'aprobada') AND o.fecha_programada IS NOT NULL AND o.fecha_programada <= ? AND o.ejecutada_ms IS NULL", [hoy()]);
+  const [filas] = await pool.query("SELECT o.id, o.numero, o.fecha_programada, p.razon_social FROM cmp_ordenes_pago o JOIN cmp_proveedores p ON p.id = o.proveedor_id WHERE o.empresa_id = ? AND o.estado IN ('programada', 'aprobada') AND o.fecha_programada IS NOT NULL AND o.fecha_programada <= ? AND o.ejecutada_ms IS NULL", [await Sucursal.empresaId(), hoy()]);
   for (const o of filas) await Notificacion.crear({ modulo: 'compras', tipo: 'pago_programado', severidad: 'media', roles: ['administrativo', 'gerente'], clave: `cmp-op-prog:${o.id}`, mensaje: `Hoy toca la orden de pago ${o.numero} a ${o.razon_social} (programada para el ${iso(o.fecha_programada)}).` });
   return { avisos: filas.length };
 };
 
 // Los pagos entran a la cuenta corriente del proveedor (RF02): lo que se pagó en efectivo o valores más las retenciones, o el anticipo.
 Vencimientos.alArmarCuenta(async (proveedorId, moneda) => {
-  const [filas] = await pool.query("SELECT id, numero, tipo, fecha, medios_total, retenciones FROM cmp_ordenes_pago WHERE proveedor_id = ? AND moneda = ? AND estado IN ('aprobada', 'pagada')", [proveedorId, moneda]);
+  const [filas] = await pool.query("SELECT id, numero, tipo, fecha, medios_total, retenciones FROM cmp_ordenes_pago WHERE empresa_id = ? AND proveedor_id = ? AND moneda = ? AND estado IN ('aprobada', 'pagada')", [await Sucursal.empresaId(), proveedorId, moneda]);
   return filas.map((o) => ({ fecha: iso(o.fecha), orden: 1000000 + o.id, concepto: `${o.tipo === 'anticipo' ? 'Anticipo' : 'Orden de pago'} ${o.numero}`, orden_pago_id: o.id, importe: -r2(Number(o.medios_total) + (o.tipo === 'pago' ? Number(o.retenciones) : 0)) }));
 });
 

@@ -3,6 +3,7 @@ const Funciones = require('../funciones/servicio');
 const Clientes = require('./clienteService');
 const Cuentas = require('./cuentaService');
 const { idGlobal } = require('../utils/idGlobal');
+const Sucursal = require('../sucursales/contexto');
 
 // Intereses por mora y diferencia de cambio (Clientes y CC RF10, RF11, RN11, RN12; funciones CLI-MORA y CLI-MONEDA-EXT). El sistema NO emite solo: calcula y propone la nota
 // de débito o de crédito, y un usuario con permiso la revisa y la confirma (o la descarta con motivo, que es condonar). No hay anatocismo: no se calculan intereses sobre una
@@ -19,7 +20,7 @@ const iso = (f) => { const d = new Date(f); const p = (x) => String(x).padStart(
 // llegó la última propuesta, así un mismo período no se cobra dos veces.
 const calcularMora = async ({ cuentaId = null } = {}) => {
   if (!(await Funciones.estaActiva('CLI-MORA'))) throw invalida('Los intereses por mora necesitan la función CLI-MORA.', 409);
-  const [cuentas] = await pool.query("SELECT * FROM cuentas_corrientes WHERE tasa_mora > 0 AND estado <> 'cerrada' AND (? IS NULL OR id = ?)", [cuentaId, cuentaId]);
+  const [cuentas] = await pool.query("SELECT * FROM cuentas_corrientes WHERE tasa_mora > 0 AND estado <> 'cerrada' AND empresa_id = ? AND (? IS NULL OR id = ?)", [await Sucursal.empresaId(), cuentaId, cuentaId]);
   const h = hoy();
   const creadas = [];
   for (const c of cuentas) {
@@ -46,12 +47,13 @@ const calcularMora = async ({ cuentaId = null } = {}) => {
 
 const listar = async ({ estado, tipo, cuenta_id: cuentaId } = {}) => (await pool.query(
   `SELECT p.*, m.comprobante_ref, c.cliente_id, cl.razon_social, c.moneda FROM propuestas_ajuste_cc p JOIN movimientos_cc m ON m.id = p.movimiento_ref JOIN cuentas_corrientes c ON c.id = p.cuenta_id JOIN clientes cl ON cl.id = c.cliente_id
-   WHERE (? IS NULL OR p.estado = ?) AND (? IS NULL OR p.tipo = ?) AND (? IS NULL OR p.cuenta_id = ?) ORDER BY p.id DESC LIMIT 300`, [estado ?? null, estado ?? null, tipo ?? null, tipo ?? null, cuentaId ?? null, cuentaId ?? null]))[0]
+   WHERE c.empresa_id = ? AND (? IS NULL OR p.estado = ?) AND (? IS NULL OR p.tipo = ?) AND (? IS NULL OR p.cuenta_id = ?) ORDER BY p.id DESC LIMIT 300`, [await Sucursal.empresaId(), estado ?? null, estado ?? null, tipo ?? null, tipo ?? null, cuentaId ?? null, cuentaId ?? null]))[0]
   .map((p) => ({ ...p, importe: num(p.importe), base_calculo: num(p.base_calculo) }));
 
 // ---------- Confirmar o descartar ----------
+const DE_LA_EMPRESA = 'cuenta_id IN (SELECT id FROM cuentas_corrientes WHERE empresa_id = ?)';
 const confirmar = async (id, { importe, fiscal = false } = {}, { userId = null } = {}) => {
-  const [[p]] = await pool.query('SELECT * FROM propuestas_ajuste_cc WHERE id = ?', [id]);
+  const [[p]] = await pool.query(`SELECT * FROM propuestas_ajuste_cc WHERE id = ? AND ${DE_LA_EMPRESA}`, [id, await Sucursal.empresaId()]);
   if (!p) throw invalida('Propuesta no encontrada.', 404);
   if (p.estado !== 'pendiente') throw invalida(`La propuesta ya está ${p.estado}.`, 409);
   const imp = importe === undefined ? num(p.importe) : num(importe);
@@ -65,7 +67,7 @@ const confirmar = async (id, { importe, fiscal = false } = {}, { userId = null }
 // Descartar es condonar: exige permiso y motivo (RN12).
 const descartar = async (id, { motivo }, { userId = null } = {}) => {
   if (!String(motivo ?? '').trim()) throw invalida('Condonar o descartar exige el motivo.');
-  const [r] = await pool.query("UPDATE propuestas_ajuste_cc SET estado = 'descartada', motivo_descarte = ?, user_id = ? WHERE id = ? AND estado = 'pendiente'", [String(motivo).trim().slice(0, 255), userId, id]);
+  const [r] = await pool.query(`UPDATE propuestas_ajuste_cc SET estado = 'descartada', motivo_descarte = ?, user_id = ? WHERE id = ? AND estado = 'pendiente' AND ${DE_LA_EMPRESA}`, [String(motivo).trim().slice(0, 255), userId, id, await Sucursal.empresaId()]);
   if (!r.affectedRows) throw invalida('La propuesta no existe o ya no está pendiente.', 409);
   return (await listar({})).find((x) => x.id === Number(id));
 };

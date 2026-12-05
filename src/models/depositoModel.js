@@ -2,7 +2,7 @@ const pool = require('../config/db');
 const Sucursal = require('../sucursales/contexto');
 
 // Depósitos (Stock RF03): varios por sucursal, siempre uno predeterminado y activo. Los de otra sucursal no existen.
-const buscar = async (conn, donde, params = []) => (await conn.query(`SELECT * FROM depositos WHERE sucursal_id = ? AND ${donde} LIMIT 1`, [await Sucursal.id(), ...params]))[0][0] ?? null;
+const buscar = async (conn, donde, params = [], candado = '') => (await conn.query(`SELECT * FROM depositos WHERE sucursal_id = ? AND ${donde} LIMIT 1 ${candado}`, [await Sucursal.id(), ...params]))[0][0] ?? null;
 const getById = async (id, conn = pool) => buscar(conn, 'id = ?', [id]);
 
 // Una sucursal nueva todavía no tiene depósito: se le crea el principal la primera vez que hace falta.
@@ -10,7 +10,7 @@ const getPredeterminado = async (conn = pool) => {
   const d = await buscar(conn, 'predeterminado = 1');
   if (d) return d;
   await conn.query("INSERT INTO depositos (sucursal_id, nombre, predeterminado) VALUES (?, 'Depósito principal', 1) ON DUPLICATE KEY UPDATE predeterminado = 1, activo = 1", [await Sucursal.id()]);
-  return buscar(conn, 'predeterminado = 1 LOCK IN SHARE MODE'); // si lo creó otra solicitud a la vez, hay que ver su fila
+  return buscar(conn, 'predeterminado = 1', [], 'LOCK IN SHARE MODE'); // si lo creó otra solicitud a la vez, hay que ver su fila
 };
 
 const getAll = async () => {

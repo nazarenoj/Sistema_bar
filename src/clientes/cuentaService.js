@@ -5,6 +5,7 @@ const Notificacion = require('../models/notificacionModel');
 const llamar = require('../modulos/llamar');
 const Clientes = require('./clienteService');
 const { idGlobal } = require('../utils/idGlobal');
+const Sucursal = require('../sucursales/contexto');
 
 // Cuenta corriente (Clientes y CC RF03, RF04, RF05, RF09, RN03, RN05, RN06, RN09, RN15, RN36, RN37). El saldo es la suma de los débitos menos la suma
 // de los créditos y no se edita nunca: solo cambia por comprobantes (venta, remito, nota de débito o crédito, recibo o ajuste). Los movimientos no se
@@ -20,7 +21,14 @@ const hoy = () => { const d = new Date(), p = (x) => String(x).padStart(2, '0');
 const sumarDias = (fecha, dias) => { const d = new Date(`${fecha}T12:00:00`); d.setDate(d.getDate() + Number(dias)); const p = (x) => String(x).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`; };
 const parametro = async (clave, def, conn = pool) => Number((await conn.query('SELECT valor FROM parametros WHERE clave = ?', [clave]))[0][0]?.valor ?? def);
 
-const cuentaDe = async (id, conn = pool) => (await conn.query('SELECT * FROM cuentas_corrientes WHERE id = ?', [id]))[0][0] ?? null;
+// Base única por cliente: la ficha es compartida y la cuenta es de la empresa (CUIT); la de otra empresa responde como si no existiera.
+const cuentaDe = async (id, conn = pool, candado = '') => (await conn.query(`SELECT * FROM cuentas_corrientes WHERE id = ? AND empresa_id = ? ${candado}`, [id, await Sucursal.empresaId()]))[0][0] ?? null;
+const cuentaDeCliente = async (clienteId, moneda, conn = pool, candado = '') => (await conn.query(`SELECT * FROM cuentas_corrientes WHERE cliente_id = ? AND empresa_id = ? AND moneda = ? ${candado}`, [clienteId, await Sucursal.empresaId(), moneda]))[0][0] ?? null;
+const exigirCuenta = async (id) => {
+  const c = await cuentaDe(id);
+  if (!c) throw invalida('Cuenta no encontrada.', 404);
+  return c;
+};
 const saldoDe = async (cuentaId, conn = pool) => num((await conn.query(
   "SELECT COALESCE(SUM(IF(naturaleza = 'debito', importe, -importe)), 0) AS s FROM movimientos_cc WHERE cuenta_id = ? AND estado NOT IN ('facturado', 'pendiente_emision')", [cuentaId]))[0][0].s);
 
@@ -61,8 +69,8 @@ const abrir = async (clienteId, d, { userId = null } = {}) => {
     if (!(tasa >= 0)) throw invalida('La tasa de mora es un número mayor o igual a cero.');
   }
   try {
-    const [r] = await pool.query('INSERT INTO cuentas_corrientes (cliente_id, moneda, limite_credito, plazo_dias, tasa_mora, dias_mora_autorizacion, dias_mora_bloqueo, creada_por) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-      [cli.id, moneda, limite, plazo, tasa, aut, blq, userId]);
+    const [r] = await pool.query('INSERT INTO cuentas_corrientes (empresa_id, cliente_id, moneda, limite_credito, plazo_dias, tasa_mora, dias_mora_autorizacion, dias_mora_bloqueo, creada_por) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      [await Sucursal.empresaId(), cli.id, moneda, limite, plazo, tasa, aut, blq, userId]);
     return obtener(r.insertId);
   } catch (err) {
     if (err.code === 'ER_DUP_ENTRY') throw invalida('El cliente ya tiene una cuenta en esa moneda.', 409);
@@ -70,16 +78,12 @@ const abrir = async (clienteId, d, { userId = null } = {}) => {
   }
 };
 
-const obtener = async (id) => {
-  const c = await cuentaDe(id);
-  if (!c) throw invalida('Cuenta no encontrada.', 404);
-  return vista(c);
-};
+const obtener = async (id) => vista(await exigirCuenta(id));
 const deCliente = async (clienteId) => {
   if (!Number.isInteger(clienteId) || clienteId <= 0) throw invalida('Indicá el cliente (cliente_id).');
   const c = await Clientes.resolver(clienteId);
   if (!c) throw invalida('Cliente no encontrado.', 404);
-  const filas = (await pool.query('SELECT * FROM cuentas_corrientes WHERE cliente_id = ? ORDER BY moneda', [c.id]))[0];
+  const filas = (await pool.query('SELECT * FROM cuentas_corrientes WHERE cliente_id = ? AND empresa_id = ? ORDER BY moneda', [c.id, await Sucursal.empresaId()]))[0];
   return Promise.all(filas.map((x) => vista(x)));
 };
 
@@ -115,6 +119,7 @@ const cerrar = async (id) => {
 };
 
 const movimientos = async (cuentaId, { desde, hasta, limite = 100, pagina = 1 } = {}) => {
+  await exigirCuenta(cuentaId);
   const donde = ['cuenta_id = ?'], p = [cuentaId];
   if (desde) { donde.push('fecha >= ?'); p.push(desde); }
   if (hasta) { donde.push('fecha <= ?'); p.push(hasta); }
@@ -122,8 +127,11 @@ const movimientos = async (cuentaId, { desde, hasta, limite = 100, pagina = 1 } 
   const [filas] = await pool.query(`SELECT * FROM movimientos_cc WHERE ${donde.join(' AND ')} ORDER BY fecha DESC, id DESC LIMIT ? OFFSET ?`, [...p, lim, (Math.max(Number(pagina) || 1, 1) - 1) * lim]);
   return filas.map((m) => ({ ...m, importe: num(m.importe), importe_pesos: m.importe_pesos === null ? null : num(m.importe_pesos), cotizacion: m.cotizacion === null ? null : Number(m.cotizacion), saldo_pendiente: num(m.saldo_pendiente), comprobante_fiscal: m.comprobante_fiscal ? JSON.parse(m.comprobante_fiscal) : null }));
 };
-const pendientes = async (cuentaId) => (await pool.query("SELECT id, tipo, comprobante_ref, fecha, fecha_vencimiento, importe, saldo_pendiente FROM movimientos_cc WHERE cuenta_id = ? AND naturaleza = 'debito' AND estado = 'pendiente' AND saldo_pendiente > 0 ORDER BY fecha_vencimiento, id", [cuentaId]))[0]
-  .map((m) => ({ ...m, importe: num(m.importe), saldo_pendiente: num(m.saldo_pendiente) }));
+const pendientes = async (cuentaId) => {
+  await exigirCuenta(cuentaId);
+  return (await pool.query("SELECT id, tipo, comprobante_ref, fecha, fecha_vencimiento, importe, saldo_pendiente FROM movimientos_cc WHERE cuenta_id = ? AND naturaleza = 'debito' AND estado = 'pendiente' AND saldo_pendiente > 0 ORDER BY fecha_vencimiento, id", [cuentaId]))[0]
+    .map((m) => ({ ...m, importe: num(m.importe), saldo_pendiente: num(m.saldo_pendiente) }));
+};
 
 // ---------- Efectos que piden otros módulos (RF04, RF05, RF28): idempotentes por ID_Operacion ----------
 
@@ -135,14 +143,14 @@ const registrarDebito = async (conn, { tipo, clienteId, moneda = 'ARS', importe,
   const cli = await Clientes.resolver(clienteId);
   if (!cli) throw new M.RechazoNegocio('El cliente no existe.');
   if (cli.tipo_documento === 'CF') throw new M.RechazoNegocio('No se vende a cuenta corriente al Consumidor Final genérico.');
-  const [[cuenta]] = await conn.query('SELECT * FROM cuentas_corrientes WHERE cliente_id = ? AND moneda = ?', [cli.id, moneda]);
+  const cuenta = await cuentaDeCliente(cli.id, moneda, conn);
   if (!cuenta) throw new M.RechazoNegocio(`El cliente no tiene cuenta corriente en ${moneda}.`);
   if (cuenta.estado === 'cerrada') throw new M.RechazoNegocio('La cuenta corriente está cerrada.');
   const f = fecha || hoy();
   const [r] = await conn.query(
-    `INSERT INTO movimientos_cc (id_global, cuenta_id, tipo, naturaleza, comprobante_ref, id_operacion, id_reserva_credito, en_contingencia, detalle, fecha, fecha_vencimiento, importe, importe_moneda_cuenta, cotizacion, importe_pesos, saldo_pendiente)
-     VALUES (?, ?, ?, 'debito', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    [await idGlobal(), cuenta.id, tipo, ref, idOperacion, reservaId, contingencia ? 1 : 0, detalle, f, sumarDias(f, cuenta.plazo_dias), imp, importeMonedaCuenta, cotizacion, importePesos, imp]);
+    `INSERT INTO movimientos_cc (sucursal_id, id_global, cuenta_id, tipo, naturaleza, comprobante_ref, id_operacion, id_reserva_credito, en_contingencia, detalle, fecha, fecha_vencimiento, importe, importe_moneda_cuenta, cotizacion, importe_pesos, saldo_pendiente)
+     VALUES (?, ?, ?, ?, 'debito', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [await Sucursal.id(), await idGlobal(), cuenta.id, tipo, ref, idOperacion, reservaId, contingencia ? 1 : 0, detalle, f, sumarDias(f, cuenta.plazo_dias), imp, importeMonedaCuenta, cotizacion, importePesos, imp]);
   if (postDebito) await postDebito(conn, { cuenta, movimientoId: r.insertId, importe: imp, reservaId, contingencia, ref });
   return { cuenta, movimientoId: r.insertId };
 };
@@ -160,15 +168,15 @@ const cotizacionDe = async (moneda) => {
 // Diferencia de cambio (RN11): una nota en pesos que se asienta en la cuenta en pesos del cliente (la de moneda extranjera ya quedó saldada en su moneda).
 const notaDeCambio = async (p, importe, { userId = null, fiscal = false } = {}) => {
   const [[cu]] = await pool.query('SELECT cliente_id FROM cuentas_corrientes WHERE id = ?', [p.cuenta_id]);
-  const [[pesos]] = await pool.query("SELECT * FROM cuentas_corrientes WHERE cliente_id = ? AND moneda = 'ARS' AND estado <> 'cerrada'", [cu.cliente_id]);
-  if (!pesos) throw invalida('La diferencia de cambio se documenta en la cuenta en pesos del cliente: abrila primero.', 409);
+  const pesos = await cuentaDeCliente(cu.cliente_id, 'ARS');
+  if (!pesos || pesos.estado === 'cerrada') throw invalida('La diferencia de cambio se documenta en la cuenta en pesos del cliente: abrila primero.', 409);
   const [[origen]] = await pool.query('SELECT comprobante_ref FROM movimientos_cc WHERE id = ?', [p.movimiento_ref]);
   const tipo = p.naturaleza === 'debito' ? 'nd' : 'nc';
   const f = hoy();
   const [r] = await pool.query(
-    `INSERT INTO movimientos_cc (id_global, cuenta_id, tipo, naturaleza, comprobante_ref, id_operacion, motivo, detalle, fecha, fecha_vencimiento, importe, saldo_pendiente, estado, fiscal, user_id)
-     VALUES (?, ?, ?, ?, ?, ?, 'diferencia_cambio', ?, ?, ?, ?, ?, ?, ?, ?)`,
-    [await idGlobal(), pesos.id, tipo, tipo === 'nd' ? 'debito' : 'credito', origen.comprobante_ref, `cambio:${p.id}`, `Diferencia de cambio: ${p.detalle}`.slice(0, 255), f, tipo === 'nd' ? sumarDias(f, pesos.plazo_dias) : null, importe, importe, fiscal ? 'pendiente_emision' : 'pendiente', fiscal ? 1 : 0, userId]);
+    `INSERT INTO movimientos_cc (sucursal_id, id_global, cuenta_id, tipo, naturaleza, comprobante_ref, id_operacion, motivo, detalle, fecha, fecha_vencimiento, importe, saldo_pendiente, estado, fiscal, user_id)
+     VALUES (?, ?, ?, ?, ?, ?, ?, 'diferencia_cambio', ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [await Sucursal.id(), await idGlobal(), pesos.id, tipo, tipo === 'nd' ? 'debito' : 'credito', origen.comprobante_ref, `cambio:${p.id}`, `Diferencia de cambio: ${p.detalle}`.slice(0, 255), f, tipo === 'nd' ? sumarDias(f, pesos.plazo_dias) : null, importe, importe, fiscal ? 'pendiente_emision' : 'pendiente', fiscal ? 1 : 0, userId]);
   if (fiscal) await emitirFiscal(r.insertId).catch(() => null);
   return unMovimiento(r.insertId);
 };
@@ -181,8 +189,8 @@ const anularDebito = async (conn, { ref, idOperacion, detalle = 'Anulación del 
   if (num(orig.saldo_pendiente) !== num(orig.importe)) throw new M.RechazoNegocio('El débito tiene cobros imputados: desimputalos antes de anularlo.');
   await conn.query("UPDATE movimientos_cc SET estado = 'anulado', saldo_pendiente = 0 WHERE id = ?", [orig.id]);
   await conn.query(
-    `INSERT INTO movimientos_cc (id_global, cuenta_id, tipo, naturaleza, comprobante_ref, referencia_id, id_operacion, detalle, fecha, importe, saldo_pendiente, estado)
-     VALUES (?, ?, 'ajuste', 'credito', ?, ?, ?, ?, ?, ?, 0, 'cancelado')`, [await idGlobal(), orig.cuenta_id, `${ref}:anulacion`, orig.id, idOperacion, detalle, hoy(), orig.importe]);
+    `INSERT INTO movimientos_cc (sucursal_id, id_global, cuenta_id, tipo, naturaleza, comprobante_ref, referencia_id, id_operacion, detalle, fecha, importe, saldo_pendiente, estado)
+     VALUES (?, ?, ?, 'ajuste', 'credito', ?, ?, ?, ?, ?, ?, 0, 'cancelado')`, [await Sucursal.id(), await idGlobal(), orig.cuenta_id, `${ref}:anulacion`, orig.id, idOperacion, detalle, hoy(), orig.importe]);
   return { movimiento_anulado: orig.id };
 };
 
@@ -236,9 +244,9 @@ const nota = async (cuentaId, { tipo, importe, motivo, referencia_id: referencia
   }
   const f = hoy();
   const [r] = await pool.query(
-    `INSERT INTO movimientos_cc (id_global, cuenta_id, tipo, naturaleza, comprobante_ref, referencia_id, id_operacion, motivo, detalle, fecha, fecha_vencimiento, importe, saldo_pendiente, estado, fiscal, user_id)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    [await idGlobal(), cuentaId, tipo, tipo === 'nd' ? 'debito' : 'credito', ref.comprobante_ref, ref.id, operacion, motivo, remitoOrigen ? `${detalle ?? ''} [remito de origen: ${remitoOrigen.comprobante_ref}]`.trim() : detalle, f, tipo === 'nd' ? sumarDias(f, cuenta.plazo_dias) : null, imp, tipo === 'nd' ? imp : 0,
+    `INSERT INTO movimientos_cc (sucursal_id, id_global, cuenta_id, tipo, naturaleza, comprobante_ref, referencia_id, id_operacion, motivo, detalle, fecha, fecha_vencimiento, importe, saldo_pendiente, estado, fiscal, user_id)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [await Sucursal.id(), await idGlobal(), cuentaId, tipo, tipo === 'nd' ? 'debito' : 'credito', ref.comprobante_ref, ref.id, operacion, motivo, remitoOrigen ? `${detalle ?? ''} [remito de origen: ${remitoOrigen.comprobante_ref}]`.trim() : detalle, f, tipo === 'nd' ? sumarDias(f, cuenta.plazo_dias) : null, imp, tipo === 'nd' ? imp : 0,
       fiscal ? 'pendiente_emision' : 'pendiente', fiscal ? 1 : 0, userId]);
   const id = r.insertId;
   if (fiscal) {
@@ -257,7 +265,7 @@ const unMovimiento = async (id) => {
 
 // Pide el comprobante fiscal a Ventas. Si no se logra, la nota queda pendiente de emisión, sin tocar el saldo, y se alerta (EX06).
 const emitirFiscal = async (movId) => {
-  const [[m]] = await pool.query("SELECT * FROM movimientos_cc WHERE id = ? AND estado = 'pendiente_emision'", [movId]);
+  const [[m]] = await pool.query("SELECT m.* FROM movimientos_cc m JOIN cuentas_corrientes c ON c.id = m.cuenta_id WHERE m.id = ? AND m.estado = 'pendiente_emision' AND c.empresa_id = ?", [movId, await Sucursal.empresaId()]);
   if (!m) throw invalida('La nota no está pendiente de emisión.', 409);
   const [[cuenta]] = await pool.query('SELECT * FROM cuentas_corrientes WHERE id = ?', [m.cuenta_id]);
   const cli = await Clientes.fila(cuenta.cliente_id);
@@ -265,7 +273,8 @@ const emitirFiscal = async (movId) => {
   const asociado = ref?.comprobante_fiscal ? (() => { const f = JSON.parse(ref.comprobante_fiscal); return { Tipo: f.tipo_comprobante, PtoVta: f.punto_venta, Nro: f.numero }; })() : null;
   let comp;
   try {
-    comp = await emisor({ tipo: m.tipo, receptor: receptorDe(cli), importe: num(m.importe), asociado, idIntento: `nota-cc-${m.id_global}` });
+    // La nota se emite con el punto de venta de la sucursal donde se hizo, aunque el reintento se pida desde otra.
+    comp = await Sucursal.en(m.sucursal_id, () => emisor({ tipo: m.tipo, receptor: receptorDe(cli), importe: num(m.importe), asociado, idIntento: `nota-cc-${m.id_global}` }));
   } catch (err) {
     await Notificacion.crear({ modulo: 'clientes', tipo: 'nota_pendiente_emision', severidad: 'alta', roles: ['administrador', 'gerente', 'administrativo'], clave: `nota-emision-${m.id}`, mensaje: `La nota ${m.tipo === 'nd' ? 'de débito' : 'de crédito'} ${m.id_global} sigue pendiente de emisión (${err.message}).` });
     return null;
@@ -326,13 +335,13 @@ const facturarAgrupado = async ({ cliente_id: clienteId, remitos, aceptar_difere
   return r.valor;
 };
 
-// Remitos pendientes de facturar de un cliente: la lista de trabajo (RF21).
+// Remitos pendientes de facturar de un cliente: la lista de trabajo (RF21). Cada sucursal factura los suyos.
 const remitosPendientes = async (clienteId) => {
   if (!Number.isInteger(clienteId) || clienteId <= 0) throw invalida('Indicá el cliente (cliente_id).');
   const c = await Clientes.resolver(clienteId);
   if (!c) throw invalida('Cliente no encontrado.', 404);
   return (await pool.query(
-    "SELECT m.id, m.comprobante_ref AS remito, m.fecha, m.importe, m.saldo_pendiente FROM movimientos_cc m JOIN cuentas_corrientes cc ON cc.id = m.cuenta_id WHERE cc.cliente_id = ? AND m.tipo = 'remito' AND m.estado IN ('pendiente', 'cancelado') ORDER BY m.fecha, m.id", [c.id]))[0]
+    "SELECT m.id, m.comprobante_ref AS remito, m.fecha, m.importe, m.saldo_pendiente FROM movimientos_cc m JOIN cuentas_corrientes cc ON cc.id = m.cuenta_id WHERE cc.cliente_id = ? AND m.sucursal_id = ? AND m.tipo = 'remito' AND m.estado IN ('pendiente', 'cancelado') ORDER BY m.fecha, m.id", [c.id, await Sucursal.id()]))[0]
     .map((m) => ({ ...m, importe: num(m.importe), saldo_pendiente: num(m.saldo_pendiente) }));
 };
 
@@ -346,10 +355,10 @@ const devolverDebito = async (conn, { ref, importe, idOperacion }) => {
   const [[{ ya }]] = await conn.query("SELECT COALESCE(SUM(importe), 0) AS ya FROM movimientos_cc WHERE referencia_id = ? AND naturaleza = 'credito' AND estado <> 'anulado'", [orig.id]);
   if (imp > num(orig.importe) - num(ya)) throw new M.RechazoNegocio('La devolución supera lo que queda del comprobante.');
   const [r] = await conn.query(
-    `INSERT INTO movimientos_cc (id_global, cuenta_id, tipo, naturaleza, comprobante_ref, referencia_id, id_operacion, motivo, detalle, fecha, importe, saldo_pendiente, estado)
-     VALUES (?, ?, 'nc', 'credito', ?, ?, ?, 'otros', 'Devolución de mercadería', ?, ?, 0, 'pendiente')`, [await idGlobal(), orig.cuenta_id, ref, orig.id, idOperacion, hoy(), imp]);
+    `INSERT INTO movimientos_cc (sucursal_id, id_global, cuenta_id, tipo, naturaleza, comprobante_ref, referencia_id, id_operacion, motivo, detalle, fecha, importe, saldo_pendiente, estado)
+     VALUES (?, ?, ?, 'nc', 'credito', ?, ?, ?, 'otros', 'Devolución de mercadería', ?, ?, 0, 'pendiente')`, [await Sucursal.id(), await idGlobal(), orig.cuenta_id, ref, orig.id, idOperacion, hoy(), imp]);
   await aplicarNC(conn, { id: r.insertId, importe: imp }, orig);
   return { movimiento_id: r.insertId };
 };
 
-module.exports = { cotizacionDe, notaDeCambio, facturarAgrupado, facturarRemitos, remitosPendientes, devolverDebito, usarPostDebito, CuentaInvalida, MOTIVOS_NOTA, abrir, obtener, deCliente, actualizar, cerrar, movimientos, pendientes, saldoDe, cuentaDe, vista, registrarDebito, anularDebito, nota, emitirFiscal, usarEmisor, hoy, sumarDias, num, parametro };
+module.exports = { cotizacionDe, notaDeCambio, facturarAgrupado, facturarRemitos, remitosPendientes, devolverDebito, usarPostDebito, CuentaInvalida, MOTIVOS_NOTA, abrir, obtener, deCliente, actualizar, cerrar, movimientos, pendientes, saldoDe, cuentaDe, cuentaDeCliente, exigirCuenta, vista, registrarDebito, anularDebito, nota, emitirFiscal, usarEmisor, hoy, sumarDias, num, parametro };

@@ -6,10 +6,11 @@ const Notificacion = require('../models/notificacionModel');
 const Correo = require('../servicios/correoService');
 const Clientes = require('./clienteService');
 const { idGlobal } = require('../utils/idGlobal');
+const Sucursal = require('../sucursales/contexto');
 
 // Fidelización, gift cards, saldo a favor y vales (Clientes y CC RF22 a RF24, RF29, RF31, RN23 a RN31, EX13 a EX17, EX30, EX31, EX33, EX34; función CLI-FIDEL).
 // Solo se acumula y se canjea a nombre de un socio identificado con consentimiento; los movimientos no se editan ni se borran (el saldo es la suma); cada
-// instrumento pertenece a la instancia que lo emitió; el canje retiene el saldo (reservar, confirmar y vencer) y nunca excede el saldo del instrumento.
+// instrumento pertenece a la instancia y a la empresa (CUIT) que lo emitió; el canje retiene el saldo (reservar, confirmar y vencer) y nunca excede el saldo del instrumento.
 class FidelizacionInvalida extends Error {}
 const invalida = (m, status = 400, extra = {}) => Object.assign(new FidelizacionInvalida(m), { status, ...extra });
 const num = (x) => Math.round(Number(x) * 100) / 100;
@@ -25,7 +26,16 @@ const conFuncion = (ctx) => { if (ctx && !(ctx.funciones ?? []).includes('CLI-FI
 const instancia = async (conn = pool) => (await conn.query('SELECT codigo_instancia AS c FROM configuracion_instancia WHERE id = 1'))[0][0]?.c ?? 'LOCAL';
 
 // ---------- Programa y reglas de sellos (RF22) ----------
-const programa = async () => (await pool.query('SELECT * FROM fid_programa WHERE id = 1'))[0][0];
+// El programa, las reglas y los saldos son de cada empresa (CUIT); la condición de socio es de la ficha, compartida. La fila del programa de cada empresa tiene su id.
+const empresa = () => Sucursal.empresaId();
+const programa = async () => {
+  const e = await empresa();
+  const leer = async () => (await pool.query('SELECT * FROM fid_programa WHERE empresa_id = ?', [e]))[0][0];
+  const p = await leer();
+  if (p) return p;
+  await pool.query('INSERT IGNORE INTO fid_programa (id, empresa_id) VALUES (?, ?)', [e, e]);
+  return leer();
+};
 const CAMPOS_PROGRAMA = ['nombre', 'estado', 'vigente_desde', 'vigente_hasta', 'importe_por_punto', 'valor_punto', 'redondeo', 'tope_puntos_venta', 'venc_sellos_dias', 'venc_puntos_dias', 'venc_saldo_dias', 'venc_giftcard_dias', 'venc_vale_dias', 'venc_base', 'aviso_dias'];
 const configurarPrograma = async (d) => {
   const p = await programa();
@@ -37,8 +47,8 @@ const configurarPrograma = async (d) => {
   if (!['emision', 'actividad'].includes(n.venc_base)) throw invalida('El vencimiento cuenta desde la emisión o desde la última actividad.');
   for (const c of ['tope_puntos_venta', 'venc_sellos_dias', 'venc_puntos_dias', 'venc_saldo_dias', 'venc_giftcard_dias', 'venc_vale_dias', 'aviso_dias'])
     if (n[c] !== null && n[c] !== undefined && !(Number.isInteger(Number(n[c])) && Number(n[c]) >= 0)) throw invalida(`${c} es un número entero de cero o más (vacío = sin tope ni vencimiento).`);
-  await pool.query(`UPDATE fid_programa SET ${CAMPOS_PROGRAMA.map((c) => `${c} = ?`).join(', ')} WHERE id = 1`, CAMPOS_PROGRAMA.map((c) => n[c] ?? null));
-  return { ...(await programa()), aviso: 'Los saldos pertenecen a la sucursal donde se acumularon: no se consolidan ni se canjean en otra (RN26).' };
+  await pool.query(`UPDATE fid_programa SET ${CAMPOS_PROGRAMA.map((c) => `${c} = ?`).join(', ')} WHERE id = ?`, [...CAMPOS_PROGRAMA.map((c) => n[c] ?? null), p.id]);
+  return { ...(await programa()), aviso: 'Los saldos son de la empresa (CUIT) donde se acumularon: valen en todas sus sucursales, no se consolidan ni se canjean en otra (RN26).' };
 };
 const vigente = async () => {
   const p = await programa();
@@ -54,12 +64,16 @@ const crearRegla = async (d) => {
   if (!['producto_gratis', 'descuento_fijo'].includes(d.premio_tipo)) throw invalida('El premio es producto_gratis o descuento_fijo.');
   if (d.premio_tipo === 'producto_gratis' && !d.premio_producto_id) throw invalida('El premio de producto gratis indica el producto.');
   if (d.premio_tipo === 'descuento_fijo' && !(Number(d.premio_importe) > 0)) throw invalida('El descuento fijo es un importe mayor que cero.');
-  const [r] = await pool.query('INSERT INTO fid_reglas_sellos (nombre, producto_id, categoria_id, sellos_por_unidad, sellos_para_premio, premio_tipo, premio_producto_id, premio_importe, tope_sellos_venta) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
-    [d.nombre.trim(), d.producto_id ?? null, d.categoria_id ?? null, porUnidad, d.sellos_para_premio, d.premio_tipo, d.premio_producto_id ?? null, d.premio_importe ?? null, d.tope_sellos_venta ?? null]);
+  const [r] = await pool.query('INSERT INTO fid_reglas_sellos (empresa_id, nombre, producto_id, categoria_id, sellos_por_unidad, sellos_para_premio, premio_tipo, premio_producto_id, premio_importe, tope_sellos_venta) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    [await empresa(), d.nombre.trim(), d.producto_id ?? null, d.categoria_id ?? null, porUnidad, d.sellos_para_premio, d.premio_tipo, d.premio_producto_id ?? null, d.premio_importe ?? null, d.tope_sellos_venta ?? null]);
   return (await pool.query('SELECT * FROM fid_reglas_sellos WHERE id = ?', [r.insertId]))[0][0];
 };
-const reglas = async () => (await pool.query('SELECT * FROM fid_reglas_sellos ORDER BY id'))[0].map((r) => ({ ...r, activa: !!r.activa }));
-const activarRegla = async (id, activa) => { await pool.query('UPDATE fid_reglas_sellos SET activa = ? WHERE id = ?', [activa ? 1 : 0, id]); return (await reglas()).find((r) => r.id === Number(id)); };
+const reglas = async () => (await pool.query('SELECT * FROM fid_reglas_sellos WHERE empresa_id = ? ORDER BY id', [await empresa()]))[0].map((r) => ({ ...r, activa: !!r.activa }));
+const activarRegla = async (id, activa) => {
+  const [r] = await pool.query('UPDATE fid_reglas_sellos SET activa = ? WHERE id = ? AND empresa_id = ?', [activa ? 1 : 0, id, await empresa()]);
+  if (!r.affectedRows) throw invalida('La regla de sellos no existe.', 404);
+  return (await reglas()).find((x) => x.id === Number(id));
+};
 
 // ---------- Socios (RF22, RN23) ----------
 const esSocio = async (clienteId, conn = pool) => { const c = await Clientes.resolver(clienteId); return !!c && !!(await conn.query("SELECT 1 FROM fid_socios WHERE cliente_id = ? AND estado = 'activo'", [c.id]))[0].length; };
@@ -106,11 +120,11 @@ const socio = async (clienteId) => {
   const [[s]] = await pool.query('SELECT * FROM fid_socios WHERE cliente_id = ?', [c.id]);
   const p = await programa();
   const ids = await Clientes.idsDe(c.id);
-  const [mov] = await pool.query("SELECT tipo, regla_id, SUM(cantidad) AS c FROM fid_movimientos WHERE cliente_id IN (?) GROUP BY tipo, regla_id", [ids]);
+  const [mov] = await pool.query("SELECT tipo, regla_id, SUM(cantidad) AS c FROM fid_movimientos WHERE cliente_id IN (?) AND empresa_id = ? GROUP BY tipo, regla_id", [ids, await empresa()]);
   const puntos = num(mov.filter((m) => m.tipo === 'puntos').reduce((a, m) => a + Number(m.c), 0));
   const rs = await reglas();
   const sellos = mov.filter((m) => m.tipo === 'sellos').map((m) => { const r = rs.find((x) => x.id === m.regla_id); return { regla_id: m.regla_id, regla: r?.nombre, sellos: num(m.c), para_premio: r?.sellos_para_premio, premios_disponibles: r ? Math.max(Math.floor(Number(m.c) / r.sellos_para_premio), 0) : 0 }; });
-  const [instr] = await pool.query("SELECT i.id, i.codigo, i.tipo, i.estado, i.vence_en FROM fid_instrumentos i WHERE i.cliente_id IN (?) AND i.estado IN ('vigente', 'vencido')", [ids]);
+  const [instr] = await pool.query("SELECT i.id, i.codigo, i.tipo, i.estado, i.vence_en FROM fid_instrumentos i WHERE i.cliente_id IN (?) AND i.empresa_id = ? AND i.estado IN ('vigente', 'vencido')", [ids, await empresa()]);
   const instrumentos = [];
   for (const i of instr) instrumentos.push({ ...i, vence_en: iso(i.vence_en), saldo: await saldoDe(i.id) });
   return { cliente_id: c.id, razon_social: c.razon_social, socio: s?.estado === 'activo', estado: s?.estado ?? 'no_adherido', consentimiento_en: s?.consentimiento_en ?? null, puntos, valor_puntos: num(puntos * Number(p.valor_punto)), sellos, instrumentos };
@@ -135,10 +149,10 @@ const acumular = async (conn, { clienteId, ventaId, lineas = [], importePagado, 
   const p = await programa();
   const hechos = [];
   const insertar = async (tipo, cantidad, reglaId, suf) => {
-    await conn.query("INSERT INTO fid_movimientos (cliente_id, tipo, movimiento, cantidad, regla_id, venta_id_global, id_operacion, user_id, terminal) VALUES (?, ?, 'acumulacion', ?, ?, ?, ?, ?, ?)", [c.id, tipo, cantidad, reglaId, ventaId, operacionUnica(idOperacion, suf), userId, terminal]);
+    await conn.query("INSERT INTO fid_movimientos (empresa_id, cliente_id, tipo, movimiento, cantidad, regla_id, venta_id_global, id_operacion, user_id, terminal) VALUES (?, ?, ?, 'acumulacion', ?, ?, ?, ?, ?, ?)", [p.empresa_id, c.id, tipo, cantidad, reglaId, ventaId, operacionUnica(idOperacion, suf), userId, terminal]);
     hechos.push({ tipo, cantidad, regla_id: reglaId });
   };
-  for (const r of (await conn.query('SELECT * FROM fid_reglas_sellos WHERE activa = 1'))[0]) {
+  for (const r of (await conn.query('SELECT * FROM fid_reglas_sellos WHERE activa = 1 AND empresa_id = ?', [p.empresa_id]))[0]) {
     let unidades = 0;
     for (const l of lineas) if (!l.premio && ((r.producto_id && l.producto_id === r.producto_id) || (r.categoria_id && l.categoria_id === r.categoria_id))) unidades += Number(l.cantidad);
     let sellos = unidades * r.sellos_por_unidad;
@@ -148,7 +162,7 @@ const acumular = async (conn, { clienteId, ventaId, lineas = [], importePagado, 
   let puntos = redondear(Number(importePagado) / Number(p.importe_por_punto), p.redondeo);
   if (p.tope_puntos_venta) puntos = Math.min(puntos, p.tope_puntos_venta);
   if (puntos > 0) await insertar('puntos', puntos, null, 'puntos');
-  await conn.query("UPDATE fid_instrumentos SET ultima_actividad = ? WHERE cliente_id = ?", [hoy(), c.id]);
+  await conn.query("UPDATE fid_instrumentos SET ultima_actividad = ? WHERE cliente_id = ? AND empresa_id = ?", [hoy(), c.id, p.empresa_id]);
   return { acumulado: true, movimientos: hechos };
 };
 // Anulación o devolución de la venta: revierte lo acumulado aunque el saldo quede negativo (se compensa con las próximas acumulaciones, EX17) y devuelve los canjes al mismo instrumento.
@@ -156,7 +170,7 @@ const revertir = async (conn, { ventaId, idOperacion }) => {
   const [acum] = await conn.query("SELECT * FROM fid_movimientos WHERE venta_id_global = ? AND movimiento IN ('acumulacion', 'canje') ORDER BY id", [ventaId]);
   for (const m of acum) {
     if ((await conn.query("SELECT 1 FROM fid_movimientos WHERE id_operacion = ?", [operacionUnica(idOperacion, `rev:${m.id}`)]))[0].length) continue;
-    await conn.query("INSERT INTO fid_movimientos (cliente_id, tipo, movimiento, cantidad, regla_id, venta_id_global, id_operacion, motivo) VALUES (?, ?, 'reversion', ?, ?, ?, ?, 'Anulación o devolución de la venta')", [m.cliente_id, m.tipo, -m.cantidad, m.regla_id, ventaId, operacionUnica(idOperacion, `rev:${m.id}`)]);
+    await conn.query("INSERT INTO fid_movimientos (empresa_id, cliente_id, tipo, movimiento, cantidad, regla_id, venta_id_global, id_operacion, motivo) VALUES (?, ?, ?, 'reversion', ?, ?, ?, ?, 'Anulación o devolución de la venta')", [m.empresa_id, m.cliente_id, m.tipo, -m.cantidad, m.regla_id, ventaId, operacionUnica(idOperacion, `rev:${m.id}`)]);
   }
   const [canjes] = await conn.query("SELECT * FROM fid_instrumento_movs WHERE venta_id_global = ? AND movimiento = 'canje'", [ventaId]);
   for (const m of canjes) {
@@ -167,13 +181,13 @@ const revertir = async (conn, { ventaId, idOperacion }) => {
   }
   return { revertidos: acum.length, canjes_restituidos: canjes.length };
 };
-const saldoPuntos = async (clienteId, conn = pool) => num((await conn.query("SELECT COALESCE(SUM(cantidad), 0) AS s FROM fid_movimientos WHERE cliente_id IN (?) AND tipo = 'puntos'", [await Clientes.idsDe(clienteId, conn)]))[0][0].s);
-const saldoSellos = async (clienteId, reglaId, conn = pool) => num((await conn.query("SELECT COALESCE(SUM(cantidad), 0) AS s FROM fid_movimientos WHERE cliente_id IN (?) AND tipo = 'sellos' AND regla_id = ?", [await Clientes.idsDe(clienteId, conn), reglaId]))[0][0].s);
+const saldoPuntos = async (clienteId, conn = pool) => num((await conn.query("SELECT COALESCE(SUM(cantidad), 0) AS s FROM fid_movimientos WHERE cliente_id IN (?) AND empresa_id = ? AND tipo = 'puntos'", [await Clientes.idsDe(clienteId, conn), await empresa()]))[0][0].s);
+const saldoSellos = async (clienteId, reglaId, conn = pool) => num((await conn.query("SELECT COALESCE(SUM(cantidad), 0) AS s FROM fid_movimientos WHERE cliente_id IN (?) AND empresa_id = ? AND tipo = 'sellos' AND regla_id = ?", [await Clientes.idsDe(clienteId, conn), await empresa(), reglaId]))[0][0].s);
 
 // Premio de sellos alcanzado (RF24): Ventas lo aplica en el cobro como regla aprobada del programa, sin el permiso de descuentos.
 const premio = async (clienteId, reglaId) => {
   const c = await Clientes.resolver(clienteId);
-  const [[r]] = await pool.query('SELECT * FROM fid_reglas_sellos WHERE id = ? AND activa = 1', [reglaId]);
+  const [[r]] = await pool.query('SELECT * FROM fid_reglas_sellos WHERE id = ? AND activa = 1 AND empresa_id = ?', [reglaId, await empresa()]);
   if (!c || !r) throw invalida('La regla de sellos no existe.', 404);
   if (!(await esSocio(c.id))) throw invalida('El cliente no es socio activo.', 409);
   if ((await saldoSellos(c.id, r.id)) < r.sellos_para_premio) throw invalida('El socio no alcanzó los sellos del premio.', 409);
@@ -181,10 +195,10 @@ const premio = async (clienteId, reglaId) => {
 };
 const canjearSellos = async (conn, { clienteId, reglaId, ventaId, idOperacion }) => {
   const c = await Clientes.resolver(clienteId);
-  const [[r]] = await conn.query('SELECT * FROM fid_reglas_sellos WHERE id = ?', [reglaId]);
+  const [[r]] = await conn.query('SELECT * FROM fid_reglas_sellos WHERE id = ? AND empresa_id = ?', [reglaId, await empresa()]);
   if (!c || !r) throw new M.RechazoNegocio('La regla de sellos o el cliente no existen.');
   if ((await saldoSellos(c.id, r.id, conn)) < r.sellos_para_premio) throw new M.RechazoNegocio('El socio no tiene los sellos del premio.');
-  await conn.query("INSERT INTO fid_movimientos (cliente_id, tipo, movimiento, cantidad, regla_id, venta_id_global, id_operacion, motivo) VALUES (?, 'sellos', 'canje', ?, ?, ?, ?, 'Premio de sellos')", [c.id, -r.sellos_para_premio, r.id, ventaId, idOperacion]);
+  await conn.query("INSERT INTO fid_movimientos (empresa_id, cliente_id, tipo, movimiento, cantidad, regla_id, venta_id_global, id_operacion, motivo) VALUES (?, ?, 'sellos', 'canje', ?, ?, ?, ?, 'Premio de sellos')", [r.empresa_id, c.id, -r.sellos_para_premio, r.id, ventaId, idOperacion]);
   return { canjeado: r.sellos_para_premio };
 };
 const ajustar = async (clienteId, { tipo, cantidad, regla_id: reglaId = null, motivo }, { userId = null } = {}) => {
@@ -192,7 +206,8 @@ const ajustar = async (clienteId, { tipo, cantidad, regla_id: reglaId = null, mo
   if (!String(motivo ?? '').trim()) throw invalida('Ajustar un saldo exige el motivo.');
   const c = await Clientes.resolver(clienteId);
   if (!c || !(await esSocio(c.id))) throw invalida('El cliente no es socio activo.', 409);
-  await pool.query("INSERT INTO fid_movimientos (cliente_id, tipo, movimiento, cantidad, regla_id, motivo, user_id) VALUES (?, ?, 'ajuste', ?, ?, ?, ?)", [c.id, tipo, Number(cantidad), reglaId, String(motivo).trim().slice(0, 255), userId]);
+  if (reglaId && !(await reglas()).some((r) => r.id === Number(reglaId))) throw invalida('La regla de sellos no existe.', 404);
+  await pool.query("INSERT INTO fid_movimientos (empresa_id, cliente_id, tipo, movimiento, cantidad, regla_id, motivo, user_id) VALUES (?, ?, ?, 'ajuste', ?, ?, ?, ?)", [await empresa(), c.id, tipo, Number(cantidad), reglaId, String(motivo).trim().slice(0, 255), userId]);
   return socio(c.id);
 };
 
@@ -210,8 +225,8 @@ const emitir = async (conn, { tipo, codigo, clienteId = null, importe, ventaId =
   if (codigo && !String(codigo).startsWith(`${inst}-`)) throw new M.RechazoNegocio(`El código ${codigo} no es de esta instancia (${inst}).`);
   if ((await conn.query('SELECT 1 FROM fid_instrumentos WHERE codigo = ?', [cod]))[0].length) throw new M.RechazoNegocio(`El código ${cod} ya existe.`); // RF29: si ya existe, rechaza
   const vence = await vencimientoDe(tipo);
-  const [r] = await conn.query('INSERT INTO fid_instrumentos (codigo, tipo, cliente_id, importe_inicial, vence_en, instancia, venta_id_global, devolucion_id, nc_id, importe_devuelto, ultima_actividad) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-    [cod, tipo, cliente?.id ?? null, imp, vence, inst, ventaId, devolucionId, ncId, importeDevuelto, hoy()]);
+  const [r] = await conn.query('INSERT INTO fid_instrumentos (empresa_id, codigo, tipo, cliente_id, importe_inicial, vence_en, instancia, venta_id_global, devolucion_id, nc_id, importe_devuelto, ultima_actividad) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    [await empresa(), cod, tipo, cliente?.id ?? null, imp, vence, inst, ventaId, devolucionId, ncId, importeDevuelto, hoy()]);
   await conn.query("INSERT INTO fid_instrumento_movs (instrumento_id, movimiento, importe, venta_id_global, id_operacion, motivo, user_id) VALUES (?, 'emision', ?, ?, ?, ?, ?)", [r.insertId, imp, ventaId, idOperacion, motivo, userId]);
   // La gift card es una deuda hasta su canje (Contable RF25). El vale de una devolución ya nace en la nota de crédito, por su forma de pago, y no se informa dos veces.
   if (tipo === 'gift_card') await M.publicar(conn, { origen: 'clientes', destino: 'contable', tipo: 'pasivo_instrumento', docTipo: 'instrumento', docIdGlobal: cod,
@@ -222,24 +237,25 @@ const detalleInstrumento = async (i) => ({ id: i.id, codigo: i.codigo, tipo: i.t
 // Consulta de saldo y vencimiento por código (QR) o por documento del cliente (RF23). Un código con mensaje de emisión todavía sin procesar figura «pendiente de activación».
 const consultar = async ({ codigo, q }) => {
   if (codigo) {
-    const [[i]] = await pool.query('SELECT * FROM fid_instrumentos WHERE codigo = ?', [codigo]);
+    const [[i]] = await pool.query('SELECT * FROM fid_instrumentos WHERE codigo = ? AND empresa_id = ?', [codigo, await empresa()]);
     if (i) return [await detalleInstrumento(i)];
-    const [[pend]] = await pool.query("SELECT 1 AS si FROM mensajes_integracion WHERE modulo_destino = 'clientes' AND tipo = 'emision_gift_card' AND estado <> 'confirmado' AND contenido LIKE ? LIMIT 1", [`%${String(codigo).replace(/[%_]/g, '')}%`]);
+    const [[pend]] = await pool.query("SELECT 1 AS si FROM mensajes_integracion WHERE modulo_destino = 'clientes' AND tipo = 'emision_gift_card' AND estado <> 'confirmado' AND sucursal_id IN (SELECT id FROM sucursales WHERE empresa_id = ?) AND contenido LIKE ? LIMIT 1", [await empresa(), `%${String(codigo).replace(/[%_]/g, '')}%`]);
     if (pend) return [{ codigo, estado: 'pendiente_de_activacion', saldo: 0 }];
     throw invalida('No hay un instrumento con ese código.', 404);
   }
   const clientes = await Clientes.buscar(q);
   const out = [];
-  for (const c of clientes) for (const i of (await pool.query('SELECT * FROM fid_instrumentos WHERE cliente_id = ?', [c.id]))[0]) out.push(await detalleInstrumento(i));
+  const e = await empresa();
+  for (const c of clientes) for (const i of (await pool.query('SELECT * FROM fid_instrumentos WHERE cliente_id = ? AND empresa_id = ?', [c.id, e]))[0]) out.push(await detalleInstrumento(i));
   return out;
 };
 const instrumentos = async ({ tipo, estado, devolucion_id: dev, cliente_id: cli } = {}) => {
-  const donde = [], p = [];
+  const donde = ['empresa_id = ?'], p = [await empresa()];
   if (tipo) { donde.push('tipo = ?'); p.push(tipo); }
   if (estado) { donde.push('estado = ?'); p.push(estado); }
   if (dev) { donde.push('devolucion_id = ?'); p.push(dev); }
   if (cli) { donde.push('cliente_id = ?'); p.push(Number(cli)); }
-  const filas = (await pool.query(`SELECT * FROM fid_instrumentos ${donde.length ? `WHERE ${donde.join(' AND ')}` : ''} ORDER BY id DESC LIMIT 300`, p))[0];
+  const filas = (await pool.query(`SELECT * FROM fid_instrumentos WHERE ${donde.join(' AND ')} ORDER BY id DESC LIMIT 300`, p))[0];
   return Promise.all(filas.map(detalleInstrumento));
 };
 // Saldo a favor (monedero): recarga o bonificación a un cliente identificado.
@@ -256,26 +272,29 @@ const recargarSaldo = async ({ cliente_id: clienteId, importe, motivo }, { userI
   } catch (err) { await conn.rollback(); if (err instanceof M.RechazoNegocio) throw invalida(err.message); throw err; } finally { conn.release(); }
 };
 const mover = async (id, movimiento, importe, { motivo, userId = null, ventaId = null }) => pool.query('INSERT INTO fid_instrumento_movs (instrumento_id, movimiento, importe, venta_id_global, id_operacion, motivo, user_id) VALUES (?, ?, ?, ?, ?, ?, ?)', [id, movimiento, importe, ventaId, `${movimiento}:${id}:${crypto.randomUUID()}`, motivo, userId]);
+const instrumentoDe = async (id) => {
+  const [[i]] = await pool.query('SELECT * FROM fid_instrumentos WHERE id = ? AND empresa_id = ?', [id, await empresa()]);
+  if (!i) throw invalida('Instrumento no encontrado.', 404);
+  return i;
+};
 const anular = async (id, { motivo }, { userId = null } = {}) => {
   if (!String(motivo ?? '').trim()) throw invalida('Anular un instrumento exige el motivo.');
-  const [[i]] = await pool.query('SELECT * FROM fid_instrumentos WHERE id = ?', [id]);
-  if (!i) throw invalida('Instrumento no encontrado.', 404);
+  const i = await instrumentoDe(id);
   if (i.estado === 'anulado') throw invalida('El instrumento ya está anulado.', 409);
   const saldo = await saldoDe(id);
   if (saldo > 0) await mover(id, 'anulacion', -saldo, { motivo: String(motivo).trim().slice(0, 255), userId });
   await pool.query("UPDATE fid_instrumentos SET estado = 'anulado' WHERE id = ?", [id]);
-  return detalleInstrumento((await pool.query('SELECT * FROM fid_instrumentos WHERE id = ?', [id]))[0][0]);
+  return detalleInstrumento(await instrumentoDe(id));
 };
 // Un saldo vencido no se canjea, queda registrado como movimiento y no se borra; reactivarlo exige permiso y motivo (RN27).
 const reactivar = async (id, { motivo, dias = null }, { userId = null } = {}) => {
   if (!String(motivo ?? '').trim()) throw invalida('Reactivar un saldo vencido exige el motivo.');
-  const [[i]] = await pool.query('SELECT * FROM fid_instrumentos WHERE id = ?', [id]);
-  if (!i) throw invalida('Instrumento no encontrado.', 404);
+  const i = await instrumentoDe(id);
   if (i.estado !== 'vencido') throw invalida('Solo se reactiva un instrumento vencido.', 409);
   const [[v]] = await pool.query("SELECT COALESCE(SUM(-importe), 0) AS venc FROM fid_instrumento_movs WHERE instrumento_id = ? AND movimiento = 'vencimiento'", [id]);
   if (Number(v.venc) > 0) await mover(id, 'reactivacion', Number(v.venc), { motivo: String(motivo).trim().slice(0, 255), userId });
   await pool.query("UPDATE fid_instrumentos SET estado = 'vigente', vence_en = ?, avisado_vencimiento = 0, ultima_actividad = ? WHERE id = ?", [dias ? sumarDias(hoy(), dias) : null, hoy(), id]);
-  return detalleInstrumento((await pool.query('SELECT * FROM fid_instrumentos WHERE id = ?', [id]))[0][0]);
+  return detalleInstrumento(await instrumentoDe(id));
 };
 
 // ---------- Emisiones que piden otros módulos (RF29) ----------
@@ -325,7 +344,7 @@ const retener = async ({ codigo, cliente_id: clienteId, importe, idSolicitud, re
     const id = `RS-${crypto.randomUUID()}`;
     const vence = Date.now() + minutos * 60000;
     if (codigo) {
-      const [[i]] = await conn.query('SELECT * FROM fid_instrumentos WHERE codigo = ? FOR UPDATE', [codigo]); // atómico por instrumento (EX16)
+      const [[i]] = await conn.query('SELECT * FROM fid_instrumentos WHERE codigo = ? AND empresa_id = ? FOR UPDATE', [codigo, await empresa()]); // atómico por instrumento (EX16)
       if (!i) { await conn.rollback(); const inst = String(codigo).split('-')[0]; return { estado: 'rechazada', motivo: `El instrumento no existe en esta instancia${inst ? ` (el código parece de ${inst})` : ''}.`, codigo: 'OTRA_SUCURSAL' }; }
       if (i.instancia !== (await instancia(conn))) { await conn.rollback(); return { estado: 'rechazada', motivo: `Instrumento emitido por otra sucursal (${i.instancia}).` }; }
       if (reemplazaA) await conn.query("UPDATE fid_retenciones SET estado = 'liberada' WHERE id_retencion = ? AND estado = 'vigente'", [reemplazaA]);
@@ -335,7 +354,7 @@ const retener = async ({ codigo, cliente_id: clienteId, importe, idSolicitud, re
       const [[{ ret }]] = await conn.query("SELECT COALESCE(SUM(importe), 0) AS ret FROM fid_retenciones WHERE instrumento_id = ? AND estado = 'vigente' AND vence_ms > ?", [i.id, Date.now()]);
       const disponible = num(saldo - Number(ret));
       if (imp > disponible) { await conn.commit(); return { estado: 'saldo_insuficiente', saldo_actual: disponible }; } // la segunda terminal recibe el saldo restante (EX16)
-      await conn.query("INSERT INTO fid_retenciones (id_retencion, tipo, instrumento_id, importe, id_solicitud, reemplaza_a, vence_ms, created_ms) VALUES (?, 'instrumento', ?, ?, ?, ?, ?, ?)", [id, i.id, imp, idSolicitud, reemplazaA, vence, Date.now()]);
+      await conn.query("INSERT INTO fid_retenciones (empresa_id, id_retencion, tipo, instrumento_id, importe, id_solicitud, reemplaza_a, vence_ms, created_ms) VALUES (?, ?, 'instrumento', ?, ?, ?, ?, ?, ?)", [i.empresa_id, id, i.id, imp, idSolicitud, reemplazaA, vence, Date.now()]);
       await conn.commit();
       return { estado: 'retenida', id_retencion: id, vence_ms: vence, saldo_restante: num(disponible - imp) };
     }
@@ -346,17 +365,17 @@ const retener = async ({ codigo, cliente_id: clienteId, importe, idSolicitud, re
     if (reemplazaA) await conn.query("UPDATE fid_retenciones SET estado = 'liberada' WHERE id_retencion = ? AND estado = 'vigente'", [reemplazaA]);
     const p = await programa();
     const puntosNec = Math.ceil(imp / Number(p.valor_punto));
-    const [[{ ret }]] = await conn.query("SELECT COALESCE(SUM(puntos), 0) AS ret FROM fid_retenciones WHERE cliente_id = ? AND tipo = 'puntos' AND estado = 'vigente' AND vence_ms > ?", [c.id, Date.now()]);
+    const [[{ ret }]] = await conn.query("SELECT COALESCE(SUM(puntos), 0) AS ret FROM fid_retenciones WHERE cliente_id = ? AND empresa_id = ? AND tipo = 'puntos' AND estado = 'vigente' AND vence_ms > ?", [c.id, p.empresa_id, Date.now()]);
     const disponible = num((await saldoPuntos(c.id, conn)) - Number(ret));
     if (puntosNec > disponible) { await conn.commit(); return { estado: 'saldo_insuficiente', saldo_actual: num(disponible * Number(p.valor_punto)), puntos_disponibles: disponible }; }
-    await conn.query("INSERT INTO fid_retenciones (id_retencion, tipo, cliente_id, importe, puntos, id_solicitud, reemplaza_a, vence_ms, created_ms) VALUES (?, 'puntos', ?, ?, ?, ?, ?, ?, ?)", [id, c.id, imp, puntosNec, idSolicitud, reemplazaA, vence, Date.now()]);
+    await conn.query("INSERT INTO fid_retenciones (empresa_id, id_retencion, tipo, cliente_id, importe, puntos, id_solicitud, reemplaza_a, vence_ms, created_ms) VALUES (?, ?, 'puntos', ?, ?, ?, ?, ?, ?, ?)", [p.empresa_id, id, c.id, imp, puntosNec, idSolicitud, reemplazaA, vence, Date.now()]);
     await conn.commit();
     return { estado: 'retenida', id_retencion: id, vence_ms: vence, puntos: puntosNec };
   } catch (err) { await conn.rollback().catch(() => {}); throw err; } finally { conn.release(); }
 };
-const liberar = async (idRetencion) => (await pool.query("UPDATE fid_retenciones SET estado = 'liberada' WHERE id_retencion = ? AND estado = 'vigente'", [idRetencion]))[0].affectedRows;
+const liberar = async (idRetencion) => (await pool.query("UPDATE fid_retenciones SET estado = 'liberada' WHERE id_retencion = ? AND estado = 'vigente' AND empresa_id = ?", [idRetencion, await empresa()]))[0].affectedRows;
 const renovar = async (idRetencion) => {
-  const [[r]] = await pool.query('SELECT * FROM fid_retenciones WHERE id_retencion = ?', [idRetencion]);
+  const [[r]] = await pool.query('SELECT * FROM fid_retenciones WHERE id_retencion = ? AND empresa_id = ?', [idRetencion, await empresa()]);
   if (!r) throw invalida('Retención no encontrada.', 404);
   if (r.estado !== 'vigente' || Number(r.vence_ms) <= Date.now()) throw invalida('La retención ya no está vigente: pedí una nueva.', 409, { codigo: 'RESERVA_VENCIDA' });
   if (r.renovaciones >= 3) throw invalida('La retención ya se renovó 3 veces.', 409);
@@ -368,7 +387,7 @@ const renovar = async (idRetencion) => {
 // saldo sigue disponible; si no, se rechaza con el motivo «reserva vencida» (EX34). Nunca excede el saldo ni el total de la venta (RN25).
 const consumir = async (conn, c, ctx) => {
   conFuncion(ctx);
-  const [[r]] = await conn.query('SELECT * FROM fid_retenciones WHERE id_retencion = ? FOR UPDATE', [c.id_retencion]);
+  const [[r]] = await conn.query('SELECT * FROM fid_retenciones WHERE id_retencion = ? AND empresa_id = ? FOR UPDATE', [c.id_retencion, await empresa()]);
   if (!r) throw new M.RechazoNegocio('La retención no existe.');
   if (r.estado === 'consumida') return { ya_consumida: true };
   if (r.estado === 'liberada') throw new M.RechazoNegocio('La retención fue liberada: reserva vencida.');
@@ -385,7 +404,7 @@ const consumir = async (conn, c, ctx) => {
   } else {
     const saldo = await saldoPuntos(r.cliente_id, conn);
     if (Number(r.puntos) > saldo) throw new M.RechazoNegocio(vencida ? 'reserva vencida' : 'Puntos insuficientes.');
-    await conn.query("INSERT INTO fid_movimientos (cliente_id, tipo, movimiento, cantidad, venta_id_global, id_operacion, motivo) VALUES (?, 'puntos', 'canje', ?, ?, ?, 'Canje en venta')", [r.cliente_id, -r.puntos, c.venta_id_global, ctx.idOperacion]);
+    await conn.query("INSERT INTO fid_movimientos (empresa_id, cliente_id, tipo, movimiento, cantidad, venta_id_global, id_operacion, motivo) VALUES (?, ?, 'puntos', 'canje', ?, ?, ?, 'Canje en venta')", [r.empresa_id, r.cliente_id, -r.puntos, c.venta_id_global, ctx.idOperacion]);
   }
   await conn.query("UPDATE fid_retenciones SET estado = 'consumida' WHERE id_retencion = ?", [r.id_retencion]);
   return { consumida: true, reretenida: vencida };
@@ -395,7 +414,7 @@ const consumir = async (conn, c, ctx) => {
 const vencer = async () => {
   const p = await programa();
   const h = hoy();
-  const [vencidos] = await pool.query("SELECT * FROM fid_instrumentos WHERE estado = 'vigente' AND vence_en IS NOT NULL AND vence_en < ?", [h]);
+  const [vencidos] = await pool.query("SELECT * FROM fid_instrumentos WHERE empresa_id = ? AND estado = 'vigente' AND vence_en IS NOT NULL AND vence_en < ?", [p.empresa_id, h]);
   for (const i of vencidos) {
     const saldo = await saldoDe(i.id);
     if (saldo > 0) await mover(i.id, 'vencimiento', -saldo, { motivo: 'Vencimiento' });
@@ -410,7 +429,7 @@ const vencer = async () => {
       } catch { await cx.rollback().catch(() => {}); } finally { cx.release(); }
     }
   }
-  const [prox] = await pool.query("SELECT * FROM fid_instrumentos WHERE estado = 'vigente' AND vence_en IS NOT NULL AND avisado_vencimiento = 0 AND vence_en <= ?", [sumarDias(h, p.aviso_dias)]);
+  const [prox] = await pool.query("SELECT * FROM fid_instrumentos WHERE empresa_id = ? AND estado = 'vigente' AND vence_en IS NOT NULL AND avisado_vencimiento = 0 AND vence_en <= ?", [p.empresa_id, sumarDias(h, p.aviso_dias)]);
   let avisados = 0;
   for (const i of prox) {
     if (!(await saldoDe(i.id))) continue;
@@ -428,13 +447,14 @@ const vencer = async () => {
 // ---------- Informes (RF24) ----------
 const informes = async ({ desde, hasta, dias = 30 } = {}) => {
   const d = desde ? `${desde} 00:00:00` : '1970-01-01', h = hasta ? `${hasta} 23:59:59` : '2999-12-31';
-  const [porTipo] = await pool.query(`SELECT i.tipo, i.estado, COUNT(*) AS cantidad, COALESCE(SUM(s.saldo), 0) AS saldo FROM fid_instrumentos i LEFT JOIN (SELECT instrumento_id, SUM(importe) AS saldo FROM fid_instrumento_movs GROUP BY instrumento_id) s ON s.instrumento_id = i.id GROUP BY i.tipo, i.estado`);
-  const [mov] = await pool.query('SELECT movimiento, COUNT(*) AS cantidad, SUM(importe) AS importe FROM fid_instrumento_movs WHERE created_at >= ? AND created_at <= ? GROUP BY movimiento', [d, h]);
-  const [prox] = await pool.query("SELECT i.id, i.codigo, i.tipo, i.vence_en FROM fid_instrumentos i WHERE i.estado = 'vigente' AND i.vence_en IS NOT NULL AND i.vence_en <= ? ORDER BY i.vence_en", [sumarDias(hoy(), Number(dias))]);
+  const e = await empresa();
+  const [porTipo] = await pool.query(`SELECT i.tipo, i.estado, COUNT(*) AS cantidad, COALESCE(SUM(s.saldo), 0) AS saldo FROM fid_instrumentos i LEFT JOIN (SELECT instrumento_id, SUM(importe) AS saldo FROM fid_instrumento_movs GROUP BY instrumento_id) s ON s.instrumento_id = i.id WHERE i.empresa_id = ? GROUP BY i.tipo, i.estado`, [e]);
+  const [mov] = await pool.query('SELECT m.movimiento, COUNT(*) AS cantidad, SUM(m.importe) AS importe FROM fid_instrumento_movs m JOIN fid_instrumentos i ON i.id = m.instrumento_id WHERE i.empresa_id = ? AND m.created_at >= ? AND m.created_at <= ? GROUP BY m.movimiento', [e, d, h]);
+  const [prox] = await pool.query("SELECT i.id, i.codigo, i.tipo, i.vence_en FROM fid_instrumentos i WHERE i.empresa_id = ? AND i.estado = 'vigente' AND i.vence_en IS NOT NULL AND i.vence_en <= ? ORDER BY i.vence_en", [e, sumarDias(hoy(), Number(dias))]);
   const proximos = [];
   for (const i of prox) proximos.push({ ...i, vence_en: iso(i.vence_en), saldo: await saldoDe(i.id) });
-  const [[pts]] = await pool.query("SELECT COALESCE(SUM(cantidad), 0) AS puntos FROM fid_movimientos WHERE tipo = 'puntos'");
-  const [negativos] = await pool.query("SELECT cliente_id, tipo, SUM(cantidad) AS saldo FROM fid_movimientos GROUP BY cliente_id, tipo, regla_id HAVING saldo < 0");
+  const [[pts]] = await pool.query("SELECT COALESCE(SUM(cantidad), 0) AS puntos FROM fid_movimientos WHERE tipo = 'puntos' AND empresa_id = ?", [e]);
+  const [negativos] = await pool.query("SELECT cliente_id, tipo, SUM(cantidad) AS saldo FROM fid_movimientos WHERE empresa_id = ? GROUP BY cliente_id, tipo, regla_id HAVING saldo < 0", [e]);
   const p = await programa();
   const vigentes = porTipo.filter((x) => x.estado === 'vigente');
   return {

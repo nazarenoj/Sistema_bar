@@ -8,7 +8,7 @@ const { iniciarApp } = require('./ayudas');
 
 let api, pool, cerrar, token, Caea, wsfe, Modulos, n = 0;
 let ultimo = 0, llamadasCAE = 0, llamadasUltimo = 0, informes = [], fallaInforme = false, sinMov = [];
-const dia = (delta) => new Date(Date.now() + delta * 86400000).toISOString().slice(0, 10);
+const dia = (delta) => new Date(Date.now() + delta * 86400000).toLocaleDateString('en-CA');
 
 before(async () => {
   ({ api, pool, cerrar } = await iniciarApp());

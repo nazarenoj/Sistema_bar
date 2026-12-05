@@ -6,7 +6,7 @@ const { requierePermiso } = require('../middleware/requierePermiso');
 const { auditar } = require('../utils/auditar');
 
 // Fidelización, gift cards, saldo a favor y vales (Clientes y CC RF22 a RF24, RF31). Configurar el programa, ajustar saldos, anular y reactivar instrumentos requieren
-// permiso y quedan auditados con usuario, fecha y motivo (RN28). Los saldos pertenecen a esta instancia (RN26).
+// permiso y quedan auditados con usuario, fecha y motivo (RN28). El programa y los saldos son de la empresa (CUIT) y valen en todas sus sucursales.
 const router = Router();
 router.use(requiereModulo('clientes'), requiereFuncion('CLI-FIDEL'));
 const VER = requierePermiso('clientes.ver');
@@ -23,7 +23,7 @@ const manejar = (fn) => async (req, res, next) => {
 router.get('/programa', VER, manejar(async (req, res) => res.json({ ...(await F.programa()), vigente: await F.vigente(), reglas: await F.reglas() })));
 router.put('/programa', CONFIGURAR, manejar(async (req, res) => {
   const p = await F.configurarPrograma(req.body);
-  await auditar(req, { modulo: 'clientes', accion: 'programa_fidelizacion', entidad: 'programa', entidad_id: '1', detalle: `estado ${p.estado}` });
+  await auditar(req, { modulo: 'clientes', accion: 'programa_fidelizacion', entidad: 'programa', entidad_id: String(p.id), detalle: `estado ${p.estado}` });
   res.json(p);
 }));
 router.post('/reglas', CONFIGURAR, manejar(async (req, res) => {

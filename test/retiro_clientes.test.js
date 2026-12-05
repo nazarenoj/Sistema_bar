@@ -32,7 +32,7 @@ const alcance = (t = token, formato = '') => api('GET', `/api/clientes-informes/
 test('Clientes.RF30: el alcance de un retiro de lote completa el contacto de los clientes identificados y deja sin contacto las ventas anónimas', async () => {
   const harina = (await api('POST', '/api/insumos', { token, body: { nombre: 'Harina T', unidad: 'kg' } })).json;
   await api('PUT', `/api/lotes/configuracion/insumo/${harina.id}`, { token, body: { controla_lote: true } });
-  await api('POST', '/api/stock/ingresos', { token, body: { motivo: 'compra', proveedor: 'Molino SA', lineas: [{ item: { tipo: 'insumo', id: harina.id }, cantidad: 50, costo_unitario: 10, lote: { codigo: 'H1', fecha_vencimiento: new Date(Date.now() + 60 * 86400000).toISOString().slice(0, 10) } }] } });
+  await api('POST', '/api/stock/ingresos', { token, body: { motivo: 'compra', proveedor: 'Molino SA', lineas: [{ item: { tipo: 'insumo', id: harina.id }, cantidad: 50, costo_unitario: 10, lote: { codigo: 'H1', fecha_vencimiento: new Date(Date.now() + 60 * 86400000).toLocaleDateString('en-CA') } }] } });
   masa = (await api('POST', '/api/productos', { token, body: { nombre: 'Masa T', precio: 100, tipo: 'elaborado' } })).json;
   await api('PUT', `/api/recetas/${masa.id}`, { token, body: { lineas: [{ insumo_id: harina.id, cantidad_consumida: 0.5 }] } });
   await api('PUT', `/api/produccion/ficha/${masa.id}`, { token, body: { modo_produccion: 'previa' } });

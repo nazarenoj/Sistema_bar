@@ -39,7 +39,7 @@ router.put('/rubros/:id', CONFIG, manejar(async (req, res) => res.json(await Pro
 router.get('/config', VER, manejar(async (req, res) => res.json(await Proveedores.config())));
 router.put('/config', CONFIG, manejar(async (req, res) => {
   const c = await Proveedores.actualizarConfig(req.body);
-  await auditar(req, { modulo: 'compras', accion: 'cambio_configuracion', entidad: 'cmp_config', entidad_id: '1', detalle: JSON.stringify(c) });
+  await auditar(req, { modulo: 'compras', accion: 'cambio_configuracion', entidad: 'cmp_config', entidad_id: String(await require('../sucursales/contexto').empresaId()), detalle: JSON.stringify(c) });
   res.json(c);
 }));
 

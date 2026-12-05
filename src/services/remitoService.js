@@ -68,7 +68,7 @@ const emitir = async (d, { userId = null, idSolicitud = null, autorizar = null }
       [await Sucursal.id(), id, numero, d.cliente_id ?? null, total, JSON.stringify(ls), credito ? 1 : 0, credito?.reservaId ?? null, credito?.contingencia ? 1 : 0, idSolicitud, userId]);
     await Venta.publicarDescuento(conn, { docTipo: 'remito', docIdGlobal: id, items, userId, solicitud: idSolicitud, noFiscal: true, idCompromiso }); // el stock se descuenta con el remito
     if (credito) await Mensajeria.publicar(conn, { origen: 'ventas', destino: 'clientes', tipo: 'remito_emitido', docTipo: 'remito', docIdGlobal: id, userId, solicitud: idSolicitud,
-      contenido: { cliente_id: credito.clienteId, moneda: credito.moneda, importe: credito.importe, remito_id_global: id, fecha: new Date().toISOString().slice(0, 10), reserva_id: credito.reservaId, contingencia: credito.contingencia, concepto: `Remito N° ${numero}` } });
+      contenido: { cliente_id: credito.clienteId, moneda: credito.moneda, importe: credito.importe, remito_id_global: id, fecha: new Date().toLocaleDateString('en-CA'), reserva_id: credito.reservaId, contingencia: credito.contingencia, concepto: `Remito N° ${numero}` } });
     // Un remito asignado a una cuenta es deuda, no venta: Contable lo registra contra «Remitos a facturar» (RF24); sin cuenta no se informa (RF26).
     if (credito && await Funciones.estaActiva('VEN-CC', conn)) await Mensajeria.publicar(conn, { origen: 'ventas', destino: 'contable', tipo: 'remito_emitido', docTipo: 'remito', docIdGlobal: id, userId, solicitud: idSolicitud,
       contenido: { remito_id_global: id, importe: credito.importePesos ?? credito.importe, fecha_ms: Date.now() } });
@@ -160,7 +160,7 @@ const facturar = async ({ cliente_id: clienteId, remitos: ids, aceptar_diferenci
     await conn.query("UPDATE remitos SET facturacion = 'facturado', factura_agrupada_id = ? WHERE id IN (?)", [f.insertId, validos.map((r) => r.id)]);
     // El evento lleva cada remito que cancela; no incluye stock ni cobro (ya ocurrieron con el remito, RN73). Clientes reemplaza el saldo de los remitos por el de la factura.
     await Mensajeria.publicar(conn, { origen: 'ventas', destino: 'clientes', tipo: 'remitos_facturados', docTipo: 'factura_remitos', docIdGlobal: id, userId, solicitud: idSolicitud,
-      contenido: { cliente_id: cli.id, factura_id_global: id, importe: total, fecha: new Date().toISOString().slice(0, 10), remitos: detalle.map((d) => ({ remito_id_global: d.remito, importe_remito: d.importe_remito, importe_facturado: d.importe_a_facturar })) } });
+      contenido: { cliente_id: cli.id, factura_id_global: id, importe: total, fecha: new Date().toLocaleDateString('en-CA'), remitos: detalle.map((d) => ({ remito_id_global: d.remito, importe_remito: d.importe_remito, importe_facturado: d.importe_a_facturar })) } });
     // Contable reconoce la venta y el IVA al emitirse la factura que cancela los remitos (RF24, RN35): el importe facturado se reparte entre las líneas de los remitos según su alícuota.
     if (await Funciones.estaActiva('VEN-CC', conn)) {
       const lineas = validos.flatMap((rm) => JSON.parse(rm.detalle));

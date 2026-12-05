@@ -3,7 +3,7 @@
 Paso a un servidor y una base por cliente (ver `CLAUDE.md`). La lista que vale es
 `src/sucursales/tablas.js`; la prueba `test/sucursales_tablas.test.js` falla si aparece una tabla sin
 declarar. Hoy son 289. Están hechas la Etapa 0 (esta clasificación), la 1 (cimientos), la 2 (ventas y
-facturación), la 3 (stock) y la 4 (financiero).
+facturación), la 3 (stock), la 4 (financiero) y la 5 (clientes y compras).
 
 ## Criterios aplicados
 
@@ -62,6 +62,15 @@ Dados por aceptados al empezar la Etapa 1; los de stock, cajas y compras se pued
 - Tienen empresa: configuración (una fila por CUIT), cheques, operaciones en divisas, vencimientos externos y
   comisiones y liquidaciones de plataformas. Categorías de gasto, monedas y formas de pago siguen compartidas.
 - Con el rol en una sola sucursal no se ven las cuentas de la empresa ni se paga con ellas.
+
+## Qué dejó la Etapa 5
+
+- La ficha de clientes y la de proveedores siguen siendo una sola.
+- Tienen empresa: cuentas corrientes (una por cliente, CUIT y moneda), programa de puntos, instrumentos y reglas,
+  comprobantes de compra, anticipos, órdenes de pago, listas de proveedor, costos de reposición, retenciones,
+  períodos de IVA, numeración y configuración de Compras.
+- Tienen sucursal: recibos, movimientos de cuenta corriente, pedidos y devoluciones a proveedor y el vínculo de
+  una factura con el ingreso a stock.
 
 ### Compartidas por todo el cliente
 

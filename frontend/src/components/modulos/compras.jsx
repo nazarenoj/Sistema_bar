@@ -176,7 +176,7 @@ const TABS = [
     { id: 'periodos-iva', titulo: 'Períodos de IVA', ruta: `${B}/periodos-iva`, permiso: 'compras.comprobantes.ver',
       crear: { titulo: 'Cerrar período', ruta: (v) => `${B}/periodos-iva/${v.periodo}/cerrar`, permiso: 'compras.periodos.cerrar', campos: [{ k: 'periodo', etiqueta: 'Período (AAAA-MM)', requerido: true }], mensaje: 'Período cerrado.' } },
     { id: 'devoluciones', titulo: 'Devoluciones', ruta: `${B}/devoluciones`, permiso: 'compras.devoluciones.ver' },
-    { id: 'informes', titulo: 'Informes', ruta: `${B}/informes`, permiso: 'compras.informes.ver',
+    { id: 'informes', titulo: 'Informes', ruta: `${B}/informes`, permiso: 'compras.informes.ver', filas: (d) => [d].flat().filter(Boolean).map((tipo) => ({ tipo })), // la API devuelve solo los nombres
       ver: { titulo: 'Informe', ruta: (f) => `${B}/informes/${f.tipo ?? f.id}` },
       acciones: ['xlsx', 'csv', 'pdf'].map((x) => ({ titulo: x.toUpperCase(), descarga: (f) => ({ ruta: `${B}/informes/${f.tipo ?? f.id}?formato=${x}`, nombre: `${f.tipo ?? f.id}.${x}` }) })) },
     { id: 'config', titulo: 'Configuración', ruta: `${B}/config`, permiso: 'compras.proveedores.ver' },

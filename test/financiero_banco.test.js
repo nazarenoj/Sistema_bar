@@ -18,7 +18,7 @@ before(async () => {
 });
 after(async () => { await cerrar(); });
 
-const hoyMas = (d) => new Date(Date.now() + d * 86400000).toISOString().slice(0, 10);
+const hoyMas = (d) => new Date(Date.now() + d * 86400000).toLocaleDateString('en-CA');
 const cheque = (b, t = gerente) => api('POST', '/api/financiero/cheques', { token: t.token, body: { origen: 'tercero', tipo: 'fisico', banco: 'Galicia', numero: String(100000 + ++k), cuit_librador: '30711111111', importe: 5000, fecha_pago: hoyMas(0), ...b } });
 const op = (id, nombre, body = {}, t = gerente) => api('POST', `/api/financiero/cheques/${id}/${nombre}`, { token: t.token, body });
 const saldo = async (id = banco.id) => (await api('GET', `/api/financiero/cuentas/${id}`, { token: adm.token })).json.saldo;

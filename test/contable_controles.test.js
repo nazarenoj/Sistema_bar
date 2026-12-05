@@ -58,7 +58,7 @@ test('Contable.EX12: no se registra un segundo asiento de apertura ni se cambia 
   const otra = await api('POST', '/api/contable/apertura', { ...g(), headers: sol(), body: { lineas: [{ cuenta_id: c.clave('caja').id, debe: 1 }, { cuenta_id: c.clave('capital').id, haber: 1 }] } });
   assert.equal(otra.status, 409);
   assert.equal(otra.json.codigo, 'APERTURA_REGISTRADA');
-  const manana = new Date(Date.now() + 86400000).toISOString().slice(0, 10);
+  const manana = new Date(Date.now() + 86400000).toLocaleDateString('en-CA');
   assert.equal((await api('POST', '/api/contable/config/iniciar', { ...g(), body: { fecha_inicio: manana, perfil: 'cafeteria' } })).json.codigo, 'INICIO_FIJO');
   assert.equal((await api('POST', '/api/contable/apertura', { token: c.cajero.token, headers: sol(), body: {} })).status, 403);
 });

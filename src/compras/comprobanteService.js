@@ -9,6 +9,7 @@ const Presentacion = require('../models/presentacionModel');
 const afipConfig = require('../config/afipConfig');
 const { idGlobal } = require('../utils/idGlobal');
 const Proveedores = require('./proveedorService');
+const Sucursal = require('../sucursales/contexto');
 const { invalida, r2, r4, cts, hoy, iso } = require('./comun');
 
 // Comprobantes de compra (Compras RF03, RF18, RN03, RN04, RN08, RN12, RN35). La clave unívoca la arma el servicio de plataforma (Usuarios RF27, llamada n.º 10) antes de guardar: un
@@ -37,7 +38,7 @@ const fechaValida = (f, nombre) => {
 
 const periodoDe = (fecha) => fecha.slice(0, 7);
 const siguientePeriodo = (p) => { const [a, m] = p.split('-').map(Number); return m === 12 ? `${a + 1}-01` : `${a}-${String(m + 1).padStart(2, '0')}`; };
-const cerradoEs = async (p, db = pool) => (await db.query("SELECT 1 FROM cmp_periodos_iva WHERE periodo = ? AND estado = 'cerrado'", [p]))[0].length > 0;
+const cerradoEs = async (p, db = pool) => (await db.query("SELECT 1 FROM cmp_periodos_iva WHERE empresa_id = ? AND periodo = ? AND estado = 'cerrado'", [await Sucursal.empresaId(), p]))[0].length > 0;
 // El período al que se imputa un comprobante: el de su fecha o, si está cerrado, el primer período abierto (EX11).
 const periodoImputable = async (fecha, db = pool) => {
   let p = periodoDe(fecha);
@@ -45,12 +46,12 @@ const periodoImputable = async (fecha, db = pool) => {
   return { periodo: p, desplazado: p !== periodoDe(fecha) };
 };
 const periodos = async () => (await pool.query(
-  `SELECT p.periodo, COALESCE(x.estado, 'abierto') AS estado, p.cantidad, p.total FROM (SELECT periodo_iva AS periodo, COUNT(*) AS cantidad, SUM(CASE WHEN clase = 'NOTA_CREDITO' THEN -total ELSE total END) AS total FROM cmp_comprobantes WHERE estado <> 'anulado' GROUP BY periodo_iva) p
-   LEFT JOIN cmp_periodos_iva x ON x.periodo = p.periodo ORDER BY p.periodo DESC`))[0].map((p) => ({ ...p, cantidad: Number(p.cantidad), total: r2(p.total) }));
+  `SELECT p.periodo, COALESCE(x.estado, 'abierto') AS estado, p.cantidad, p.total FROM (SELECT periodo_iva AS periodo, COUNT(*) AS cantidad, SUM(CASE WHEN clase = 'NOTA_CREDITO' THEN -total ELSE total END) AS total FROM cmp_comprobantes WHERE empresa_id = ? AND estado <> 'anulado' GROUP BY periodo_iva) p
+   LEFT JOIN cmp_periodos_iva x ON x.periodo = p.periodo AND x.empresa_id = ? ORDER BY p.periodo DESC`, Array(2).fill(await Sucursal.empresaId())))[0].map((p) => ({ ...p, cantidad: Number(p.cantidad), total: r2(p.total) }));
 const cerrarPeriodo = async (periodo, userId) => {
   if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(String(periodo))) throw invalida('El período va como AAAA-MM.');
   if (await cerradoEs(periodo)) throw invalida('El período ya está cerrado.', 409);
-  await pool.query("INSERT INTO cmp_periodos_iva (periodo, estado, cerrado_ms, cerrado_por) VALUES (?, 'cerrado', ?, ?) ON DUPLICATE KEY UPDATE estado = 'cerrado', cerrado_ms = VALUES(cerrado_ms), cerrado_por = VALUES(cerrado_por)", [periodo, Date.now(), userId ?? null]);
+  await pool.query("INSERT INTO cmp_periodos_iva (empresa_id, periodo, estado, cerrado_ms, cerrado_por) VALUES (?, ?, 'cerrado', ?, ?) ON DUPLICATE KEY UPDATE estado = 'cerrado', cerrado_ms = VALUES(cerrado_ms), cerrado_por = VALUES(cerrado_por)", [await Sucursal.empresaId(), periodo, Date.now(), userId ?? null]);
   return { periodo, estado: 'cerrado' };
 };
 
@@ -64,7 +65,7 @@ const vista = (c) => ({
   origen: c.origen, periodo_iva: c.periodo_iva, clave: c.clave, observacion: c.observacion, motivo_anulacion: c.motivo_anulacion, ts_ms: Number(c.ts_ms),
 });
 const fila = async (id, db = pool) => {
-  const [[c]] = await db.query('SELECT c.*, p.razon_social AS proveedor, p.cuit FROM cmp_comprobantes c JOIN cmp_proveedores p ON p.id = c.proveedor_id WHERE c.id = ?', [id]);
+  const [[c]] = await db.query('SELECT c.*, p.razon_social AS proveedor, p.cuit FROM cmp_comprobantes c JOIN cmp_proveedores p ON p.id = c.proveedor_id WHERE c.id = ? AND c.empresa_id = ?', [id, await Sucursal.empresaId()]);
   if (!c) throw invalida('Comprobante no encontrado.', 404);
   return c;
 };
@@ -77,14 +78,14 @@ const obtener = async (id) => {
     lineas: lin.map((l) => ({ ...l, cantidad: Number(l.cantidad), factor_aplicado: num2(l.factor_aplicado), precio_unitario: Number(l.precio_unitario), bonificacion_pct: Number(l.bonificacion_pct), importe: Number(l.importe), costo_unidad_base: num2(l.costo_unidad_base) })) };
 };
 const listar = async ({ proveedorId, desde, hasta, clase, estado, periodo, limite = 200 } = {}) => {
-  const w = [], p = [];
+  const w = ['c.empresa_id = ?'], p = [await Sucursal.empresaId()];
   if (proveedorId) { w.push('c.proveedor_id = ?'); p.push(Number(proveedorId)); }
   if (desde) { w.push('c.fecha >= ?'); p.push(desde); }
   if (hasta) { w.push('c.fecha <= ?'); p.push(hasta); }
   if (clase) { w.push('c.clase = ?'); p.push(clase); }
   if (estado) { w.push('c.estado = ?'); p.push(estado); }
   if (periodo) { w.push('c.periodo_iva = ?'); p.push(periodo); }
-  const [filas] = await pool.query(`SELECT c.*, p.razon_social AS proveedor, p.cuit FROM cmp_comprobantes c JOIN cmp_proveedores p ON p.id = c.proveedor_id ${w.length ? `WHERE ${w.join(' AND ')}` : ''} ORDER BY c.fecha DESC, c.id DESC LIMIT ?`, [...p, Math.min(Number(limite) || 200, 1000)]);
+  const [filas] = await pool.query(`SELECT c.*, p.razon_social AS proveedor, p.cuit FROM cmp_comprobantes c JOIN cmp_proveedores p ON p.id = c.proveedor_id WHERE ${w.join(' AND ')} ORDER BY c.fecha DESC, c.id DESC LIMIT ?`, [...p, Math.min(Number(limite) || 200, 1000)]);
   return filas.map(vista);
 };
 
@@ -220,9 +221,9 @@ const registrar = async (d, ctx = {}) => {
     const esperaMercaderia = !borrador && lins.some((l) => l.tipo === 'mercaderia' && l.item_tipo && l.item_id) && ['FACTURA', 'TICKET', 'OTRO'].includes(clase) && (await Modulos.estaInstalado('stock'));
     const estado = borrador ? 'borrador' : (ctx.estado ?? (esperaMercaderia ? 'pendiente_recepcion' : 'registrado'));
     const [r] = await conn.query(
-      `INSERT INTO cmp_comprobantes (id_global, proveedor_id, clase, tipo, punto_venta, numero, fecha, cae, cae_tipo, cae_vencimiento, moneda, cotizacion, neto_gravado, no_gravado, exento, iva, iva_computable, percepciones_iva, percepciones_iibb,
-         percepciones_detalle, impuestos_internos, otros_tributos, total, estado, origen, periodo_iva, clave, id_reserva, id_solicitud, observacion, user_id, ts_ms) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      [idG, prov.id, clase, tipo, pv, nro, fecha, d.cae ? String(d.cae).replace(/\D/g, '') : null, d.cae ? (String(d.cae_tipo ?? 'CAE').toUpperCase() === 'CAEA' ? 'CAEA' : 'CAE') : null, caeVto, moneda, cotizacion, netoGravado, noGravado, exento, iva, ivaComputable, percIva, percIibb,
+      `INSERT INTO cmp_comprobantes (empresa_id, id_global, proveedor_id, clase, tipo, punto_venta, numero, fecha, cae, cae_tipo, cae_vencimiento, moneda, cotizacion, neto_gravado, no_gravado, exento, iva, iva_computable, percepciones_iva, percepciones_iibb,
+         percepciones_detalle, impuestos_internos, otros_tributos, total, estado, origen, periodo_iva, clave, id_reserva, id_solicitud, observacion, user_id, ts_ms) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [await Sucursal.empresaId(), idG, prov.id, clase, tipo, pv, nro, fecha, d.cae ? String(d.cae).replace(/\D/g, '') : null, d.cae ? (String(d.cae_tipo ?? 'CAE').toUpperCase() === 'CAEA' ? 'CAEA' : 'CAE') : null, caeVto, moneda, cotizacion, netoGravado, noGravado, exento, iva, ivaComputable, percIva, percIibb,
         iibb.length ? JSON.stringify(iibb) : null, internos, otros, total, estado, ctx.origen ?? 'manual', per.periodo, reserva?.clave ?? null, reserva?.id_reserva ?? null, ctx.idSolicitud ?? null, d.observacion ? String(d.observacion).slice(0, 255) : null, ctx.userId ?? null, Date.now()]);
     for (const a of alicuotas) await conn.query('INSERT INTO cmp_comprobante_alicuotas (comprobante_id, alicuota, neto, iva) VALUES (?, ?, ?, ?)', [r.insertId, a.alicuota, a.neto, a.iva]);
     for (const l of lins) await conn.query(
@@ -258,8 +259,8 @@ const confirmarBorrador = async (id, ctx) => {
   await pool.query("DELETE FROM cmp_comprobante_alicuotas WHERE comprobante_id = ?", [id]);
   await pool.query("DELETE FROM cmp_comprobantes WHERE id = ? AND estado = 'borrador'", [id]);
   try { return await registrar(datos, { ...ctx, idSolicitud: ctx.idSolicitud ?? null }); } catch (err) {
-    await pool.query('INSERT INTO cmp_comprobantes (id, id_global, proveedor_id, clase, tipo, punto_venta, numero, fecha, moneda, cotizacion, neto_gravado, no_gravado, exento, iva, iva_computable, percepciones_iva, percepciones_iibb, impuestos_internos, otros_tributos, total, estado, origen, periodo_iva, user_id, ts_ms) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-      [c.id, c.id_global, c.proveedor_id, c.clase, c.tipo, c.punto_venta, c.numero, c.fecha, c.moneda, c.cotizacion, c.neto_gravado, c.no_gravado, c.exento, c.iva, c.iva_computable, c.percepciones_iva, c.percepciones_iibb, c.impuestos_internos, c.otros_tributos, c.total, 'borrador', c.origen, c.periodo_iva, null, c.ts_ms]);
+    await pool.query('INSERT INTO cmp_comprobantes (empresa_id, id, id_global, proveedor_id, clase, tipo, punto_venta, numero, fecha, moneda, cotizacion, neto_gravado, no_gravado, exento, iva, iva_computable, percepciones_iva, percepciones_iibb, impuestos_internos, otros_tributos, total, estado, origen, periodo_iva, user_id, ts_ms) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      [await Sucursal.empresaId(), c.id, c.id_global, c.proveedor_id, c.clase, c.tipo, c.punto_venta, c.numero, c.fecha, c.moneda, c.cotizacion, c.neto_gravado, c.no_gravado, c.exento, c.iva, c.iva_computable, c.percepciones_iva, c.percepciones_iibb, c.impuestos_internos, c.otros_tributos, c.total, 'borrador', c.origen, c.periodo_iva, null, c.ts_ms]);
     throw err;
   }
 };
@@ -269,9 +270,9 @@ const crearInterno = async (conn, { proveedorId, importe, moneda = 'ARS', refere
   const per = await periodoImputable(hoy(), conn);
   const idG = await idGlobal();
   const [r] = await conn.query(
-    `INSERT INTO cmp_comprobantes (id_global, proveedor_id, clase, tipo, punto_venta, numero, fecha, moneda, no_gravado, total, estado, origen, periodo_iva, observacion, ts_ms)
-     VALUES (?, ?, 'NOTA_DEBITO', 'X', '00000', ?, ?, ?, ?, ?, 'registrado', 'financiero', ?, ?, ?)`,
-    [idG, proveedorId, String(referencia).replace(/\D/g, '').padStart(8, '0').slice(-8), hoy(), moneda, importe, importe, per.periodo, String(motivo).slice(0, 255), Date.now()]);
+    `INSERT INTO cmp_comprobantes (empresa_id, id_global, proveedor_id, clase, tipo, punto_venta, numero, fecha, moneda, no_gravado, total, estado, origen, periodo_iva, observacion, ts_ms)
+     VALUES (?, ?, ?, 'NOTA_DEBITO', 'X', '00000', ?, ?, ?, ?, ?, 'registrado', 'financiero', ?, ?, ?)`,
+    [await Sucursal.empresaId(), idG, proveedorId, String(referencia).replace(/\D/g, '').padStart(8, '0').slice(-8), hoy(), moneda, importe, importe, per.periodo, String(motivo).slice(0, 255), Date.now()]);
   for (const h of hooksRegistro) await h(conn, { id: r.insertId, id_global: idG, clase: 'NOTA_DEBITO', proveedor_id: proveedorId, total: importe, fecha: hoy() }, {});
   return { id: r.insertId, id_global: idG };
 };

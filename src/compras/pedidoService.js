@@ -11,6 +11,7 @@ const StockCompras = require('../stock/comprasReceptor');
 const Proveedores = require('./proveedorService');
 const Ingresos = require('./ingresoService');
 const { idGlobal } = require('../utils/idGlobal');
+const Sucursal = require('../sucursales/contexto');
 const { invalida, r2, r4, hoy, iso } = require('./comun');
 
 // Pedidos a proveedores (Compras RF12, RF17, RF20, RN22, RN26, EX17). Un pedido nace en borrador, un usuario con permiso lo confirma (queda Pendiente) y otro paso lo envía (PDF o correo):
@@ -38,7 +39,7 @@ const entregaPrevista = (prov, fecha, ahora = new Date()) => {
 puertos.registrar('plazosEntrega', {
   plazo: async (item) => {
     const tipo = item.tipo ?? item.item_tipo, id = Number(item.id ?? item.item_id);
-    const [[r]] = await pool.query('SELECT p.plazo_entrega_dias AS plazo FROM cmp_costos_reposicion c JOIN cmp_proveedores p ON p.id = c.proveedor_principal_id WHERE c.item_tipo = ? AND c.item_id = ?', [tipo, id]);
+    const [[r]] = await pool.query('SELECT p.plazo_entrega_dias AS plazo FROM cmp_costos_reposicion c JOIN cmp_proveedores p ON p.id = c.proveedor_principal_id WHERE c.empresa_id = ? AND c.item_tipo = ? AND c.item_id = ?', [await Sucursal.empresaId(), tipo, id]);
     return r && r.plazo !== null ? Number(r.plazo) : null;
   },
 });
@@ -52,16 +53,16 @@ const vista = (p, lineas) => ({ id: p.id, id_global: p.id_global, proveedor_id: 
   observacion: p.observacion, enviado: p.enviado_ms !== null, enviado_ms: p.enviado_ms === null ? null : Number(p.enviado_ms), enviado_a: p.enviado_a, reemplaza_id: p.reemplaza_id, reemplazado_por: p.reemplazado_por, motivo_cancelacion: p.motivo_cancelacion,
   total_estimado: r2(lineas.reduce((s, l) => s + l.cantidad * (l.precio_estimado ?? 0), 0)), lineas });
 const fila = async (id, db = pool) => {
-  const [[p]] = await db.query('SELECT p.*, pr.razon_social AS proveedor FROM cmp_pedidos p JOIN cmp_proveedores pr ON pr.id = p.proveedor_id WHERE p.id = ?', [id]);
+  const [[p]] = await db.query('SELECT p.*, pr.razon_social AS proveedor FROM cmp_pedidos p JOIN cmp_proveedores pr ON pr.id = p.proveedor_id WHERE p.id = ? AND p.sucursal_id = ?', [id, await Sucursal.id()]);
   if (!p) throw invalida('Pedido no encontrado.', 404);
   return p;
 };
 const obtener = async (id) => vista(await fila(id), await lineasDe(id));
 const listar = async ({ proveedorId, estado, limite = 200 } = {}) => {
-  const w = [], p = [];
+  const w = ['p.sucursal_id = ?'], p = [await Sucursal.id()];
   if (proveedorId) { w.push('p.proveedor_id = ?'); p.push(Number(proveedorId)); }
   if (estado) { w.push('p.estado = ?'); p.push(estado); }
-  const [f] = await pool.query(`SELECT p.*, pr.razon_social AS proveedor FROM cmp_pedidos p JOIN cmp_proveedores pr ON pr.id = p.proveedor_id ${w.length ? `WHERE ${w.join(' AND ')}` : ''} ORDER BY p.id DESC LIMIT ?`, [...p, Math.min(Number(limite) || 200, 500)]);
+  const [f] = await pool.query(`SELECT p.*, pr.razon_social AS proveedor FROM cmp_pedidos p JOIN cmp_proveedores pr ON pr.id = p.proveedor_id WHERE ${w.join(' AND ')} ORDER BY p.id DESC LIMIT ?`, [...p, Math.min(Number(limite) || 200, 500)]);
   return Promise.all(f.map(async (x) => vista(x, await lineasDe(x.id))));
 };
 
@@ -129,8 +130,8 @@ const crearCon = async (d, ctx, extra = {}) => {
   const conn = await pool.getConnection();
   try {
     await conn.beginTransaction();
-    const [r] = await conn.query('INSERT INTO cmp_pedidos (id_global, proveedor_id, fecha, entrega_prevista, moneda, origen, sugerencia_ms, observacion, reemplaza_id, user_id, ts_ms) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-      [await idGlobal(), prov.id, fecha, entregaPrevista(prov, fecha, ctx.ahora), prov.moneda, extra.origen ?? 'manual', extra.sugerenciaMs ?? null, d.observacion ? String(d.observacion).slice(0, 255) : null, extra.reemplazaId ?? null, ctx.userId ?? null, Date.now()]);
+    const [r] = await conn.query('INSERT INTO cmp_pedidos (sucursal_id, id_global, proveedor_id, fecha, entrega_prevista, moneda, origen, sugerencia_ms, observacion, reemplaza_id, user_id, ts_ms) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      [await Sucursal.id(), await idGlobal(), prov.id, fecha, entregaPrevista(prov, fecha, ctx.ahora), prov.moneda, extra.origen ?? 'manual', extra.sugerenciaMs ?? null, d.observacion ? String(d.observacion).slice(0, 255) : null, extra.reemplazaId ?? null, ctx.userId ?? null, Date.now()]);
     await insertarLineas(conn, r.insertId, lineas);
     await conn.commit();
     return obtener(r.insertId);
@@ -267,7 +268,7 @@ const enviar = async (id, { via = 'correo', para } = {}) => {
 // ---- Recepción por ingresos vinculados (RF12) ----
 
 const registrarRecepcion = async (proveedorId, ingresos) => {
-  const abiertos = (await pool.query("SELECT id FROM cmp_pedidos WHERE proveedor_id = ? AND estado IN ('pendiente', 'recibido_parcial') ORDER BY id", [proveedorId]))[0];
+  const abiertos = (await pool.query("SELECT id FROM cmp_pedidos WHERE sucursal_id = ? AND proveedor_id = ? AND estado IN ('pendiente', 'recibido_parcial') ORDER BY id", [await Sucursal.id(), proveedorId]))[0];
   if (!abiertos.length) return;
   for (const ing of ingresos) {
     const det = await StockCompras.detalle(ing).catch(() => null);
@@ -347,7 +348,7 @@ const sugerencia = async ({ depositoId, ahora } = {}) => {
   const filas = (await Repo.sugerir({ deposito_id: depositoId, hoy: ahora })).filter((f) => f.sugerida > 0);
   const grupos = new Map(), sinProveedor = [];
   for (const f of filas) {
-    const [[cr]] = await pool.query('SELECT proveedor_principal_id AS prov, costo FROM cmp_costos_reposicion WHERE item_tipo = ? AND item_id = ?', [f.item_tipo, f.item_id]);
+    const [[cr]] = await pool.query('SELECT proveedor_principal_id AS prov, costo FROM cmp_costos_reposicion WHERE empresa_id = ? AND item_tipo = ? AND item_id = ?', [await Sucursal.empresaId(), f.item_tipo, f.item_id]);
     if (!cr?.prov) { sinProveedor.push({ item_tipo: f.item_tipo, item_id: f.item_id, nombre: f.nombre, sugerida: f.sugerida }); continue; }
     let pres = null;
     if (f.item_tipo === 'insumo') pres = (await Presentacion.listar({ insumo_id: f.item_id, vigentes: true })).find((p) => String(p.usos).split(',').includes('compra')) ?? null;
@@ -375,7 +376,7 @@ const crearDesdeSugerencia = async (d, ctx = {}) => {
   if (!d.calculada_ms || Date.now() - Number(d.calculada_ms) > horas * 3600000) throw invalida(`La sugerencia tiene más de ${horas} horas: recalculala antes de armar el pedido.`, 409, { codigo: 'SUGERENCIA_VIEJA' }); // EX17
   for (const [i, l] of (d.lineas ?? []).entries()) {
     const item = l.item ?? { tipo: l.item_tipo, id: l.item_id };
-    const [[cr]] = await pool.query('SELECT proveedor_principal_id AS prov FROM cmp_costos_reposicion WHERE item_tipo = ? AND item_id = ?', [item.tipo, item.id]);
+    const [[cr]] = await pool.query('SELECT proveedor_principal_id AS prov FROM cmp_costos_reposicion WHERE empresa_id = ? AND item_tipo = ? AND item_id = ?', [await Sucursal.empresaId(), item.tipo, item.id]);
     if (!cr?.prov || cr.prov !== Number(d.proveedor_id)) throw invalida(`La línea ${i + 1} no tiene a este proveedor como principal: asignale uno antes de pedirla.`, 409, { codigo: 'ITEM_SIN_PROVEEDOR' });
   }
   return crearCon(d, ctx, { origen: 'sugerencia', sugerenciaMs: Number(d.calculada_ms) });

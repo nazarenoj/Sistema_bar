@@ -8,7 +8,7 @@ const puertos = require('../src/modulos/puertos');
 
 let api, pool, cerrar, adm, gerente, administrativo, contador, prov, harina, cafe, azucar, bolsa, paquete, k = 0;
 const CUIT = '30711111111';
-const hoy = () => new Date().toISOString().slice(0, 10);
+const hoy = () => new Date().toLocaleDateString('en-CA');
 
 before(async () => {
   ({ api, pool, cerrar } = await iniciarApp());

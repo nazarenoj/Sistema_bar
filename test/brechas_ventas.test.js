@@ -80,7 +80,7 @@ test('Ventas RN23: con el alcance «propias» el registro de ventas solo muestra
   const propio = async (url, t = tokenPropias) => (await api('GET', url, { token: t })).json;
   assert.deepEqual((await propio('/api/pedidos/historial')).pedidos.map((p) => p.id), [mia.pedido.id]);
   assert.ok((await propio('/api/pedidos/historial', token)).total > 1);
-  const hoy = new Date().toISOString().slice(0, 10);
+  const hoy = new Date().toLocaleDateString('en-CA');
   assert.equal((await propio(`/api/pedidos/estadisticas?tipo=mes&fecha=${hoy}`)).total_periodo, 1000);
   assert.equal(Number((await propio('/api/ventas/por-forma-pago'))[0].total), 1000);
   assert.equal((await propio('/api/ventas/margen'))[0].unidades, 1);

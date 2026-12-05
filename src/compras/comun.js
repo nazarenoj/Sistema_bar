@@ -5,7 +5,7 @@ const invalida = (mensaje, status = 400, extra = {}) => Object.assign(new Compra
 const r2 = (x) => Math.round(Number(x) * 100) / 100;
 const r4 = (x) => Math.round(Number(x) * 10000) / 10000;
 const cts = (x) => Math.round(Number(x) * 100);
-const hoy = () => new Date().toISOString().slice(0, 10);
+const hoy = () => new Date().toLocaleDateString('en-CA');
 const iso = (f) => (f instanceof Date ? f.toISOString().slice(0, 10) : f);
 
 const manejar = (fn) => async (req, res, next) => {

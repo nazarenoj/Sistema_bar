@@ -6,6 +6,7 @@ const requiereFuncion = require('../middleware/requiereFuncion');
 const { requierePermiso } = require('../middleware/requierePermiso');
 const { auditar } = require('../utils/auditar');
 const pool = require('../config/db');
+const Sucursal = require('../sucursales/contexto');
 
 // Control de crédito (Clientes y CC RF12, RF13, RF26, RF27): veredicto, reserva, bloqueo y contingencias. Las terminales de Ventas lo usan por el puerto; estas
 // rutas sirven para consultarlo y para administrarlo. Todo exige VEN-CC (Clientes RF12 a RF28).
@@ -34,7 +35,7 @@ router.delete('/reservas/:id', VER, manejar(async (req, res) => res.json({ liber
 router.post('/reservas/:id/renovar', VER, manejar(async (req, res) => res.json(await Credito.renovar(req.params.id))));
 // "Preguntar antes de reenviar" (RN39): el estado de procesamiento de una operación por su clave (Recibido / Retenido / Confirmado / Rechazado).
 router.get('/operaciones/:idOperacion/estado', VER, manejar(async (req, res) => {
-  const [[m]] = await pool.query('SELECT estado, retenido_por_orden, motivo_rechazo FROM mensajes_integracion WHERE id_operacion = ?', [req.params.idOperacion]);
+  const [[m]] = await pool.query('SELECT estado, retenido_por_orden, motivo_rechazo FROM mensajes_integracion WHERE id_operacion = ? AND sucursal_id = ?', [req.params.idOperacion, await Sucursal.id()]);
   if (!m) return res.json({ estado: 'desconocida' });
   const estado = m.estado === 'confirmado' ? 'confirmado' : m.estado === 'rechazado' ? 'rechazado' : m.retenido_por_orden ? 'retenido' : 'recibido';
   res.json({ estado, ...(m.motivo_rechazo && { motivo: m.motivo_rechazo }) });

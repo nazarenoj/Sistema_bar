@@ -39,7 +39,7 @@ const linea = (doc) => {
 const armarUrlQr = (factura) => {
   const payload = {
     ver: 1,
-    fecha: new Date(factura.fecha_cae || factura.fecha_emision).toISOString().slice(0, 10),
+    fecha: new Date(factura.fecha_cae || factura.fecha_emision).toLocaleDateString('en-CA'),
     cuit: Number(afipConfig.cuit),
     ptoVta: factura.punto_venta,
     tipoCmp: factura.tipo_comprobante,

@@ -130,7 +130,7 @@ const usarEnSucursal = async (id, aplica) => {
 
 const vigenteAhora = (p, ahora) => {
   if (p.estado !== 'activa') return false;
-  const dia = ahora.toISOString().slice(0, 10);
+  const dia = ahora.toLocaleDateString('en-CA');
   const f = (d) => (d instanceof Date ? d.toISOString().slice(0, 10) : d);
   if (p.vigente_desde && f(p.vigente_desde) > dia) return false;
   if (p.vigente_hasta && f(p.vigente_hasta) < dia) return false;

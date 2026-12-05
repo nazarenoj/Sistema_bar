@@ -9,7 +9,7 @@ const Ordenes = require('../src/compras/ordenPagoService');
 
 let api, pool, cerrar, adm, gerente, administrativo, contador, prov, banco, k = 0, neto0 = 1000;
 const CUIT = '30711111111';
-const hoyMas = (d) => new Date(Date.now() + d * 86400000).toISOString().slice(0, 10);
+const hoyMas = (d) => new Date(Date.now() + d * 86400000).toLocaleDateString('en-CA');
 
 before(async () => {
   ({ api, pool, cerrar } = await iniciarApp());

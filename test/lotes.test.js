@@ -4,7 +4,7 @@ const bcrypt = require('bcryptjs');
 const { iniciarApp, esperarMensajes } = require('./ayudas');
 
 let api, pool, cerrar, token, principal, n = 0, k = 0;
-const dia = (delta) => new Date(Date.now() + delta * 86400000).toISOString().slice(0, 10);
+const dia = (delta) => new Date(Date.now() + delta * 86400000).toLocaleDateString('en-CA');
 
 before(async () => {
   ({ api, pool, cerrar } = await iniciarApp());

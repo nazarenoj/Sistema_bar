@@ -16,7 +16,7 @@ const config = async (conn, item) => (await conn.query(`SELECT controla_lote, vi
 // ¿Se manejan lotes para este ítem? La función activa y el ítem con control de lote (un ítem sin control ignora el lote indicado).
 const controla = async (conn, item) => (await habilitado()) && !!(await config(conn, item))?.controla_lote;
 
-const hoy = () => new Date().toISOString().slice(0, 10);
+const hoy = () => new Date().toLocaleDateString('en-CA');
 const fecha = (d) => (d ? new Date(d).toISOString().slice(0, 10) : null);
 const vencido = (l) => !!l.fecha_vencimiento && fecha(l.fecha_vencimiento) < hoy();
 // Un lote bloqueado nunca se usa; uno vencido, solo si el ítem lo admite (advertir).
@@ -115,7 +115,7 @@ const motivoNoDisponible = async (conn, item, deposito, codigo, cantidad) => {
 
 // Lotes con saldo que están vencidos o vencen dentro de `dias` días, por depósito (informe, alertas y merma de fin de día).
 const proximosAVencer = async (dias = 0) => {
-  const limite = new Date(Date.now() + dias * 86400000).toISOString().slice(0, 10);
+  const limite = new Date(Date.now() + dias * 86400000).toLocaleDateString('en-CA');
   const [filas] = await pool.query(
     `SELECT l.id, l.codigo, l.fecha_vencimiento, l.bloqueado, l.insumo_id, l.producto_id, COALESCE(i.nombre, p.nombre) AS nombre, m.deposito_id, d.nombre AS deposito, SUM(m.cantidad) AS saldo
      FROM lotes l JOIN stock_movimientos m ON m.lote_id = l.id JOIN depositos d ON d.id = m.deposito_id

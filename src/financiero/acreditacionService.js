@@ -12,7 +12,7 @@ const DESTINOS = ['banco', 'billetera'];
 
 const crear = async (conn, { movimientoId, cuenta, forma, bruto, referencia, docIdGlobal, plazo, comisionPct, fechaMs }) => {
   if (!CUENTAS_DE_COBRO.includes(cuenta.tipo)) return null;
-  const fecha = new Date((fechaMs ?? Date.now()) + plazo * 86400000).toISOString().slice(0, 10);
+  const fecha = new Date((fechaMs ?? Date.now()) + plazo * 86400000).toLocaleDateString('en-CA');
   const [r] = await conn.query(
     `INSERT INTO fin_acreditaciones (id_global, movimiento_id, cuenta_id, forma_codigo, doc_id_global, referencia, bruto_original, bruto, comision_estimada, fecha_estimada)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, [await idGlobal(), movimientoId, cuenta.id, forma, docIdGlobal ?? null, referencia ?? null, bruto, bruto, r2(bruto * comisionPct / 100), fecha]);

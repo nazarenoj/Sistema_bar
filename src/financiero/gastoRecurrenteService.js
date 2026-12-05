@@ -95,7 +95,7 @@ const pagar = async (id, d, ctx) => {
 };
 
 // Recordatorios en el Centro de Notificaciones: uno por gasto y fecha, que se resuelve solo al pagarse (RF12).
-const recordatorios = async (hoy = new Date().toISOString().slice(0, 10)) => {
+const recordatorios = async (hoy = new Date().toLocaleDateString('en-CA')) => {
   if (!(await Funciones.estaActiva('FIN-GASTOS-REC'))) return { emitidos: 0 };
   const [filas] = await pool.query('SELECT * FROM fin_gastos_recurrentes WHERE activo = 1 AND sucursal_id = ?', [await Sucursal.id()]);
   let emitidos = 0;

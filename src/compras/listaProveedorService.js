@@ -5,6 +5,7 @@ const Equivalencias = require('../servicios/equivalenciaTerceroService');
 const Presentacion = require('../models/presentacionModel');
 const Proveedores = require('./proveedorService');
 const Costos = require('./costoService');
+const Sucursal = require('../sucursales/contexto');
 const { invalida, r2, r4, hoy, iso } = require('./comun');
 
 // Listas de precios de proveedor (Compras RF10, RN15, EX09, CMP-LISTAS-PROVEEDOR): se importan (CSV) o se cargan a mano, con moneda, vigencia y bonificaciones. Los códigos del proveedor se
@@ -106,8 +107,9 @@ const guardar = async (d, userId) => {
   const resumen = { aplicados: 0, pendientes: 0, sin_cambio: 0 };
   try {
     await conn.beginTransaction();
-    await conn.query("UPDATE cmp_listas_proveedor SET estado = 'historica', vigente_hasta = ? WHERE proveedor_id = ? AND estado = 'vigente'", [x.desde, x.prov.id]);
-    const [r] = await conn.query('INSERT INTO cmp_listas_proveedor (proveedor_id, nombre, moneda, vigente_desde, origen, user_id, ts_ms) VALUES (?, ?, ?, ?, ?, ?, ?)', [x.prov.id, x.nombre, x.moneda, x.desde, d.contenido !== undefined ? 'importada' : 'manual', userId ?? null, Date.now()]);
+    const empresa = await Sucursal.empresaId();
+    await conn.query("UPDATE cmp_listas_proveedor SET estado = 'historica', vigente_hasta = ? WHERE empresa_id = ? AND proveedor_id = ? AND estado = 'vigente'", [x.desde, empresa, x.prov.id]);
+    const [r] = await conn.query('INSERT INTO cmp_listas_proveedor (empresa_id, proveedor_id, nombre, moneda, vigente_desde, origen, user_id, ts_ms) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', [empresa, x.prov.id, x.nombre, x.moneda, x.desde, d.contenido !== undefined ? 'importada' : 'manual', userId ?? null, Date.now()]);
     for (const l of x.lineas) {
       await conn.query('INSERT INTO cmp_lista_lineas (lista_id, codigo_proveedor, item_tipo, item_id, descripcion, presentacion_id, factor_aplicado, unidad, precio, bonificacion_pct, costo_unidad_base) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
         [r.insertId, l.codigo, l.item.tipo, l.item.id, l.descripcion, l.presentacion_id, l.presentacion_id ? l.factor : null, l.unidad, l.precio, l.bonificacion_pct, l.costo_unidad_base]);
@@ -121,18 +123,18 @@ const guardar = async (d, userId) => {
 };
 
 const obtener = async (id) => {
-  const [[l]] = await pool.query('SELECT l.*, p.razon_social AS proveedor FROM cmp_listas_proveedor l JOIN cmp_proveedores p ON p.id = l.proveedor_id WHERE l.id = ?', [id]);
+  const [[l]] = await pool.query('SELECT l.*, p.razon_social AS proveedor FROM cmp_listas_proveedor l JOIN cmp_proveedores p ON p.id = l.proveedor_id WHERE l.id = ? AND l.empresa_id = ?', [id, await Sucursal.empresaId()]);
   if (!l) throw invalida('Lista no encontrada.', 404);
   const [lin] = await pool.query('SELECT codigo_proveedor, item_tipo, item_id, descripcion, presentacion_id, factor_aplicado, unidad, precio, bonificacion_pct, costo_unidad_base FROM cmp_lista_lineas WHERE lista_id = ? ORDER BY id', [id]);
   return { id: l.id, proveedor_id: l.proveedor_id, proveedor: l.proveedor, nombre: l.nombre, moneda: l.moneda, vigente_desde: iso(l.vigente_desde), vigente_hasta: iso(l.vigente_hasta), estado: l.estado, origen: l.origen,
     lineas: lin.map((x) => ({ ...x, factor_aplicado: x.factor_aplicado === null ? null : Number(x.factor_aplicado), precio: Number(x.precio), bonificacion_pct: Number(x.bonificacion_pct), costo_unidad_base: Number(x.costo_unidad_base) })) };
 };
 const listar = async ({ proveedorId, estado } = {}) => {
-  const w = [], p = [];
+  const w = ['l.empresa_id = ?'], p = [await Sucursal.empresaId()];
   if (proveedorId) { w.push('l.proveedor_id = ?'); p.push(Number(proveedorId)); }
   if (estado) { w.push('l.estado = ?'); p.push(estado); }
   return (await pool.query(`SELECT l.id, l.proveedor_id, pr.razon_social AS proveedor, l.nombre, l.moneda, l.vigente_desde, l.vigente_hasta, l.estado, l.origen, (SELECT COUNT(*) FROM cmp_lista_lineas x WHERE x.lista_id = l.id) AS lineas
-    FROM cmp_listas_proveedor l JOIN cmp_proveedores pr ON pr.id = l.proveedor_id ${w.length ? `WHERE ${w.join(' AND ')}` : ''} ORDER BY l.id DESC LIMIT 200`, p))[0]
+    FROM cmp_listas_proveedor l JOIN cmp_proveedores pr ON pr.id = l.proveedor_id WHERE ${w.join(' AND ')} ORDER BY l.id DESC LIMIT 200`, p))[0]
     .map((l) => ({ ...l, vigente_desde: iso(l.vigente_desde), vigente_hasta: iso(l.vigente_hasta), lineas: Number(l.lineas) }));
 };
 

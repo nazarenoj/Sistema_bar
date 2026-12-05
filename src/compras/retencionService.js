@@ -1,5 +1,6 @@
 const pool = require('../config/db');
 const Funciones = require('../funciones/servicio');
+const Sucursal = require('../sucursales/contexto');
 const { invalida, r2, hoy, iso } = require('./comun');
 
 // Retenciones practicadas (Compras RF09, RN11, EX08, CMP-RETENCIONES): regímenes con alícuota general, mínimo no sujeto y acumulación mensual; padrones de alícuotas por contribuyente;
@@ -9,9 +10,9 @@ const APLICA = ['mercaderia', 'servicios', 'ambos'];
 
 const vistaRegimen = (r) => ({ id: r.id, codigo: r.codigo, nombre: r.nombre, impuesto: r.impuesto, jurisdiccion: r.jurisdiccion, alicuota_general: Number(r.alicuota_general), minimo_no_sujeto: Number(r.minimo_no_sujeto),
   acumulacion_mensual: !!r.acumulacion_mensual, usa_padron: !!r.usa_padron, aplica_a: r.aplica_a, ultimo_certificado: r.ultimo_certificado, activo: !!r.activo });
-const regimenes = async () => (await pool.query('SELECT * FROM cmp_regimenes_retencion ORDER BY impuesto, codigo'))[0].map(vistaRegimen);
+const regimenes = async () => (await pool.query('SELECT * FROM cmp_regimenes_retencion WHERE empresa_id = ? ORDER BY impuesto, codigo', [await Sucursal.empresaId()]))[0].map(vistaRegimen);
 const regimenFila = async (id) => {
-  const [[r]] = await pool.query('SELECT * FROM cmp_regimenes_retencion WHERE id = ?', [id]);
+  const [[r]] = await pool.query('SELECT * FROM cmp_regimenes_retencion WHERE id = ? AND empresa_id = ?', [id, await Sucursal.empresaId()]);
   if (!r) throw invalida('Régimen no encontrado.', 404);
   return r;
 };
@@ -38,7 +39,7 @@ const crearRegimen = async (d) => {
   await exigir();
   const v = validar(d);
   try {
-    const [r] = await pool.query('INSERT INTO cmp_regimenes_retencion (codigo, nombre, impuesto, jurisdiccion, alicuota_general, minimo_no_sujeto, acumulacion_mensual, usa_padron, aplica_a) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)', [v.codigo, v.nombre, v.impuesto, v.jurisdiccion, v.alic, v.minimo, v.acumulacion, v.padron, v.aplica]);
+    const [r] = await pool.query('INSERT INTO cmp_regimenes_retencion (empresa_id, codigo, nombre, impuesto, jurisdiccion, alicuota_general, minimo_no_sujeto, acumulacion_mensual, usa_padron, aplica_a) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', [await Sucursal.empresaId(), v.codigo, v.nombre, v.impuesto, v.jurisdiccion, v.alic, v.minimo, v.acumulacion, v.padron, v.aplica]);
     return vistaRegimen(await regimenFila(r.insertId));
   } catch (err) {
     if (err.code === 'ER_DUP_ENTRY') throw invalida(`Ya existe el régimen "${v.codigo}".`, 409);
@@ -74,7 +75,7 @@ const importarPadron = async (regimenId, texto) => {
 const calcular = async (prov, base, fecha = hoy(), { db = pool, excluirOrden = null } = {}) => {
   const out = [];
   if (!(base > 0)) return out;
-  const regs = (await db.query("SELECT * FROM cmp_regimenes_retencion WHERE activo = 1 AND aplica_a IN (?, 'ambos')", [prov.tipo === 'servicios' ? 'servicios' : prov.tipo === 'ambos' ? 'ambos' : 'mercaderia']))[0];
+  const regs = (await db.query("SELECT * FROM cmp_regimenes_retencion WHERE empresa_id = ? AND activo = 1 AND aplica_a IN (?, 'ambos')", [await Sucursal.empresaId(), prov.tipo === 'servicios' ? 'servicios' : prov.tipo === 'ambos' ? 'ambos' : 'mercaderia']))[0];
   if (/exento|no retener/i.test(prov.retenciones ?? '')) return out; // el proveedor está excluido de la retención
   for (const r of regs) {
     let alicuota = Number(r.alicuota_general), aviso = null;
@@ -112,7 +113,7 @@ const activa = () => Funciones.estaActiva('CMP-RETENCIONES');
 
 // Certificados y archivos de exportación (RF09, RF16): un renglón por retención del período para el aplicativo del régimen.
 const certificados = async ({ regimenId, desde, hasta, proveedorId } = {}) => {
-  const w = ['x.anulado = 0'], p = [];
+  const w = ['x.anulado = 0', 'o.empresa_id = ?'], p = [await Sucursal.empresaId()];
   if (regimenId) { w.push('x.regimen_id = ?'); p.push(Number(regimenId)); }
   if (desde) { w.push('x.fecha >= ?'); p.push(desde); }
   if (hasta) { w.push('x.fecha <= ?'); p.push(hasta); }

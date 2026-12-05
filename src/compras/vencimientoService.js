@@ -3,6 +3,7 @@ const M = require('../mensajeria/servicio');
 const Notificacion = require('../models/notificacionModel');
 const Comprobantes = require('./comprobanteService');
 const Proveedores = require('./proveedorService');
+const Sucursal = require('../sucursales/contexto');
 const { invalida, r2, cts, hoy, iso } = require('./comun');
 
 // Vencimientos y cuenta corriente de proveedor (Compras RF02, RF05, RN08). El saldo del proveedor es la suma de los comprobantes menos las notas de crédito y los pagos, y nunca se
@@ -53,7 +54,7 @@ const reemplazar = async (comprobanteId, cuotas) => {
 // ---- Agenda y avisos (RF05) ----
 
 const agenda = async ({ desde, hasta, proveedorId, estado = 'pendiente', comprobanteId, limite = 500 } = {}) => {
-  const w = [], p = [];
+  const w = ['c.empresa_id = ?'], p = [await Sucursal.empresaId()];
   if (estado !== 'todos') { w.push('v.estado = ?'); p.push(estado); }
   if (desde) { w.push('v.fecha >= ?'); p.push(desde); }
   if (hasta) { w.push('v.fecha <= ?'); p.push(hasta); }
@@ -61,7 +62,7 @@ const agenda = async ({ desde, hasta, proveedorId, estado = 'pendiente', comprob
   if (comprobanteId) { w.push('v.comprobante_id = ?'); p.push(Number(comprobanteId)); }
   const [filas] = await pool.query(
     `SELECT v.*, c.clase, c.tipo, c.punto_venta, c.numero, c.moneda, p.razon_social AS proveedor, p.id AS proveedor_id FROM cmp_vencimientos v JOIN cmp_comprobantes c ON c.id = v.comprobante_id
-     JOIN cmp_proveedores p ON p.id = c.proveedor_id ${w.length ? `WHERE ${w.join(' AND ')}` : ''} ORDER BY v.fecha, v.id LIMIT ?`, [...p, Math.min(Number(limite) || 500, 2000)]);
+     JOIN cmp_proveedores p ON p.id = c.proveedor_id WHERE ${w.join(' AND ')} ORDER BY v.fecha, v.id LIMIT ?`, [...p, Math.min(Number(limite) || 500, 2000)]);
   const h = hoy();
   return filas.map((v) => ({ id: v.id, comprobante_id: v.comprobante_id, proveedor_id: v.proveedor_id, proveedor: v.proveedor, comprobante: `${v.clase} ${v.tipo} ${v.punto_venta}-${v.numero}`, cuota: v.cuota, fecha: iso(v.fecha),
     moneda: v.moneda, importe: Number(v.importe), saldo: Number(v.saldo), estado: v.estado, vencido: v.estado === 'pendiente' && iso(v.fecha) < h, dias: Math.round((new Date(`${iso(v.fecha)}T00:00:00Z`) - new Date(`${h}T00:00:00Z`)) / 86400000) }));
@@ -85,7 +86,7 @@ const signo = (clase) => (clase === 'NOTA_CREDITO' ? -1 : DEUDA.includes(clase) 
 const cuenta = async (proveedorId, { moneda } = {}) => {
   const prov = await Proveedores.obtener(proveedorId);
   const mon = String(moneda ?? prov.moneda).toUpperCase();
-  const [comps] = await pool.query("SELECT id, clase, tipo, punto_venta, numero, fecha, total FROM cmp_comprobantes WHERE proveedor_id = ? AND moneda = ? AND estado NOT IN ('anulado', 'borrador') ORDER BY fecha, id", [proveedorId, mon]);
+  const [comps] = await pool.query("SELECT id, clase, tipo, punto_venta, numero, fecha, total FROM cmp_comprobantes WHERE empresa_id = ? AND proveedor_id = ? AND moneda = ? AND estado NOT IN ('anulado', 'borrador') ORDER BY fecha, id", [await Sucursal.empresaId(), proveedorId, mon]);
   const movimientos = [];
   for (const c of comps) if (signo(c.clase)) movimientos.push({ fecha: iso(c.fecha), orden: c.id, concepto: `${c.clase} ${c.tipo} ${c.punto_venta}-${c.numero}`, comprobante_id: c.id, importe: signo(c.clase) * Number(c.total) });
   for (const x of movimientosExternos) movimientos.push(...(await x(proveedorId, mon)));
@@ -108,14 +109,14 @@ const cuenta = async (proveedorId, { moneda } = {}) => {
 const movimientosExternos = [];
 const alArmarCuenta = (fn) => movimientosExternos.push(fn);
 
-const tramosConfig = async () => (await pool.query('SELECT tramos_antiguedad FROM cmp_config WHERE id = 1'))[0][0];
+const tramosConfig = () => Proveedores.configFila();
 
 // La deuda de cada proveedor por moneda (RF02): lo que pide el informe y el tablero.
 const deudaPorProveedor = async () => {
   const [provs] = await pool.query('SELECT id FROM cmp_proveedores ORDER BY razon_social');
   const out = [];
   for (const p of provs) {
-    const monedas = (await pool.query("SELECT DISTINCT moneda FROM cmp_comprobantes WHERE proveedor_id = ? AND estado NOT IN ('anulado', 'borrador')", [p.id]))[0];
+    const monedas = (await pool.query("SELECT DISTINCT moneda FROM cmp_comprobantes WHERE empresa_id = ? AND proveedor_id = ? AND estado NOT IN ('anulado', 'borrador')", [await Sucursal.empresaId(), p.id]))[0];
     for (const { moneda } of monedas) { const c = await cuenta(p.id, { moneda }); if (c.saldo !== 0) out.push({ proveedor_id: p.id, proveedor: c.proveedor.razon_social, moneda, saldo: c.saldo }); }
   }
   return out;
@@ -128,7 +129,7 @@ const publicar = async () => {
   try {
     await conn.beginTransaction();
     const [filas] = await conn.query(
-      `SELECT v.fecha, SUM(v.saldo) AS importe FROM cmp_vencimientos v JOIN cmp_comprobantes c ON c.id = v.comprobante_id WHERE v.estado = 'pendiente' AND v.saldo > 0 AND c.moneda = 'ARS' GROUP BY v.fecha ORDER BY v.fecha`);
+      `SELECT v.fecha, SUM(v.saldo) AS importe FROM cmp_vencimientos v JOIN cmp_comprobantes c ON c.id = v.comprobante_id WHERE c.empresa_id = ? AND v.estado = 'pendiente' AND v.saldo > 0 AND c.moneda = 'ARS' GROUP BY v.fecha ORDER BY v.fecha`, [await Sucursal.empresaId()]);
     const [[{ v }]] = await conn.query("SELECT COALESCE(MAX(doc_version), 0) + 1 AS v FROM mensajes_integracion WHERE doc_id_global = 'COMPRAS-VENCIMIENTOS' AND tipo = 'vencimientos_por_pagar'");
     const r = await M.publicar(conn, { origen: 'compras', destino: 'financiero', tipo: 'vencimientos_por_pagar', docTipo: 'vencimientos', docIdGlobal: 'COMPRAS-VENCIMIENTOS', docVersion: v,
       contenido: { generado_ms: Date.now(), vencimientos: filas.map((f) => ({ fecha: iso(f.fecha), importe: Number(f.importe) })) } });

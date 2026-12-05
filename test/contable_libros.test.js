@@ -46,7 +46,7 @@ test('Contable.RF07: el mayor muestra saldo inicial, movimientos y saldo acumula
   assert.ok(deVenta.origen.id_documento && deVenta.asiento_id);
   assert.equal(m.movimientos.find((mv) => !mv.origen).origen, null); // los manuales no tienen documento
   // Un saldo inicial aparece cuando el mayor empieza más tarde.
-  const manana = new Date(Date.now() + 86400000).toISOString().slice(0, 10);
+  const manana = new Date(Date.now() + 86400000).toLocaleDateString('en-CA');
   const despues = (await api('GET', `/api/contable/libros/mayor?cuenta_id=${caja.id}&desde=${manana}&hasta=9999-12-31`, g())).json;
   assert.equal(despues.saldo_inicial, 850);
   assert.equal(despues.movimientos.length, 0);

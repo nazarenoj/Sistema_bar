@@ -53,10 +53,18 @@ Solo lo que falta de verdad. Lo resuelto está en el historial de commits y en `
 
 - **Informes financieros:** muestran las cajas de la sucursal y las cuentas de la empresa (el banco trae los movimientos de todas sus sucursales). El filtro «sucursal / todas» es de la Etapa 8.
 - **Rol de una sola sucursal:** no ve acreditaciones, liquidaciones, cheques ni conciliación (son de la empresa) y paga gastos solo desde sus cajas; la pantalla muestra el aviso de permiso, no oculta la sección.
-- **Vencimientos que mandan Clientes y Compras** a la proyección: incluyen todas las empresas hasta la Etapa 5.
 - **Tienda online:** al cobrar elige la caja de una terminal y suma las comisiones de plataforma sin distinguir sucursal ni empresa (Etapa 7).
 - **Copia hacia Casa Central:** el paquete financiero sigue sumando todo; se quita en la Etapa 8.
 - **Devolver efectivo en otra sucursal:** sale de la caja del local donde se devuelve.
+
+## Base única: lo que dejó la Etapa 5
+
+- **Informes de cobranzas, retenciones sufridas y saldo por sucursal:** cobranzas y retenciones muestran los recibos de la sucursal en la que se está; saldos y deuda, toda la empresa. El filtro «sucursal / todas» es de la Etapa 8.
+- **Avisos de la empresa** (mora, vencimientos de proveedores, pagos programados): salen una vez por empresa, en su primera sucursal activa (Etapa 8).
+- **Costo de reposición en una sucursal nueva:** el stock recibe los costos publicados desde que existe; los anteriores hay que volver a publicarlos (Etapa 8).
+- **Numeración de recibos:** sigue por punto de emisión para todo el cliente; cada sucursal puede configurar su punto como parámetro propio, por API.
+- **Devolver en otra sucursal:** la mercadería entra en el depósito principal de donde se recibe, sin el número de lote original (el vencimiento del original sí decide si va a merma).
+- **Venta de un local, devolución a proveedor en otro:** las devoluciones a proveedor se ven en la sucursal que las hizo y la nota de crédito se puede vincular desde cualquiera de la misma empresa, por API.
 
 ## Para correr las pruebas
 

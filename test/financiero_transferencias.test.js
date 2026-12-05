@@ -39,7 +39,7 @@ const movs = async (q) => (await api('GET', `/api/financiero/movimientos?${q}`, 
 const transf = (b, t = gerente) => api('POST', '/api/financiero/transferencias', { token: t.token, body: b });
 const vta = (importe, forma, referencia) => vender(api, pool, cajero.token, { armar: adm.token, importe, pagos: [{ forma, importe, ...(referencia && { referencia }) }] });
 const acred = async (q = '') => (await api('GET', `/api/financiero/acreditaciones?${q}`, { token: adm.token })).json;
-const hoyMas = (dias) => new Date(Date.now() + dias * 86400000).toISOString().slice(0, 10);
+const hoyMas = (dias) => new Date(Date.now() + dias * 86400000).toLocaleDateString('en-CA');
 
 test('Financiero.RF05/RN02: una transferencia son dos movimientos vinculados; el retiro a la caja fuerte y el depósito se reconocen', async () => {
   const mal = (b) => transf(b);

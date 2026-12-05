@@ -10,7 +10,7 @@ let api, pool, cerrar, adm, gerente, administrativo, deposito, prov, k = 0, neto
 const CUIT = '30500010912';
 const hoy = new Date();
 const periodo = `${hoy.getFullYear()}${String(hoy.getMonth() + 1).padStart(2, '0')}`;
-const hoyIso = hoy.toISOString().slice(0, 10);
+const hoyIso = hoy.toLocaleDateString('en-CA');
 const dmy = (iso) => iso.split('-').reverse().join('/');
 
 before(async () => {
@@ -40,6 +40,7 @@ test('Compras.RF13: el Libro IVA Compras sale de los comprobantes del periodo, c
   await comprobante({ extra: { clase: 'REMITO', tipo: 'X', alicuotas: [], total: 0, otros_tributos: 0, cae: undefined } }).catch(() => null);
   assert.equal((await api('GET', `/api/compras/libro-iva?periodo=${periodo}`, { token: deposito.token })).status, 403);
   assert.equal((await api('GET', '/api/compras/libro-iva?periodo=2026-13', { token: gerente.token })).status, 400);
+  assert.equal((await api('GET', `/api/compras/libro-iva?periodo=${periodo.slice(0, 4)}-${periodo.slice(4)}`, { token: gerente.token })).json.periodo, periodo);
   const l = (await api('GET', `/api/compras/libro-iva?periodo=${periodo}`, { token: gerente.token })).json;
   assert.equal(l.cuadra, true, JSON.stringify(l.diferencias));
   assert.ok(l.cantidad >= 3);

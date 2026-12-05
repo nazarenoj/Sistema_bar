@@ -9,7 +9,7 @@ const PorSucursal = require('../models/productoSucursalModel');
 class ListaInvalida extends Error {}
 const invalida = (m, status = 400) => Object.assign(new ListaInvalida(m), { status });
 const TIPOS = ['minorista', 'mayorista', 'online', 'personal', 'otra'];
-const hoy = () => new Date().toISOString().slice(0, 10);
+const hoy = () => new Date().toLocaleDateString('en-CA');
 const dia = (d) => (d instanceof Date ? d.toISOString().slice(0, 10) : d ? String(d).slice(0, 10) : null);
 
 const enLista = (l) => ({ ...l, es_base: !!l.es_base, activa: !!l.activa, vigente_desde: dia(l.vigente_desde), vigente_hasta: dia(l.vigente_hasta) });

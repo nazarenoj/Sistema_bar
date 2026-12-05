@@ -98,7 +98,7 @@ test('Contable.RF05/RN07/RN13: un asiento manual balancea, se numera sin saltos 
   const padre = c.cuentas.find((x) => !x.imputable);
   assert.equal((await manual({ fecha: c.hoy, leyenda: 'Rubro', lineas: [{ cuenta_id: padre.id, debe: 5 }, { cuenta_id: c.clave('capital').id, haber: 5 }] })).json.codigo, 'CUENTA_NO_IMPUTABLE');
   assert.equal((await manual({ fecha: c.hoy, leyenda: '', lineas: par(5) })).status, 400);
-  const ayer = new Date(Date.now() - 2 * 86400000).toISOString().slice(0, 10);
+  const ayer = new Date(Date.now() - 2 * 86400000).toLocaleDateString('en-CA');
   assert.equal((await manual({ fecha: ayer, leyenda: 'Antes', lineas: par(5) })).json.codigo, 'ANTERIOR_AL_INICIO');
 });
 

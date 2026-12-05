@@ -252,7 +252,7 @@ const entregarComision = async (pedidoId) => {
   try {
     await conn.beginTransaction();
     await Mensajeria.publicar(conn, { origen: 'ventas_online', destino: 'financiero', tipo: 'comision_plataforma', docTipo: 'pedido_plataforma', docIdGlobal: p.id_global,
-      contenido: { plataforma: p.conector, pedido_global: p.id_global, id_externo: p.id_externo, bruto: Number(p.total), comision: Number(p.comision), fecha: new Date().toISOString().slice(0, 10) } });
+      contenido: { plataforma: p.conector, pedido_global: p.id_global, id_externo: p.id_externo, bruto: Number(p.total), comision: Number(p.comision), fecha: new Date().toLocaleDateString('en-CA') } });
     await conn.commit();
   } catch (err) { await conn.rollback(); throw err; } finally { conn.release(); }
   Mensajeria.despertar();

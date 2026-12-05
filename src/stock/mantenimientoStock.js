@@ -21,7 +21,7 @@ const revisar = async (clave) => {
     const hoy = new Date().toDateString();
     if (new Date().getHours() === hora && ultimaDiaria.get(clave) !== hoy) {
       ultimaDiaria.set(clave, hoy);
-      await Diferencias.ejecutar({ desde: new Date(Date.now() - 2 * 86400000).toISOString().slice(0, 10) });
+      await Diferencias.ejecutar({ desde: new Date(Date.now() - 2 * 86400000).toLocaleDateString('en-CA') });
     }
   } catch (err) {
     logger.error(`[stock] sucursal ${clave}: ${err.message}`); // una que falla no frena a las demás

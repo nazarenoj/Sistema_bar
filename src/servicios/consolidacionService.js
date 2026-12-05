@@ -164,7 +164,7 @@ const registrarSucursal = async ({ codigo, nombre, clave_publica, modulos, desde
   if (!Array.isArray(modulos) || !modulos.length) throw invalida('Indicá los módulos que publica la sucursal.');
   if (desde !== undefined && !esFecha(desde)) throw invalida('"desde" va como AAAA-MM-DD.');
   try {
-    await pool.query('INSERT INTO consolidacion_sucursales (codigo, nombre, clave_publica, modulos, desde) VALUES (?, ?, ?, ?, ?)', [codigo, nombre.trim(), pem, modulos.join(','), desde ?? new Date().toISOString().slice(0, 10)]);
+    await pool.query('INSERT INTO consolidacion_sucursales (codigo, nombre, clave_publica, modulos, desde) VALUES (?, ?, ?, ?, ?)', [codigo, nombre.trim(), pem, modulos.join(','), desde ?? new Date().toLocaleDateString('en-CA')]);
   } catch (err) { if (err.code === 'ER_DUP_ENTRY') throw invalida('Ya hay una sucursal con ese código.', 409); throw err; }
   return (await sucursales()).find((s) => s.codigo === codigo);
 };

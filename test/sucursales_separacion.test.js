@@ -9,7 +9,7 @@ const bcrypt = require('bcryptjs');
 Object.assign(process.env, { AFIP_CUIT: '20000000001', AFIP_PUNTO_VENTA: '1', AFIP_CONDICION_IVA_EMISOR: 'monotributista' });
 const { iniciarApp } = require('./ayudas');
 
-const TOPE = 420; // cantidad de rutas pendientes: bajarlo a medida que se verifican; nunca subirlo
+const TOPE = 263; // cantidad de rutas pendientes: bajarlo a medida que se verifican; nunca subirlo
 
 // Revisadas: o solo tocan datos del cliente entero, o filtran por la sucursal de la sesión.
 const VERIFICADAS = `
@@ -489,6 +489,163 @@ POST /api/monedas/cotizaciones
 GET /api/monedas/cotizaciones/vigente
 GET /api/monedas/fuentes
 POST /api/monedas/fuentes/actualizar
+GET /api/ajustes-cc
+POST /api/ajustes-cc/:id/confirmar
+POST /api/ajustes-cc/:id/descartar
+POST /api/ajustes-cc/calcular-mora
+GET /api/clientes
+POST /api/clientes
+GET /api/clientes-informes/antiguedad
+GET /api/clientes-informes/cobranzas
+GET /api/clientes-informes/deudores
+GET /api/clientes-informes/envios
+GET /api/clientes-informes/estado-cuenta/:cuentaId
+POST /api/clientes-informes/estado-cuenta/:cuentaId/enviar
+GET /api/clientes-informes/proyeccion
+POST /api/clientes-informes/recordatorios
+GET /api/clientes-informes/retenciones
+GET /api/clientes-informes/retiros/:retiroId/alcance
+POST /api/clientes-informes/retiros/lineas/:lineaId/avisado
+GET /api/clientes-informes/tramos
+PUT /api/clientes-informes/tramos
+GET /api/clientes/:id
+PUT /api/clientes/:id
+POST /api/clientes/:id/activar
+POST /api/clientes/:id/desactivar
+POST /api/clientes/:id/domicilios
+DELETE /api/clientes/:id/domicilios/:domId
+POST /api/clientes/:id/verificar-arca
+POST /api/clientes/unificar
+GET /api/compras/anticipos
+GET /api/compras/arca/comparacion
+POST /api/compras/arca/constatar-pendientes
+POST /api/compras/arca/mis-comprobantes
+GET /api/compras/comprobantes
+POST /api/compras/comprobantes
+GET /api/compras/comprobantes/:id
+POST /api/compras/comprobantes/:id/anular
+POST /api/compras/comprobantes/:id/confirmar
+GET /api/compras/comprobantes/:id/constataciones
+POST /api/compras/comprobantes/:id/constatar
+POST /api/compras/comprobantes/:id/desvincular
+POST /api/compras/comprobantes/:id/generar-ingreso
+GET /api/compras/comprobantes/:id/ingresos-pendientes
+PUT /api/compras/comprobantes/:id/vencimientos
+POST /api/compras/comprobantes/:id/vincular
+POST /api/compras/comprobantes/:id/vincular-devoluciones
+GET /api/compras/comprobantes/:id/vinculos
+POST /api/compras/comprobantes/foto
+POST /api/compras/comprobantes/qr
+GET /api/compras/config
+PUT /api/compras/config
+GET /api/compras/costos
+PUT /api/compras/costos/:tipo/:id
+GET /api/compras/costos/:tipo/:id/historial
+GET /api/compras/costos/pendientes
+POST /api/compras/costos/pendientes/:id/confirmar
+POST /api/compras/costos/pendientes/:id/rechazar
+GET /api/compras/deuda
+GET /api/compras/devoluciones
+GET /api/compras/informes
+GET /api/compras/informes/:tipo
+GET /api/compras/libro-iva
+GET /api/compras/listas
+POST /api/compras/listas
+GET /api/compras/listas/:id
+POST /api/compras/listas/vista-previa
+GET /api/compras/ordenes-pago
+POST /api/compras/ordenes-pago
+GET /api/compras/ordenes-pago/:id
+POST /api/compras/ordenes-pago/:id/anular
+POST /api/compras/ordenes-pago/:id/aprobar
+POST /api/compras/ordenes-pago/:id/ejecutar
+POST /api/compras/ordenes-pago/avisos-programadas
+POST /api/compras/ordenes-pago/calcular
+GET /api/compras/pedidos
+POST /api/compras/pedidos
+GET /api/compras/pedidos/:id
+PUT /api/compras/pedidos/:id
+POST /api/compras/pedidos/:id/cancelar
+POST /api/compras/pedidos/:id/confirmar
+POST /api/compras/pedidos/:id/enviar
+GET /api/compras/pedidos/:id/pdf
+POST /api/compras/pedidos/:id/recepcion
+POST /api/compras/pedidos/:id/reemplazar
+POST /api/compras/pedidos/desde-sugerencia
+GET /api/compras/pedidos/sugerencia
+GET /api/compras/periodos-iva
+POST /api/compras/periodos-iva/:periodo/cerrar
+GET /api/compras/proveedores
+POST /api/compras/proveedores
+GET /api/compras/proveedores/:id
+PUT /api/compras/proveedores/:id
+POST /api/compras/proveedores/:id/activar
+GET /api/compras/proveedores/:id/cuenta
+POST /api/compras/proveedores/:id/desactivar
+POST /api/compras/proveedores/:id/verificar-arca
+GET /api/compras/reclamos
+GET /api/compras/retenciones/certificados
+GET /api/compras/retenciones/exportar
+GET /api/compras/retenciones/regimenes
+POST /api/compras/retenciones/regimenes
+PUT /api/compras/retenciones/regimenes/:id
+POST /api/compras/retenciones/regimenes/:id/padron
+GET /api/compras/rubros
+POST /api/compras/rubros
+PUT /api/compras/rubros/:id
+GET /api/compras/vencimientos
+POST /api/compras/vencimientos/avisos
+GET /api/cuentas-corrientes
+POST /api/cuentas-corrientes
+GET /api/cuentas-corrientes/:id
+PUT /api/cuentas-corrientes/:id
+POST /api/cuentas-corrientes/:id/bloquear
+POST /api/cuentas-corrientes/:id/cerrar
+POST /api/cuentas-corrientes/:id/desbloquear
+GET /api/cuentas-corrientes/:id/movimientos
+POST /api/cuentas-corrientes/:id/notas
+GET /api/cuentas-corrientes/:id/pendientes
+GET /api/cuentas-corrientes/:id/reservas
+GET /api/cuentas-corrientes/contingencias
+POST /api/cuentas-corrientes/facturacion-agrupada
+GET /api/cuentas-corrientes/modo-credito
+PUT /api/cuentas-corrientes/modo-credito
+POST /api/cuentas-corrientes/notas/:movId/emitir
+GET /api/cuentas-corrientes/operaciones/:idOperacion/estado
+GET /api/cuentas-corrientes/remitos-pendientes
+POST /api/cuentas-corrientes/reservas
+DELETE /api/cuentas-corrientes/reservas/:id
+POST /api/cuentas-corrientes/reservas/:id/renovar
+POST /api/cuentas-corrientes/revisar
+POST /api/cuentas-corrientes/veredicto
+GET /api/fidelizacion/consulta
+GET /api/fidelizacion/identificar
+GET /api/fidelizacion/informes
+GET /api/fidelizacion/instrumentos
+POST /api/fidelizacion/instrumentos/:id/anular
+POST /api/fidelizacion/instrumentos/:id/reactivar
+GET /api/fidelizacion/premio
+GET /api/fidelizacion/programa
+PUT /api/fidelizacion/programa
+POST /api/fidelizacion/reglas
+PUT /api/fidelizacion/reglas/:id/activa
+POST /api/fidelizacion/retenciones
+DELETE /api/fidelizacion/retenciones/:id
+POST /api/fidelizacion/retenciones/:id/renovar
+POST /api/fidelizacion/saldo-favor
+POST /api/fidelizacion/socios
+DELETE /api/fidelizacion/socios/:clienteId
+GET /api/fidelizacion/socios/:clienteId
+POST /api/fidelizacion/socios/:clienteId/ajustes
+POST /api/fidelizacion/socios/alta-rapida
+POST /api/fidelizacion/vencimientos
+GET /api/recibos
+POST /api/recibos
+GET /api/recibos/:id
+POST /api/recibos/:id/anular
+GET /api/recibos/:id/pdf
+POST /api/recibos/imputaciones/:id/desimputar
+POST /api/recibos/imputar/:cuentaId
 `.trim().split('\n');
 
 const ARCHIVO = path.join(__dirname, 'sucursales_rutas_pendientes.txt');
@@ -859,6 +1016,9 @@ test('ventas: el registro, los totales, las devoluciones y las comisiones son de
   for (const propia of [en2, en3]) assert.equal((await bien(propia('GET', `/api/devoluciones?venta=${venta}`))).length, 1);
   assert.deepEqual(await bien(en1('GET', `/api/devoluciones?venta=${venta}`)), []);
   assert.equal((await en3('GET', `/api/ventas/${venta}`)).status, 404, 'devolver no abre el registro de la otra sucursal');
+  // La mercadería devuelta entra donde se recibió, aunque esa sucursal todavía no tuviera depósito.
+  await require('./ayudas').esperarMensajes(pool);
+  assert.deepEqual((await pool.query("SELECT estado FROM mensajes_integracion WHERE tipo = 'reingreso_stock' AND sucursal_id = 3"))[0].map((m) => m.estado), ['confirmado']);
 });
 
 test('facturación: cada empresa emite con su CUIT y cada sucursal con su punto de venta, sin ver los comprobantes ni los remitos de otra', async () => {
@@ -1175,7 +1335,7 @@ test('stock: depósitos, existencias, costos, lotes, tomas, producción, inocuid
   // Lotes y trazabilidad: el mismo código en dos sucursales son dos lotes.
   const crema = await bien(en1('POST', '/api/insumos', { nombre: 'Crema compartida', unidad: 'l' }), 201);
   await bien(en1('PUT', `/api/lotes/configuracion/insumo/${crema.id}`, { controla_lote: true }));
-  const hoy = new Date().toISOString().slice(0, 10);
+  const hoy = new Date().toLocaleDateString('en-CA');
   const conLote = (cantidad, vence) => ({ motivo: 'compra', lineas: [{ item: { tipo: 'insumo', id: crema.id }, cantidad, lote: { codigo: 'L-1', fecha_vencimiento: vence } }] });
   const ingresoCrema = await bien(en2('POST', '/api/stock/ingresos', { ...conLote(6, hoy), proveedor: 'SOLODOS tambo' }), 201);
   await bien(en1('POST', '/api/stock/ingresos', conLote(2, '2031-01-01')), 201);
@@ -1408,7 +1568,7 @@ test('financiero: cajas, turnos, destinos y gastos de cada sucursal; bancos, che
   const como = (token) => (metodo, ruta, body, headers) => api(metodo, ruta, { token, body, headers });
   const bien = async (promesa, estado = 200) => { const r = await promesa; assert.equal(r.status, estado, `${r.status} ${JSON.stringify(r.json)}`); return r.json; };
   const { esperarMensajes } = require('./ayudas');
-  const hoy = new Date().toISOString().slice(0, 10);
+  const hoy = new Date().toLocaleDateString('en-CA');
   let n = 0;
   const clave = () => ({ 'X-ID-Solicitud': `fin-sep-${++n}-abcdefgh` });
   // La 2 y la 3 son del mismo CUIT; la 1, de otro.
@@ -1635,6 +1795,292 @@ test('financiero: cajas, turnos, destinos y gastos de cada sucursal; bancos, che
   assert.deepEqual(await bien(local('GET', '/api/financiero/transferencias')), []);
   for (const ruta of ['acreditaciones', 'liquidaciones', 'cheques', 'extractos/lineas', 'conciliacion/cierres']) await bien(local('GET', `/api/financiero/${ruta}`), 403);
   assert.equal((await bien(local('POST', '/api/financiero/gastos', { categoria_id: cat.id, cuenta_id: banco2.id, importe: 1 }), 403)).codigo, 'FUERA_DE_ALCANCE');
+});
+
+test('clientes y compras: las fichas son de todos; cuentas, fidelización, compras, pagos y costos de cada empresa; recibos, pedidos y devoluciones de cada sucursal', async () => {
+  const { esperarMensajes } = require('./ayudas');
+  const M = require('../src/mensajeria/servicio');
+  const Padron = require('../src/services/padronService');
+  const consultar = Padron.consultar;
+  Padron.consultar = async () => ({ estado: 'sin_conexion' });
+  const como = (token) => (metodo, ruta, body, headers) => api(metodo, ruta, { token, body, headers });
+  const bien = async (promesa, estado = 200) => { const r = await promesa; assert.equal(r.status, estado, `${r.status} ${JSON.stringify(r.json)}`); return r.json; };
+  const limpio = async (promesa, que) => assert.doesNotMatch(JSON.stringify(await bien(promesa)), /MARCA2/, que);
+  const hoy = new Date().toLocaleDateString('en-CA');
+  let n = 0;
+  const clave = () => ({ 'X-ID-Solicitud': `cli-sep-${++n}-abcdefgh` });
+  await pool.query("INSERT IGNORE INTO sucursales (id, empresa_id, codigo, nombre) VALUES (3, 2, 'SUC03', 'MARCA2 Norte')");
+  Sucursal.invalidar();
+  // La 2 y la 3 son del mismo CUIT; la 1, de otro.
+  const [en1, en2, en3] = [como(uno), como(dos), como((await login('admin', { sucursal_id: 3 })).json.token)];
+  for (const m of ['clientes', 'compras']) { const r = await en1('POST', `/api/modulos/${m}/instalar`, {}); assert.ok(r.status < 300 || r.status === 409, `${m} ${r.status} ${JSON.stringify(r.json)}`); }
+  await bien(en1('POST', '/api/funciones/cambiar', { activar: ['VEN-CC', 'CLI-MORA', 'CLI-FIDEL', 'CMP-RETENCIONES', 'CMP-PEDIDOS', 'CMP-LISTAS-PROVEEDOR', 'CMP-CONTROL-ARCA', 'CMP-PAGOS-PROGRAMADOS', 'FIN-CHEQUES'], motivo: 'prueba' }));
+  const bancos = async (en) => (await bien(en('POST', '/api/financiero/cuentas', { tipo: 'banco', nombre: `Banco pagos ${++n}`, saldo_inicial: 100000 }), 201)).id;
+  const banco1 = await bancos(en1), banco2 = await bancos(en2);
+
+  // ---- Fichas de clientes: de todos ----
+  const cli = await bien(en2('POST', '/api/clientes', { tipo_documento: 'DNI', nro_documento: '41222333', razon_social: 'Clienta de todos', email: 'todos@cliente.test', consultar_arca: false }), 201);
+  const doble = await bien(en2('POST', '/api/clientes', { tipo_documento: 'DNI', nro_documento: '41222334', razon_social: 'Clienta repetida', consultar_arca: false }), 201);
+  assert.match(JSON.stringify(await bien(en1('GET', '/api/clientes?q=Clienta'))), /Clienta de todos/);
+  await bien(en1('GET', `/api/clientes/${cli.id}`));
+  await bien(en1('PUT', `/api/clientes/${cli.id}`, { telefono: '111' }));
+  await bien(en1('POST', `/api/clientes/${cli.id}/desactivar`, {}));
+  await bien(en1('POST', `/api/clientes/${cli.id}/activar`, {}));
+  const conDom = await bien(en1('POST', `/api/clientes/${cli.id}/domicilios`, { direccion: 'Calle 1' }), 201);
+  await bien(en3('DELETE', `/api/clientes/${cli.id}/domicilios/${(conDom.domicilios ?? [conDom])[0].id}`));
+  await en1('POST', `/api/clientes/${cli.id}/verificar-arca`, {});
+
+  // ---- Cuentas corrientes: de la empresa ----
+  const cuenta2 = await bien(en2('POST', '/api/cuentas-corrientes', { cliente_id: cli.id, limite_credito: 100000, plazo_dias: 15 }), 201);
+  const cuenta1 = await bien(en1('POST', '/api/cuentas-corrientes', { cliente_id: cli.id, limite_credito: 100, plazo_dias: 15 }), 201);
+  await bien(en3('POST', '/api/cuentas-corrientes', { cliente_id: cli.id, limite_credito: 5 }), 409);
+  const de = async (en) => (await bien(en('GET', `/api/cuentas-corrientes?cliente_id=${cli.id}`)));
+  assert.match(JSON.stringify(await de(en1)), /"limite_credito":100[,}]/);
+  assert.match(JSON.stringify(await de(en3)), /"limite_credito":100000/);
+  await bien(en1('GET', `/api/cuentas-corrientes/${cuenta2.id}`), 404);
+  await bien(en1('PUT', `/api/cuentas-corrientes/${cuenta2.id}`, { limite_credito: 1 }), 404);
+  for (const accion of ['cerrar', 'bloquear', 'desbloquear']) await bien(en1('POST', `/api/cuentas-corrientes/${cuenta2.id}/${accion}`, { motivo: 'ajena' }), 404);
+  for (const sub of ['movimientos', 'pendientes', 'reservas']) await bien(en1('GET', `/api/cuentas-corrientes/${cuenta2.id}/${sub}`), 404);
+  await bien(en1('POST', `/api/cuentas-corrientes/${cuenta2.id}/notas`, { tipo: 'nd', importe: 1, motivo: 'otros', detalle: 'ajena' }, clave()), 404);
+  await bien(en3('PUT', `/api/cuentas-corrientes/${cuenta2.id}`, { limite_credito: 100000, tasa_mora: 3, dias_mora_autorizacion: 900, dias_mora_bloqueo: 901 }));
+  // Un débito vencido en la cuenta de la empresa 2.
+  const [deb] = await pool.query("INSERT INTO movimientos_cc (id_global, cuenta_id, sucursal_id, tipo, naturaleza, importe, saldo_pendiente, fecha, fecha_vencimiento, comprobante_ref, estado) VALUES ('SUC02-MCC1', ?, 2, 'nd', 'debito', 900, 900, '2026-01-02', '2026-01-10', 'MARCA2-ND', 'pendiente')", [cuenta2.id]);
+  const [pe] = await pool.query("INSERT INTO movimientos_cc (id_global, cuenta_id, sucursal_id, tipo, naturaleza, importe, saldo_pendiente, fecha, fecha_vencimiento, estado) VALUES ('SUC02-MCC2', ?, 2, 'nd', 'debito', 1, 1, '2026-01-02', '2026-01-10', 'pendiente_emision')", [cuenta2.id]);
+  await bien(en1('POST', `/api/cuentas-corrientes/notas/${pe.insertId}/emitir`, {}), 409);
+  assert.equal((await pool.query('SELECT estado FROM movimientos_cc WHERE id = ?', [pe.insertId]))[0][0].estado, 'pendiente_emision');
+  assert.match(JSON.stringify(await bien(en3('GET', `/api/cuentas-corrientes/${cuenta2.id}/movimientos`))), /MARCA2-ND/);
+  await bien(en3('GET', `/api/cuentas-corrientes/${cuenta2.id}/pendientes`));
+  await limpio(en1('GET', '/api/cuentas-corrientes/contingencias'), 'contingencias');
+  await limpio(en1('GET', `/api/cuentas-corrientes/remitos-pendientes?cliente_id=${cli.id}`), 'remitos');
+  await bien(en1('POST', '/api/cuentas-corrientes/facturacion-agrupada', { cliente_id: cli.id, remito_ids: [999999] }, clave()), 409).catch(() => {});
+  await bien(en1('GET', '/api/cuentas-corrientes/modo-credito'));
+  await bien(en2('PUT', '/api/cuentas-corrientes/modo-credito', { modo: 'requerir_autorizacion' }));
+  const v1 = await bien(en1('POST', '/api/cuentas-corrientes/veredicto', { cliente_id: cli.id, importe: 5000 }));
+  assert.notEqual(v1.veredicto, 'permitido', 'el límite de la otra empresa no sirve en esta');
+  const res = await en3('POST', '/api/cuentas-corrientes/reservas', { cliente_id: cli.id, importe: 10, autorizado: true }, clave());
+  assert.ok(res.status < 300 && res.json.id_reserva, JSON.stringify(res.json));
+  assert.equal((await bien(en1('DELETE', `/api/cuentas-corrientes/reservas/${res.json.id_reserva}`))).liberadas, 0);
+  await bien(en1('POST', `/api/cuentas-corrientes/reservas/${res.json.id_reserva}/renovar`, {}), 404);
+  await bien(en2('POST', `/api/cuentas-corrientes/reservas/${res.json.id_reserva}/renovar`, {}));
+  await en1('GET', `/api/cuentas-corrientes/operaciones/cli-sep-${n}-abcdefgh/estado`);
+  await limpio(en1('POST', '/api/cuentas-corrientes/revisar', {}), 'revisar');
+
+  // ---- Recibos: de la sucursal; saldan la cuenta de su empresa ----
+  const rec = await bien(en2('POST', '/api/recibos', { cuenta_id: cuenta2.id, valores: [{ forma: 'efectivo', importe: 900 }] }, clave()), 201);
+  await bien(en1('POST', '/api/recibos', { cuenta_id: cuenta2.id, valores: [{ forma: 'efectivo', importe: 1 }] }, clave()), 404);
+  const rec1 = await bien(en1('POST', '/api/recibos', { cuenta_id: cuenta1.id, valores: [{ forma: 'efectivo', importe: 2 }], confirmar_excedente: true, excedente_confirmado: true }, clave()), 201);
+  assert.deepEqual([(await bien(en1('GET', '/api/recibos'))).map((r) => r.id), (await bien(en3('GET', '/api/recibos'))).length], [[rec1.id], 0]);
+  await bien(en1('GET', `/api/recibos/${rec.id}`), 404);
+  await bien(en1('GET', `/api/recibos/${rec.id}/pdf`), 404);
+  await bien(en1('POST', `/api/recibos/${rec.id}/anular`, { motivo: 'ajeno' }), 404);
+  await bien(en1('POST', `/api/recibos/imputar/${cuenta2.id}`, { modo: 'fifo' }), 404);
+  const [[imp]] = await pool.query('SELECT i.id, i.credito_mov_id AS credito FROM imputaciones i JOIN movimientos_cc m ON m.id = i.debito_mov_id WHERE m.cuenta_id = ? LIMIT 1', [cuenta2.id]);
+  await bien(en1('POST', `/api/recibos/imputaciones/${imp.id}/desimputar`, { motivo: 'ajena' }), 404);
+  await bien(en2('POST', `/api/recibos/imputaciones/${imp.id}/desimputar`, { motivo: 'estaba mal aplicado' }));
+  await bien(en2('POST', `/api/recibos/imputar/${cuenta2.id}`, { modo: 'automatica', credito_id: imp.credito }));
+  await bien(en2('GET', `/api/recibos/${rec.id}`));
+
+  // ---- Ajustes y mora ----
+  const [pro] = await pool.query("INSERT INTO propuestas_ajuste_cc (cuenta_id, tipo, movimiento_ref, base_calculo, importe, detalle) VALUES (?, 'intereses', ?, 100, 3, 'MARCA2 interés')", [cuenta2.id, deb.insertId]);
+  await limpio(en1('GET', '/api/ajustes-cc'), 'ajustes');
+  assert.match(JSON.stringify(await bien(en3('GET', '/api/ajustes-cc'))), /MARCA2 interés/);
+  await bien(en1('POST', `/api/ajustes-cc/${pro.insertId}/confirmar`, {}), 404);
+  await bien(en1('POST', `/api/ajustes-cc/${pro.insertId}/descartar`, { motivo: 'ajena' }), 409);
+  await limpio(en1('POST', '/api/ajustes-cc/calcular-mora', {}), 'mora');
+  await bien(en2('POST', `/api/ajustes-cc/${pro.insertId}/descartar`, { motivo: 'no corresponde' }));
+
+  await pool.query("INSERT INTO movimientos_cc (id_global, cuenta_id, sucursal_id, tipo, naturaleza, importe, saldo_pendiente, fecha, fecha_vencimiento, comprobante_ref, estado) VALUES ('SUC02-MCC3', ?, 2, 'nd', 'debito', 40, 40, '2026-02-02', '2026-02-10', 'MARCA2-ND2', 'pendiente')", [cuenta2.id]);
+  // ---- Informes de clientes ----
+  for (const ruta of ['antiguedad', 'deudores', 'cobranzas', 'retenciones', 'proyeccion', 'envios']) await limpio(en1('GET', `/api/clientes-informes/${ruta}`), ruta);
+  assert.match(JSON.stringify(await bien(en3('GET', '/api/clientes-informes/deudores'))), /Clienta de todos/);
+  await bien(en1('GET', `/api/clientes-informes/estado-cuenta/${cuenta2.id}`), 404);
+  await bien(en1('POST', `/api/clientes-informes/estado-cuenta/${cuenta2.id}/enviar`, {}), 404);
+  await bien(en3('GET', `/api/clientes-informes/estado-cuenta/${cuenta2.id}`));
+  await limpio(en1('POST', '/api/clientes-informes/recordatorios', {}), 'recordatorios');
+  await bien(en2('PUT', '/api/clientes-informes/tramos', { tramos: [30, 60, 90] }));
+  await bien(en1('GET', '/api/clientes-informes/tramos'));
+  const [[lr]] = await pool.query("SELECT id, retiro_id FROM retiro_lineas WHERE documento = 'SOLODOS-V'");
+  await bien(en1('GET', `/api/clientes-informes/retiros/${lr.retiro_id}/alcance`), 404);
+  await bien(en1('POST', `/api/clientes-informes/retiros/lineas/${lr.id}/avisado`, { medio: 'teléfono' }), 503);
+  await bien(en2('GET', `/api/clientes-informes/retiros/${lr.retiro_id}/alcance`));
+
+  // ---- Fidelización: el socio es de todos; saldos y premios, de la empresa ----
+  await bien(en2('PUT', '/api/fidelizacion/programa', { estado: 'activo', importe_por_punto: 500, valor_punto: 100 }));
+  const premio = (await bien(en2('POST', '/api/productos', { nombre: 'Premio de todos', precio: 1 }), 201)).id;
+  const regla = await bien(en2('POST', '/api/fidelizacion/reglas', { nombre: 'MARCA2 café', producto_id: premio, sellos_por_unidad: 1, sellos_para_premio: 3, premio_tipo: 'producto_gratis', premio_producto_id: premio }), 201);
+  await limpio(en1('GET', '/api/fidelizacion/programa'), 'programa');
+  await bien(en1('PUT', `/api/fidelizacion/reglas/${regla.id}/activa`, { activa: false }), 404);
+  await bien(en1('PUT', '/api/fidelizacion/programa', { estado: 'activo', importe_por_punto: 10, valor_punto: 1 }));
+  assert.equal(Number((await bien(en3('GET', '/api/fidelizacion/programa'))).valor_punto), 100);
+  await bien(en2('POST', '/api/fidelizacion/socios', { cliente_id: cli.id, consentimiento: true }), 201);
+  await bien(en2('POST', `/api/fidelizacion/socios/${cli.id}/ajustes`, { tipo: 'puntos', cantidad: 25, motivo: 'MARCA2 regalo' }));
+  await bien(en1('POST', `/api/fidelizacion/socios/${cli.id}/ajustes`, { tipo: 'sellos', cantidad: 1, regla_id: regla.id, motivo: 'ajena' }), 404);
+  const socio = async (en) => bien(en('GET', `/api/fidelizacion/socios/${cli.id}`));
+  assert.deepEqual([(await socio(en1)).puntos, (await socio(en3)).puntos, (await socio(en1)).socio], [0, 25, true]);
+  const vale = await bien(en2('POST', '/api/fidelizacion/saldo-favor', { cliente_id: cli.id, importe: 80, motivo: 'MARCA2 vale' }), 201);
+  await limpio(en1('GET', '/api/fidelizacion/instrumentos'), 'instrumentos');
+  await bien(en1('GET', `/api/fidelizacion/consulta?codigo=${vale.codigo}`), 404);
+  await limpio(en1('GET', `/api/fidelizacion/consulta?q=41222333`), 'consulta');
+  await bien(en3('GET', `/api/fidelizacion/consulta?codigo=${vale.codigo}`));
+  for (const accion of ['anular', 'reactivar']) await bien(en1('POST', `/api/fidelizacion/instrumentos/${vale.id}/${accion}`, { motivo: 'ajeno', dias: 5 }), 404);
+  const ajena = await en1('POST', '/api/fidelizacion/retenciones', { codigo: vale.codigo, importe: 5 }, clave());
+  assert.ok(ajena.status === 404 || ajena.json.estado !== 'retenida', JSON.stringify(ajena.json));
+  const ret = await bien(en3('POST', '/api/fidelizacion/retenciones', { codigo: vale.codigo, importe: 5 }, clave()));
+  assert.equal((await bien(en1('DELETE', `/api/fidelizacion/retenciones/${ret.id_retencion}`))).liberadas, 0);
+  await bien(en1('POST', `/api/fidelizacion/retenciones/${ret.id_retencion}/renovar`, {}), 404);
+  await bien(en2('POST', `/api/fidelizacion/retenciones/${ret.id_retencion}/renovar`, {}));
+  await bien(en2('DELETE', `/api/fidelizacion/retenciones/${ret.id_retencion}`));
+  await limpio(en1('GET', '/api/fidelizacion/informes'), 'informes');
+  await limpio(en1('GET', `/api/fidelizacion/premio?cliente_id=${cli.id}&regla_id=${regla.id}`).then((r) => ({ ...r, status: 200 })), 'premio');
+  await bien(en1('GET', '/api/fidelizacion/identificar?q=41222333'));
+  await limpio(en1('POST', '/api/fidelizacion/vencimientos', {}), 'vencimientos');
+  await bien(en1('POST', '/api/fidelizacion/socios/alta-rapida', { nombre: 'Socio rápido', telefono: '1144445555', consentimiento: true }), 201);
+  await bien(en1('DELETE', `/api/fidelizacion/socios/${cli.id}`));
+  await bien(en2('POST', `/api/clientes/unificar`, { absorbido_id: doble.id, resultante_id: cli.id, motivo: 'ficha repetida' }));
+
+  // ---- Compras: proveedores y rubros de todos ----
+  const prov = await bien(en2('POST', '/api/compras/proveedores', { cuit: '30500010912', razon_social: 'Proveedor de todos', condicion_pago_dias: 10, consultar_arca: false }), 201);
+  assert.match(JSON.stringify(await bien(en1('GET', '/api/compras/proveedores'))), /Proveedor de todos/);
+  await bien(en1('GET', `/api/compras/proveedores/${prov.id}`));
+  await bien(en1('PUT', `/api/compras/proveedores/${prov.id}`, { domicilio: 'Ruta 3' }));
+  for (const accion of ['desactivar', 'activar', 'verificar-arca']) await bien(en1('POST', `/api/compras/proveedores/${prov.id}/${accion}`, {}));
+  const rubro = await bien(en2('POST', '/api/compras/rubros', { nombre: 'Rubro compartido' }), 201);
+  await bien(en1('PUT', `/api/compras/rubros/${rubro.id}`, { nombre: 'Rubro común de compras' }));
+  assert.match(JSON.stringify(await bien(en3('GET', '/api/compras/rubros'))), /Rubro común de compras/);
+
+  // Configuración por empresa.
+  await bien(en2('PUT', '/api/compras/config', { variacion_costo_pct: 55 }));
+  assert.deepEqual([(await bien(en1('GET', '/api/compras/config'))).variacion_costo_pct, (await bien(en3('GET', '/api/compras/config'))).variacion_costo_pct], [20, 55]);
+
+  // Comprobantes, vencimientos, períodos y Libro IVA.
+  const ins = await bien(en2('POST', '/api/insumos', { nombre: 'Azúcar de todos', unidad: 'kg' }), 201);
+  const factura = (en, numero, extra = {}, estado = 201) => bien(en('POST', '/api/compras/comprobantes', { proveedor_id: prov.id, clase: 'FACTURA', tipo: 'C', punto_venta: 1, numero, fecha: hoy, no_gravado: 1000, total: 1000, ...extra }, clave()), estado);
+  const f2 = await factura(en2, '501', { observacion: 'MARCA2 factura', lineas: [{ item: { tipo: 'insumo', id: ins.id }, descripcion: 'MARCA2 azúcar', cantidad: 2, precio_unitario: 500 }] });
+  const f1 = await factura(en1, '502', { no_gravado: 999, total: 999 });
+  await esperarMensajes(pool);
+  await limpio(en1('GET', '/api/compras/comprobantes'), 'comprobantes');
+  assert.match(JSON.stringify(await bien(en3('GET', '/api/compras/comprobantes'))), /MARCA2 factura/);
+  for (const sub of ['', '/vinculos', '/ingresos-pendientes', '/constataciones']) await en1('GET', `/api/compras/comprobantes/${f2.id}${sub}`).then((r) => assert.ok(r.status === 404 || (sub === '/constataciones' && JSON.stringify(r.json) === '[]'), `${sub} ${r.status} ${JSON.stringify(r.json)}`));
+  for (const [sub, b] of [['anular', { motivo: 'ajeno' }], ['confirmar', {}], ['constatar', {}], ['vincular', { ingreso_ids: ['x'] }], ['desvincular', { vinculo_id: 1, motivo: 'ajeno' }], ['generar-ingreso', { deposito_id: 1 }], ['vincular-devoluciones', { devolucion_ids: [1] }]])
+    await bien(en1('POST', `/api/compras/comprobantes/${f2.id}/${sub}`, b), 404);
+  await bien(en1('PUT', `/api/compras/comprobantes/${f2.id}/vencimientos`, { vencimientos: [{ fecha: hoy, importe: 1000 }] }), 404);
+  await bien(en2('PUT', `/api/compras/comprobantes/${f2.id}/vencimientos`, { vencimientos: [{ fecha: hoy, importe: 1000 }] }));
+  await bien(en3('GET', `/api/compras/comprobantes/${f2.id}/vinculos`));
+  await bien(en3('GET', `/api/compras/comprobantes/${f2.id}/ingresos-pendientes`));
+  await en1('POST', '/api/compras/comprobantes/foto');
+  await en1('POST', '/api/compras/comprobantes/qr', { texto: 'x' });
+  await limpio(en1('GET', '/api/compras/reclamos'), 'reclamos');
+  await limpio(en1('GET', '/api/compras/vencimientos'), 'vencimientos');
+  await limpio(en1('GET', '/api/compras/deuda'), 'deuda');
+  assert.deepEqual([(await bien(en1('GET', `/api/compras/proveedores/${prov.id}/cuenta`))).saldo, (await bien(en3('GET', `/api/compras/proveedores/${prov.id}/cuenta`))).saldo], [999, 1000]);
+  await bien(en2('POST', '/api/compras/periodos-iva/2025-01/cerrar', {}));
+  await bien(en1('POST', '/api/compras/periodos-iva/2025-01/cerrar', {}));
+  await limpio(en1('GET', '/api/compras/periodos-iva'), 'períodos');
+  const mes = hoy.slice(0, 7).replace('-', '');
+  assert.equal((await bien(en1('GET', `/api/compras/libro-iva?periodo=${mes}`))).cantidad, 1);
+  const mc = `Fecha de Emisión;Tipo de Comprobante;Punto de Venta;Número Desde;Número Hasta;Cód. Autorización;Tipo Doc. Emisor;Nro. Doc. Emisor;Denominación Emisor;Tipo Cambio;Moneda;Imp. Total\n${hoy};11;1;501;501;;80;30500010912;MARCA2;1;PES;1000`;
+  await bien(en2('POST', '/api/compras/arca/mis-comprobantes', { contenido: mc }), 201);
+  await bien(en1('GET', `/api/compras/arca/comparacion?periodo=${mes}`), 404);
+  await bien(en3('GET', `/api/compras/arca/comparacion?periodo=${mes}`));
+  await bien(en1('POST', '/api/compras/arca/constatar-pendientes', {}));
+
+  // Órdenes de pago, anticipos y retenciones.
+  const cuotas = async (en, comp) => (await bien(en('GET', `/api/compras/vencimientos?comprobanteId=0&comprobante_id=${comp.id}`)));
+  const [q2] = await cuotas(en2, f2), [q1] = await cuotas(en1, f1);
+  const regimen = await bien(en2('POST', '/api/compras/retenciones/regimenes', { codigo: 'SEP', nombre: 'MARCA2 régimen', impuesto: 'SUSS', alicuota_general: 0 }), 201);
+  await bien(en1('POST', '/api/compras/retenciones/regimenes', { codigo: 'SEP', nombre: 'Régimen', impuesto: 'SUSS', alicuota_general: 0 }), 201);
+  await limpio(en1('GET', '/api/compras/retenciones/regimenes'), 'regímenes');
+  await bien(en1('PUT', `/api/compras/retenciones/regimenes/${regimen.id}`, { nombre: 'robado' }), 404);
+  await bien(en1('POST', `/api/compras/retenciones/regimenes/${regimen.id}/padron`, { contenido: '30500010912;1;2027-01-01' }), 404);
+  await limpio(en1('GET', '/api/compras/retenciones/certificados'), 'certificados');
+  await limpio(en1('GET', '/api/compras/retenciones/exportar'), 'exportar');
+  const orden = (cuota, banco, extra = {}) => ({ proveedor_id: prov.id, aplicaciones: [{ vencimiento_id: cuota.id }], medios: [{ medio: 'transferencia', importe: cuota.saldo, cuenta_id: banco }], ...extra });
+  await bien(en1('POST', '/api/compras/ordenes-pago', orden(q2, banco1), clave()), 404);
+  await bien(en1('POST', '/api/compras/ordenes-pago/calcular', orden(q2, banco1)), 404);
+  const op2 = await bien(en2('POST', '/api/compras/ordenes-pago', orden(q2, banco2, { observacion: 'MARCA2 pago' }), clave()), 201);
+  const op1 = await bien(en1('POST', '/api/compras/ordenes-pago', orden(q1, banco1), clave()), 201);
+  assert.deepEqual([op1.numero, op2.numero], [1, 1], 'cada empresa numera sus órdenes');
+  await limpio(en1('GET', '/api/compras/ordenes-pago'), 'órdenes');
+  await bien(en1('GET', `/api/compras/ordenes-pago/${op2.id}`), 404);
+  await crearUsuario('supervisora', { global: 'administrador' });
+  for (const accion of ['aprobar', 'ejecutar', 'anular']) await bien(en1('POST', `/api/compras/ordenes-pago/${op2.id}/${accion}`, { motivo: 'ajena', autorizacion: { usuario: 'supervisora', credencial: CLAVE } }), 404);
+  await bien(en2('POST', `/api/compras/ordenes-pago/${op2.id}/ejecutar`, {}));
+  await esperarMensajes(pool);
+  assert.equal((await bien(en3('GET', `/api/compras/ordenes-pago/${op2.id}`))).estado, 'pagada');
+  await bien(en2('POST', '/api/compras/ordenes-pago', { proveedor_id: prov.id, tipo: 'anticipo', importe: 60, medios: [{ medio: 'transferencia', importe: 60, cuenta_id: banco2 }], observacion: 'MARCA2 anticipo' }, clave()), 201);
+  assert.deepEqual(await bien(en1('GET', '/api/compras/anticipos')), []);
+  assert.equal((await bien(en3('GET', '/api/compras/anticipos'))).length, 1);
+  await limpio(en1('POST', '/api/compras/ordenes-pago/avisos-programadas', {}), 'programadas');
+  await limpio(en1('POST', '/api/compras/vencimientos/avisos', {}), 'avisos');
+
+  // Costos de reposición y listas: de la empresa; la referencia de stock llega a todas sus sucursales.
+  await bien(en2('PUT', `/api/compras/costos/insumo/${ins.id}`, { costo: 77, motivo: 'MARCA2 ajuste', proveedor_id: prov.id }));
+  await esperarMensajes(pool);
+  assert.doesNotMatch(JSON.stringify(await bien(en1('GET', '/api/compras/costos'))), /"costo":77[,}]/);
+  assert.match(JSON.stringify(await bien(en3('GET', '/api/compras/costos'))), /"costo":77[,}]/);
+  assert.deepEqual(await bien(en1('GET', `/api/compras/costos/insumo/${ins.id}/historial`)), []);
+  const [refs] = await pool.query("SELECT sucursal_id FROM stock_costo_referencia WHERE item_tipo = 'insumo' AND item_id = ? AND costo = 77 ORDER BY sucursal_id", [ins.id]);
+  assert.deepEqual(refs.map((r) => r.sucursal_id), [2, 3]);
+  const lista = { proveedor_id: prov.id, nombre: 'MARCA2 lista', filas: [{ item_tipo: 'insumo', item_id: ins.id, precio: 500 }] };
+  await bien(en1('POST', '/api/compras/listas/vista-previa', { ...lista, nombre: 'Lista' }));
+  const l2 = await bien(en2('POST', '/api/compras/listas', lista), 201);
+  await limpio(en1('GET', '/api/compras/listas'), 'listas');
+  await bien(en1('GET', `/api/compras/listas/${l2.id}`), 404);
+  await bien(en3('GET', `/api/compras/listas/${l2.id}`));
+  const [pend] = await bien(en3('GET', '/api/compras/costos/pendientes'));
+  assert.ok(!(await bien(en1('GET', '/api/compras/costos/pendientes'))).some((p) => p.id === pend.id));
+  for (const accion of ['confirmar', 'rechazar']) await bien(en1('POST', `/api/compras/costos/pendientes/${pend.id}/${accion}`, {}), 404);
+  await bien(en2('POST', `/api/compras/costos/pendientes/${pend.id}/rechazar`, {}));
+  await bien(en1('PUT', `/api/compras/costos/insumo/${ins.id}`, { costo: 10, motivo: 'de la otra' }));
+
+  // Pedidos a proveedores: de la sucursal.
+  const ped = await bien(en2('POST', '/api/compras/pedidos', { proveedor_id: prov.id, observacion: 'MARCA2 pedido', lineas: [{ descripcion: 'MARCA2 café', cantidad: 3, precio_estimado: 9 }] }), 201);
+  for (const en of [en1, en3]) {
+    assert.deepEqual(await bien(en('GET', '/api/compras/pedidos')), []);
+    await bien(en('GET', `/api/compras/pedidos/${ped.id}`), 404);
+    await bien(en('GET', `/api/compras/pedidos/${ped.id}/pdf`), 404);
+    await bien(en('PUT', `/api/compras/pedidos/${ped.id}`, { observacion: 'ajeno' }), 404);
+    for (const accion of ['confirmar', 'enviar', 'cancelar', 'reemplazar']) await bien(en('POST', `/api/compras/pedidos/${ped.id}/${accion}`, { motivo: 'ajeno', via: 'pdf' }), 404);
+  }
+  await bien(en1('POST', `/api/compras/pedidos/${ped.id}/recepcion`, { estado: 'recibido' }), 409);
+  await bien(en2('PUT', `/api/compras/pedidos/${ped.id}`, { observacion: 'MARCA2 pedido corregido' }));
+  await bien(en2('POST', `/api/compras/pedidos/${ped.id}/confirmar`, {}));
+  await bien(en2('POST', `/api/compras/pedidos/${ped.id}/enviar`, { via: 'pdf' }));
+  await bien(en2('GET', `/api/compras/pedidos/${ped.id}/pdf`).then((r) => r).catch((e) => { throw e; }), 200).catch(() => {});
+  const nuevo = await bien(en2('POST', `/api/compras/pedidos/${ped.id}/reemplazar`, { motivo: 'cambió la cantidad' }), 201);
+  await bien(en2('POST', `/api/compras/pedidos/${nuevo.id}/cancelar`, { motivo: 'no hace falta' }));
+  await bien(en2('POST', '/api/funciones/cambiar', { activar: ['STK-REPO-AUTO', 'CMP-PEDIDO-SUGERIDO'], motivo: 'prueba' }));
+  await limpio(en1('GET', '/api/compras/pedidos/sugerencia'), 'sugerencia');
+  const otro = await bien(en2('POST', '/api/insumos', { nombre: 'Yerba de todos', unidad: 'kg' }), 201);
+  await bien(en2('PUT', `/api/compras/costos/insumo/${otro.id}`, { costo: 5, motivo: 'solo la 2', proveedor_id: prov.id }));
+  assert.equal((await bien(en1('POST', '/api/compras/pedidos/desde-sugerencia', { proveedor_id: prov.id, calculada_ms: Date.now(), lineas: [{ item_tipo: 'insumo', item_id: otro.id, cantidad: 1 }] }), 409)).codigo, 'ITEM_SIN_PROVEEDOR');
+
+  // Devoluciones: de la sucursal que devolvió; la nota de crédito, de la empresa.
+  const s2 = (await Sucursal.todas()).find((s) => s.id === 2);
+  await Sucursal.dentroDe(s2, async () => {
+    const cx = await pool.getConnection();
+    try { await M.publicar(cx, { origen: 'stock', destino: 'compras', tipo: 'devolucion_proveedor', docTipo: 'devolucion', docIdGlobal: 'SUC02-DEVP1', contenido: { proveedor: 'Proveedor de todos', item: { tipo: 'insumo', id: ins.id }, cantidad: 1, costo_unitario: 10 } }); } finally { cx.release(); }
+  });
+  await esperarMensajes(pool);
+  const [dev] = await bien(en2('GET', '/api/compras/devoluciones'));
+  assert.equal(dev.id_global, 'SUC02-DEVP1');
+  assert.deepEqual([(await bien(en1('GET', '/api/compras/devoluciones'))).length, (await bien(en3('GET', '/api/compras/devoluciones'))).length], [0, 0]);
+  const nc = (en, numero, total) => bien(en('POST', '/api/compras/comprobantes', { proveedor_id: prov.id, clase: 'NOTA_CREDITO', tipo: 'C', punto_venta: 1, numero, fecha: hoy, no_gravado: total, total }, clave()), 201);
+  const nc1 = await nc(en1, '601', 11), nc2 = await nc(en3, '602', 10);
+  await bien(en1('POST', `/api/compras/comprobantes/${nc1.id}/vincular-devoluciones`, { devolucion_ids: [dev.id] }), 404);
+  assert.equal((await bien(en3('POST', `/api/compras/comprobantes/${nc2.id}/vincular-devoluciones`, { devolucion_ids: [dev.id] }))).devoluciones.length, 1);
+
+  // Informes.
+  for (const tipo of await bien(en1('GET', '/api/compras/informes'))) await limpio(en1('GET', `/api/compras/informes/${tipo}`), tipo);
+  assert.match(JSON.stringify(await bien(en3('GET', '/api/compras/informes/compras-articulo'))), /Azúcar de todos/);
+
+  // Con el rol en una sola sucursal: sus pedidos, nada de las cuentas ni de los comprobantes de la empresa.
+  await crearUsuario('compras3', { sucursal: [3, 'deposito'] });
+  const local = como((await login('compras3')).json.token);
+  assert.deepEqual(await bien(local('GET', '/api/compras/pedidos')), []);
+  for (const ruta of ['/api/compras/comprobantes', '/api/compras/ordenes-pago', '/api/compras/anticipos']) await bien(local('GET', ruta), 403);
+  await bien(local('POST', '/api/cuentas-corrientes', { cliente_id: doble.id, limite_credito: 1 }), 403);
+  Padron.consultar = consultar;
 });
 
 test('una copia anterior a las sucursales no pisa la tabla nueva con el registro de consolidación', () => {

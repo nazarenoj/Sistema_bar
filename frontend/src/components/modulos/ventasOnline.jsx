@@ -149,7 +149,7 @@ export const VentasOnline = (p) => (
     { id: 'reservas', titulo: 'Reservas', ruta: `${B}/reservas-tienda`, permiso: 'ventas_online.reservas.gestionar',
       crear: config('Configurar reservas', '/reservas-tienda/configuracion', reservas, 'ventas_online.reservas.gestionar'),
       acciones: [{ titulo: 'Confirmar', permiso: 'ventas_online.reservas.gestionar', ruta: (f) => `${B}/reservas-tienda/${f.id}/confirmar`, mostrar: (f) => f.estado === 'pendiente' }] },
-    { id: 'informes', titulo: 'Informes', ruta: `${B}/informes`, permiso: 'ventas_online.informes.ver',
+    { id: 'informes', titulo: 'Informes', ruta: `${B}/informes`, permiso: 'ventas_online.informes.ver', filas: (d) => [d].flat().filter(Boolean).map((tipo) => ({ tipo })), // la API devuelve solo los nombres
       ver: { titulo: 'Informe', ruta: (f) => `${B}/informes/${f.tipo ?? f.id}` },
       acciones: ['xlsx', 'csv', 'pdf'].map((x) => ({ titulo: x.toUpperCase(), descarga: (f) => ({ ruta: `${B}/informes/${f.tipo ?? f.id}?formato=${x}`, nombre: `${f.tipo ?? f.id}.${x}` }) })) },
     { id: 'tienda', titulo: 'Tienda', ruta: `${B}/tienda`, permiso: 'ventas_online.tienda.ver',

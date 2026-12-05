@@ -27,7 +27,7 @@ const exportar = async (req, res, datos, { titulo, subtitulo = '', resumen = [],
 router.get('/informes/flujo', INFORMES, manejar(async (req, res) => {
   const f = await Proyeccion.flujo({ periodo: req.query.periodo, dias: req.query.dias });
   if (req.query.real === '1') {
-    const hoy = new Date().toISOString().slice(0, 10);
+    const hoy = new Date().toLocaleDateString('en-CA');
     for (const fila of f.filas) if (fila.periodo <= hoy && /^\d{4}-\d{2}-\d{2}$/.test(fila.periodo)) fila.real = await Proyeccion.real({ desde: fila.periodo, hasta: fila.periodo });
   }
   await exportar(req, res, f, { titulo: 'Flujo de fondos proyectado', subtitulo: `Por ${f.periodo}`, resumen: [{ label: 'Saldo actual', valor: f.saldo_actual, tipo: 'moneda' }],

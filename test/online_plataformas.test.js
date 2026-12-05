@@ -165,7 +165,7 @@ test('Ventas Online.RN28: la comision de cada pedido entregado va a Financiero, 
 
 test('Ventas Online.EX18: la liquidacion de la plataforma se concilia contra los pedidos entregados; la diferencia se senala y la resuelve una persona', async () => {
   const [[tot]] = await pool.query("SELECT SUM(bruto) AS b, SUM(comision) AS c FROM fin_plataforma_comisiones WHERE plataforma = 'rappi' AND liquidacion_id IS NULL");
-  const hoy = new Date().toISOString().slice(0, 10);
+  const hoy = new Date().toLocaleDateString('en-CA');
   const liq = (b) => api('POST', '/api/ventas-online/plataformas/rappi/liquidaciones', { token: gerente.token, body: b });
   assert.equal((await liq({ id_liquidacion: 'L1' })).status, 400);
   assert.equal((await api('POST', '/api/ventas-online/plataformas/rappi/liquidaciones', { token: cajero.token, body: {} })).status, 403);

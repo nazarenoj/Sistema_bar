@@ -119,7 +119,7 @@ const confirmar = async (id, { cantidad_real, peso_crudo, peso_final, lote_codig
     const item = { tipo: 'producto', id: o.producto_id };
     await exigirLibre(conn, 'producto', o.producto_id, o.deposito_destino_id);
     const codigo = lote_codigo ?? `P${o.id}`;
-    const lote = await Lotes.paraIngreso(conn, item, { codigo, fecha_elaboracion: new Date().toISOString().slice(0, 10) });
+    const lote = await Lotes.paraIngreso(conn, item, { codigo, fecha_elaboracion: new Date().toLocaleDateString('en-CA') });
     await Mov.registrar(conn, { item, deposito_id: o.deposito_destino_id, tipo: 'ingreso', motivo: 'produccion', cantidad: producida, costo_unitario: parcial ? null : unitario,
       lote_id: lote?.id, documento_tipo: 'orden_produccion', documento: o.id_global, user_id: userId });
     const merma_coccion = num(peso_crudo) > 0 && peso_final != null ? redondear((peso_crudo - peso_final) / peso_crudo * 100) : null;

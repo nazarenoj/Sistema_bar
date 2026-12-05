@@ -9,7 +9,7 @@ const Sucursal = require('../sucursales/contexto');
 // Proyección de fondos (Financiero RF13): parte del saldo actual de cajas y cuentas y suma los ingresos esperados (acreditaciones pendientes, cheques en cartera, vencimientos de
 // clientes) y resta los egresos esperados (cheques propios, gastos recurrentes, vencimientos de proveedores). Los componentes cuyo módulo o función no está presente se omiten sin error.
 // Financiero no consulta a Clientes ni a Compras: ellos publican sus vencimientos por evento (RN37).
-const hoyISO = () => new Date().toISOString().slice(0, 10);
+const hoyISO = () => new Date().toLocaleDateString('en-CA');
 const iso = (f) => (f instanceof Date ? f.toISOString().slice(0, 10) : f);
 const suma = (iso0, dias) => new Date(new Date(`${iso0}T00:00:00Z`).getTime() + dias * 86400000).toISOString().slice(0, 10);
 

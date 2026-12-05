@@ -3,6 +3,7 @@ const afipConfig = require('../config/afipConfig');
 const { idGlobal } = require('../utils/idGlobal');
 const Proveedores = require('./proveedorService');
 const Comprobantes = require('./comprobanteService');
+const Sucursal = require('../sucursales/contexto');
 const { r2 } = require('./comun');
 
 // Compras como receptor del «Gasto con comprobante fiscal» que publica Financiero (Compras RF03, Financiero RF10, RN13): el gasto ya se pagó y Contable lo imputa por su cuenta, así que acá solo se
@@ -24,9 +25,9 @@ M.registrarReceptor('compras', 'gasto_con_comprobante_fiscal', async (conn, c, c
   const per = await Comprobantes.periodoImputable(c.fecha, conn);
   const idG = await idGlobal();
   const [r] = await conn.query(
-    `INSERT INTO cmp_comprobantes (id_global, proveedor_id, clase, tipo, punto_venta, numero, fecha, cae, moneda, neto_gravado, no_gravado, iva, iva_computable, total, estado, origen, periodo_iva, clave, id_solicitud, observacion, ts_ms)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'ARS', ?, ?, ?, ?, ?, 'registrado', 'financiero', ?, ?, ?, ?, ?)`,
-    [idG, prov.id, String(comp.clase ?? 'FACTURA').toUpperCase(), letra, String(comp.punto_venta ?? '').replace(/\D/g, '').padStart(5, '0'), String(comp.numero ?? '').replace(/\D/g, '').padStart(8, '0'), c.fecha,
+    `INSERT INTO cmp_comprobantes (empresa_id, id_global, proveedor_id, clase, tipo, punto_venta, numero, fecha, cae, moneda, neto_gravado, no_gravado, iva, iva_computable, total, estado, origen, periodo_iva, clave, id_solicitud, observacion, ts_ms)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'ARS', ?, ?, ?, ?, ?, 'registrado', 'financiero', ?, ?, ?, ?, ?)`,
+    [await Sucursal.empresaId(), idG, prov.id, String(comp.clase ?? 'FACTURA').toUpperCase(), letra, String(comp.punto_venta ?? '').replace(/\D/g, '').padStart(5, '0'), String(comp.numero ?? '').replace(/\D/g, '').padStart(8, '0'), c.fecha,
       comp.cae ? String(comp.cae).replace(/\D/g, '') : null, neto, r2(Math.max(total - neto - iva, 0)), iva, ivaComputable, total, per.periodo, c.clave ?? null, `gasto:${c.gasto_id_global}`, 'Gasto de Financiero', Date.now()]);
   if (iva > 0 && neto > 0) {
     const ratio = (iva / neto) * 100;

@@ -8,7 +8,7 @@ const Lectura = require('../src/servicios/lecturaComprobanteService');
 
 let api, pool, cerrar, adm, gerente, administrativo, deposito, prov, prov2, k = 0;
 const CUIT = '30711111111', CUIT2 = '20123456786';
-const hoyMenos = (d) => new Date(Date.now() - d * 86400000).toISOString().slice(0, 10);
+const hoyMenos = (d) => new Date(Date.now() - d * 86400000).toLocaleDateString('en-CA');
 
 before(async () => {
   ({ api, pool, cerrar } = await iniciarApp());

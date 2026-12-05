@@ -349,3 +349,14 @@ Con una sola sucursal las cajas, los saldos y los informes tienen que dar lo mis
 - [ ] **Gastos:** uno pagado desde la caja y un recurrente anterior que se pueda pagar.
 - [ ] **Configuración:** la tolerancia y los destinos de cobro siguen como estaban.
 - [ ] **Copia anterior:** restaurar una copia hecha antes de actualizar → termina bien y los saldos coinciden.
+
+## 13. Base única: Etapa 5, clientes y compras (v115.0.0)
+
+Con una sola sucursal las cuentas, los puntos, las compras y los costos tienen que dar lo mismo que antes.
+
+- [ ] **Actualización:** anotar saldos de cuentas corrientes y de proveedores, puntos y costos, arrancar la versión nueva → dan lo mismo.
+- [ ] **Cuenta corriente:** una venta a cuenta, un recibo que la cancele (sigue el número) y el estado de cuenta en PDF.
+- [ ] **Fidelización:** la ficha de un socio muestra sus puntos; sumar y canjear.
+- [ ] **Compras:** una factura nueva, una orden de pago (sigue el número), el Libro IVA de un mes cerrado y otro abierto.
+- [ ] **Pedidos y devoluciones a proveedor** anteriores siguen listados.
+- [ ] **Copia anterior:** restaurar una copia hecha antes de actualizar → termina bien y los saldos coinciden.

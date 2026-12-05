@@ -8,7 +8,7 @@ const { TiendaInvalida } = require('./tiendaService');
 // Informes (Ventas Online RF17) e indicadores para el tablero (RF28) de la tienda. Todo sale de los datos de la instancia; las visitas y los carritos abandonados, de los registros de la tienda pública.
 const invalida = (m, status = 400) => Object.assign(new TiendaInvalida(m), { status });
 const r2 = (x) => Math.round(Number(x ?? 0) * 100) / 100;
-const dia = (ms) => new Date(Number(ms)).toISOString().slice(0, 10);
+const dia = (ms) => new Date(Number(ms)).toLocaleDateString('en-CA');
 const VENDIDOS = "p.pagado_ms IS NOT NULL AND p.estado NOT IN ('cancelado', 'devuelto')";
 
 const rango = (q = {}) => {

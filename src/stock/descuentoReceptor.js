@@ -147,11 +147,16 @@ M.registrarReceptor('stock', 'reingreso_stock', async (conn, c, ctx) => {
       const q = Math.round(-Number(o.cantidad) * Number(it.cantidad) / Number(it.cantidad_original) * 1000) / 1000;
       if (!(q > 0)) continue;
       const item = o.insumo_id ? { tipo: 'insumo', id: o.insumo_id } : { tipo: 'producto', id: o.producto_id };
-      const lote = o.lote_id ? await Lotes.porId(conn, o.lote_id) : null;
+      // Devuelto en otra sucursal del mismo CUIT: entra donde se recibió, en su depósito predeterminado.
+      // shortcut: sin el lote original, que es de la sucursal que vendió; para seguirlo habría que copiar el lote.
+      const propio = !!(await Deposito.getById(o.deposito_id, conn));
+      const loteId = propio ? o.lote_id : null;
+      // El vencimiento y el bloqueo del lote original valen aunque se devuelva en otra sucursal.
+      const lote = o.lote_id ? (await conn.query('SELECT * FROM lotes WHERE id = ?', [o.lote_id]))[0][0] ?? null : null;
       const politica = lote ? (await Lotes.config(conn, item))?.vencido_politica : null;
       const soloMerma = !!lote && !Lotes.usable(lote, politica);
       const modo = soloMerma || porcion ? 'merma' : c.modo;
-      const comun = { item, deposito_id: o.deposito_id, costo_unitario: o.costo_unitario, documento_tipo: 'devolucion', documento: ctx.docIdGlobal, venta_no_fiscal: o.venta_no_fiscal, costo_provisorio: o.costo_provisorio, lote_id: o.lote_id, user_id: c.user_id ?? null };
+      const comun = { item, deposito_id: propio ? o.deposito_id : null, costo_unitario: o.costo_unitario, documento_tipo: 'devolucion', documento: ctx.docIdGlobal, venta_no_fiscal: o.venta_no_fiscal, costo_provisorio: o.costo_provisorio, lote_id: loteId, user_id: c.user_id ?? null };
       if ((await unaVez(conn, { ...comun, tipo: 'devolucion', motivo: 'devolucion_venta', cantidad: q, operacion_clave: clave(ctx.idOperacion, it.linea, item.tipo, item.id, o.lote_id ? `|L${o.lote_id}` : '') })).nuevo) aplicados++;
       // Merma por devolución: ingreso al costo original más egreso "Devolución a merma", de modo que el costo de la venta se revierte y la pérdida queda valorizada.
       if (modo === 'merma')

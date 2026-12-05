@@ -65,7 +65,9 @@ test('Usuarios.RF11: la retención conserva la más nueva de cada día y el avis
   assert.equal(fs.existsSync(path.join(process.env.COPIAS_DIR, 'DEFAULT', a.nombre)), false);
   // Con la copia vencida por antigüedad, la tarea periódica genera otra (la clave sale del entorno) y no alerta de atraso.
   process.env.COPIAS_CLAVE = CLAVE;
-  const r = await Copias.mantenimiento({ ahora: new Date(Date.now() + 30 * 3600000) });
+  const despues = new Date(Date.now() + 48 * 3600000);
+  despues.setHours(12); // la copia automática no corre antes de `copia_hora`: la prueba no puede depender de a qué hora se la corre
+  const r = await Copias.mantenimiento({ ahora: despues });
   assert.ok(r.generada);
   delete process.env.COPIAS_CLAVE;
 });

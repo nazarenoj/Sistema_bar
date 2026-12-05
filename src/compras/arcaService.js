@@ -5,6 +5,7 @@ const llamar = require('../modulos/llamar');
 const Funciones = require('../funciones/servicio');
 const Notificacion = require('../models/notificacionModel');
 const Constatacion = require('../services/constatacionService');
+const Sucursal = require('../sucursales/contexto');
 const { invalida, r2, hoy, iso } = require('./comun');
 
 // Libro IVA Compras (Compras RF13) y controles contra ARCA (RF14, EX12). El libro sale de los comprobantes del período, en los dos archivos del Libro IVA Digital (comprobantes y alícuotas);
@@ -18,6 +19,8 @@ const ALICUOTA_ID = { 0: 3, 2.5: 9, 5: 8, 10.5: 4, 21: 5, 27: 6 };
 const importe = (n, largo = 15) => String(Math.round(Math.abs(Number(n)) * 100)).padStart(largo, '0');
 const entero = (n, largo) => String(Math.trunc(Number(n))).padStart(largo, '0');
 const texto = (s, largo) => String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^\x20-\x7E]/g, '').toUpperCase().slice(0, largo).padEnd(largo, ' ');
+// Las pantallas piden el período como AAAA-MM (igual que el cierre); ARCA y la importación usan AAAAMM.
+const sinGuion = (p) => String(p ?? '').replace(/^(\d{4})-(\d{2})$/, '$1$2');
 const periodoDe = (p) => {
   if (!/^\d{6}$/.test(String(p)) || Number(String(p).slice(4)) < 1 || Number(String(p).slice(4)) > 12) throw invalida('El período va como AAAAMM.');
   return `${String(p).slice(0, 4)}-${String(p).slice(4)}`;
@@ -25,11 +28,11 @@ const periodoDe = (p) => {
 
 // ---- Libro IVA Compras ----
 
-const generarLibro = async (periodo) => {
-  const iva = periodoDe(periodo);
+const generarLibro = async (pedido) => {
+  const periodo = sinGuion(pedido), iva = periodoDe(periodo);
   const [comps] = await pool.query(
     `SELECT c.*, p.cuit, p.razon_social FROM cmp_comprobantes c JOIN cmp_proveedores p ON p.id = c.proveedor_id
-     WHERE c.periodo_iva = ? AND c.estado IN ('registrado', 'pendiente_recepcion', 'con_diferencias') ORDER BY c.fecha, c.id`, [iva]);
+     WHERE c.empresa_id = ? AND c.periodo_iva = ? AND c.estado IN ('registrado', 'pendiente_recepcion', 'con_diferencias') ORDER BY c.fecha, c.id`, [await Sucursal.empresaId(), iva]);
   const cbte = [], alic = [], excluidos = [], diferencias = [];
   let total = 0, creditoFiscal = 0, netoTotal = 0;
   for (const c of comps) {
@@ -84,15 +87,16 @@ const importarMisComprobantes = async ({ contenido, cuit_receptor: receptor, per
     if (!fecha || !(tipo > 0) || cuit.length !== 11 || !Number.isFinite(total)) throw invalida(`La fila ${i + 2} no es válida: el archivo no es de «Mis Comprobantes».`, 400, { codigo: 'ARCHIVO_INVALIDO' });
     filas.push({ fecha, tipo, pv: String(parseInt(c[ix.pv], 10)).padStart(5, '0'), nro: String(parseInt(c[ix.nro], 10)).padStart(8, '0'), cuit, den: ix.den >= 0 ? c[ix.den] : null, cae: ix.cae >= 0 ? String(c[ix.cae]).replace(/\D/g, '') || null : null, moneda: ix.moneda >= 0 ? c[ix.moneda] : null, total });
   }
-  const per = String(periodo ?? filas[0].fecha.slice(0, 7).replace('-', ''));
+  const per = sinGuion(periodo ?? filas[0].fecha.slice(0, 7));
   periodoDe(per);
   const hash = crypto.createHash('sha256').update(JSON.stringify(filas)).digest('hex');
-  const [[previa]] = await pool.query('SELECT id FROM cmp_mis_comprobantes_imp WHERE periodo = ? AND hash = ?', [per, hash]);
+  const empresa = await Sucursal.empresaId();
+  const [[previa]] = await pool.query('SELECT id FROM cmp_mis_comprobantes_imp WHERE empresa_id = ? AND periodo = ? AND hash = ?', [empresa, per, hash]);
   if (previa) return { id: previa.id, periodo: per, cantidad: filas.length, repetida: true };
   const conn = await pool.getConnection();
   try {
     await conn.beginTransaction();
-    const [r] = await conn.query('INSERT INTO cmp_mis_comprobantes_imp (periodo, hash, cantidad, user_id, ts_ms) VALUES (?, ?, ?, ?, ?)', [per, hash, filas.length, userId ?? null, Date.now()]);
+    const [r] = await conn.query('INSERT INTO cmp_mis_comprobantes_imp (empresa_id, periodo, hash, cantidad, user_id, ts_ms) VALUES (?, ?, ?, ?, ?, ?)', [empresa, per, hash, filas.length, userId ?? null, Date.now()]);
     for (const f of filas) await conn.query('INSERT INTO cmp_mis_comprobantes (importacion_id, fecha, tipo_codigo, punto_venta, numero, cuit_emisor, denominacion, cae, moneda, total) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', [r.insertId, f.fecha, f.tipo, f.pv, f.nro, f.cuit, f.den, f.cae, f.moneda, f.total]);
     await conn.commit();
     return { id: r.insertId, periodo: per, cantidad: filas.length, repetida: false };
@@ -100,13 +104,15 @@ const importarMisComprobantes = async ({ contenido, cuit_receptor: receptor, per
 };
 
 // Lo registrado contra lo que publica ARCA: faltantes (están en ARCA y no acá), sobrantes (están acá con CAE y no en ARCA) y diferencias de importe.
-const comparar = async (periodo) => {
+const comparar = async (pedido) => {
+  const periodo = sinGuion(pedido);
   periodoDe(periodo);
-  const [[imp]] = await pool.query('SELECT * FROM cmp_mis_comprobantes_imp WHERE periodo = ? ORDER BY id DESC LIMIT 1', [periodo]);
+  const empresa = await Sucursal.empresaId();
+  const [[imp]] = await pool.query('SELECT * FROM cmp_mis_comprobantes_imp WHERE empresa_id = ? AND periodo = ? ORDER BY id DESC LIMIT 1', [empresa, periodo]);
   if (!imp) throw invalida('No hay un archivo de «Mis Comprobantes» importado para ese período.', 404, { codigo: 'SIN_IMPORTACION' });
   const [arca] = await pool.query('SELECT * FROM cmp_mis_comprobantes WHERE importacion_id = ?', [imp.id]);
   const [mios] = await pool.query(
-    `SELECT c.*, p.cuit FROM cmp_comprobantes c JOIN cmp_proveedores p ON p.id = c.proveedor_id WHERE DATE_FORMAT(c.fecha, '%Y%m') = ? AND c.estado IN ('registrado', 'pendiente_recepcion', 'con_diferencias')`, [periodo]);
+    `SELECT c.*, p.cuit FROM cmp_comprobantes c JOIN cmp_proveedores p ON p.id = c.proveedor_id WHERE c.empresa_id = ? AND DATE_FORMAT(c.fecha, '%Y%m') = ? AND c.estado IN ('registrado', 'pendiente_recepcion', 'con_diferencias')`, [empresa, periodo]);
   const clave = (cuit, tipo, pv, nro) => `${cuit}|${tipo}|${Number(pv)}|${Number(nro)}`;
   const mapaMios = new Map();
   for (const c of mios) { const cod = codigoArca(c.clase, c.tipo); if (cod) mapaMios.set(clave(c.cuit, cod, c.punto_venta, c.numero), c); }
@@ -125,7 +131,7 @@ const comparar = async (periodo) => {
 
 const constatar = async (id, userId) => {
   if (!(await Funciones.estaActiva('CMP-CONTROL-ARCA'))) throw invalida('Los controles contra ARCA necesitan la función CMP-CONTROL-ARCA.', 409, { codigo: 'FUNCION_INACTIVA' });
-  const [[c]] = await pool.query('SELECT c.*, p.cuit FROM cmp_comprobantes c JOIN cmp_proveedores p ON p.id = c.proveedor_id WHERE c.id = ?', [id]);
+  const [[c]] = await pool.query('SELECT c.*, p.cuit FROM cmp_comprobantes c JOIN cmp_proveedores p ON p.id = c.proveedor_id WHERE c.id = ? AND c.empresa_id = ?', [id, await Sucursal.empresaId()]);
   if (!c) throw invalida('Comprobante no encontrado.', 404);
   if (c.estado === 'anulado' || c.estado === 'borrador') throw invalida(`Un comprobante ${c.estado} no se constata.`, 409);
   const registrar = (resultado, detalle) => pool.query('INSERT INTO cmp_constataciones (comprobante_id, resultado, detalle, user_id, ts_ms) VALUES (?, ?, ?, ?, ?)', [id, resultado, detalle ?? null, userId ?? null, Date.now()]);
@@ -140,7 +146,7 @@ const constatar = async (id, userId) => {
 
 // Reintenta los comprobantes con CAE que todavía no se constataron (con conexión de nuevo).
 const constatarPendientes = async (userId, limite = 50) => {
-  const [ids] = await pool.query("SELECT id FROM cmp_comprobantes WHERE constatacion = 'no_constatado' AND cae IS NOT NULL AND estado IN ('registrado', 'pendiente_recepcion', 'con_diferencias') ORDER BY id LIMIT ?", [limite]);
+  const [ids] = await pool.query("SELECT id FROM cmp_comprobantes WHERE empresa_id = ? AND constatacion = 'no_constatado' AND cae IS NOT NULL AND estado IN ('registrado', 'pendiente_recepcion', 'con_diferencias') ORDER BY id LIMIT ?", [await Sucursal.empresaId(), limite]);
   const salida = { constatados: 0, no_validos: 0, pendientes: 0 };
   for (const { id } of ids) {
     const r = await constatar(id, userId);
@@ -150,6 +156,6 @@ const constatarPendientes = async (userId, limite = 50) => {
   return salida;
 };
 
-const historial = async (id) => (await pool.query('SELECT resultado, detalle, ts_ms FROM cmp_constataciones WHERE comprobante_id = ? ORDER BY id DESC LIMIT 50', [id]))[0].map((x) => ({ ...x, ts_ms: Number(x.ts_ms) }));
+const historial = async (id) => (await pool.query('SELECT h.resultado, h.detalle, h.ts_ms FROM cmp_constataciones h JOIN cmp_comprobantes c ON c.id = h.comprobante_id WHERE h.comprobante_id = ? AND c.empresa_id = ? ORDER BY h.id DESC LIMIT 50', [id, await Sucursal.empresaId()]))[0].map((x) => ({ ...x, ts_ms: Number(x.ts_ms) }));
 
 module.exports = { codigoArca, generarLibro, importarMisComprobantes, comparar, constatar, constatarPendientes, historial, hoy };

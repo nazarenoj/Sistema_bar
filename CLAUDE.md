@@ -53,9 +53,12 @@ Con esto termina el plan de módulos de `plan-checkpoints-opcionales.md`. Lo que
   (explicada en `docs/clasificacion-tablas.md`): **toda tabla nueva se declara ahí**.
   **Se implementa por etapas; están hechas la Etapa 0** (documentos y clasificación), **la Etapa 1**
   (cimientos, v111.0.0), **la Etapa 2** (ventas y facturación, v112.0.0), **la Etapa 3** (stock,
-  v113.0.0) **y la Etapa 4** (financiero, v114.0.0): la plataforma, el salón, los pedidos, la cocina,
-  las ventas, las devoluciones, la facturación, las reservas, el stock y el financiero distinguen
-  sucursal; clientes, compras, contabilidad y tienda todavía no. En financiero las cajas, los turnos,
+  v113.0.0), **la Etapa 4** (financiero, v114.0.0) **y la Etapa 5** (clientes y compras, v115.0.0): la plataforma, el salón, los pedidos, la cocina,
+  las ventas, las devoluciones, la facturación, las reservas, el stock, el financiero, los clientes y las
+  compras distinguen sucursal o empresa; contabilidad y tienda todavía no. Las fichas de clientes y
+  proveedores son compartidas; cuentas corrientes, fidelización, comprobantes de compra, órdenes de pago,
+  IVA, costos de reposición y la configuración de Compras son de la empresa; recibos, pedidos y
+  devoluciones a proveedor son de la sucursal. En financiero las cajas, los turnos,
   los destinos de cobro y los gastos son de la sucursal, y los bancos, billeteras, procesadores, la
   configuración, los cheques, las divisas y las plataformas son de la empresa (`cuentaVisible` en
   `src/financiero/comun.js`). La existencia de una sucursal es la suma de los movimientos de sus depósitos

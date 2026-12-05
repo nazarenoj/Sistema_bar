@@ -7,7 +7,7 @@ const M = require('../src/mensajeria/servicio');
 
 let api, pool, cerrar, adm, administrativo, k = 0;
 const CUIT = '30711111111';
-const hoy = new Date().toISOString().slice(0, 10);
+const hoy = new Date().toLocaleDateString('en-CA');
 
 before(async () => {
   ({ api, pool, cerrar } = await iniciarApp());

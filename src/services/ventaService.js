@@ -297,7 +297,7 @@ const registrar = async (conn, { mesa_id, sesion_apertura, items, total, pagos, 
   }
   // El débito a la cuenta viaja por el protocolo de integración, en esta misma transacción; la reserva de crédito se convierte en deuda en el mismo registro (Clientes RF04).
   if (credito) await Mensajeria.publicar(conn, { origen: 'ventas', destino: 'clientes', tipo: 'debito_venta', docTipo: 'venta', docIdGlobal: id_global, userId, solicitud: idSolicitud,
-    contenido: { cliente_id: credito.clienteId, moneda: credito.moneda, importe: credito.importe, importe_pesos: credito.importePesos ?? credito.importe, cotizacion: credito.cotizacion ?? null, venta_id_global: id_global, fecha: new Date().toISOString().slice(0, 10), reserva_id: credito.reservaId, contingencia: credito.contingencia, concepto: credito.contingencia ? `Contingencia: ${credito.motivo}` : null } });
+    contenido: { cliente_id: credito.clienteId, moneda: credito.moneda, importe: credito.importe, importe_pesos: credito.importePesos ?? credito.importe, cotizacion: credito.cotizacion ?? null, venta_id_global: id_global, fecha: new Date().toLocaleDateString('en-CA'), reserva_id: credito.reservaId, contingencia: credito.contingencia, concepto: credito.contingencia ? `Contingencia: ${credito.motivo}` : null } });
   return { id: r.insertId, id_global, numero_no_fiscal: numeroNoFiscal };
 };
 

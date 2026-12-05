@@ -11,7 +11,7 @@ const Turnos = require('../src/financiero/turnoService');
 process.env.AFIP_CONDICION_IVA_EMISOR = 'monotributista';
 
 let api, pool, cerrar, adm, gerente, gerenteBarra, cajero, administrativo, term, barra, banco, posnet, cliente, cuentaCC, k = 0;
-const hoyMas = (d) => new Date(Date.now() + d * 86400000).toISOString().slice(0, 10);
+const hoyMas = (d) => new Date(Date.now() + d * 86400000).toLocaleDateString('en-CA');
 
 before(async () => {
   ({ api, pool, cerrar } = await iniciarApp());

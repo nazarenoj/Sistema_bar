@@ -7,7 +7,7 @@ const Mov = require('../src/stock/movimientoService');
 
 let api, pool, cerrar, adm, gerente, administrativo, contador, deposito, prov, dep, harina, cafe, k = 0, neto0 = 900;
 const CUIT = '30711111111';
-const hoyIso = new Date().toISOString().slice(0, 10);
+const hoyIso = new Date().toLocaleDateString('en-CA');
 
 before(async () => {
   ({ api, pool, cerrar } = await iniciarApp());

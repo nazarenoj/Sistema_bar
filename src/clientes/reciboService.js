@@ -7,6 +7,8 @@ const Mensajeria = require('../mensajeria/servicio');
 const Clientes = require('./clienteService');
 const Cuentas = require('./cuentaService');
 const { idGlobal } = require('../utils/idGlobal');
+const Parametros = require('../models/parametroModel');
+const Sucursal = require('../sucursales/contexto');
 
 // Recibos e imputación (Clientes y CC RF06, RF07, RF17, RN07, RN08, RN36, RN39, EX05, EX09, EX28). Un recibo reúne formas de pago (el cheque lleva sus datos
 // propios), se numera en forma correlativa por punto de emisión sin saltos y cancela comprobantes: por vencimiento del más antiguo al más reciente (automática)
@@ -117,9 +119,9 @@ const imputarEn = async (conn, { cuentaId, credito, modo = 'automatica', items =
 const huellaDe = (cuentaId, valores, imputacion, items) => crypto.createHash('sha256').update(canonico({ cuentaId, valores, imputacion, items })).digest('hex');
 
 const cuentaDe = async (conn, { cuenta_id: cuentaId, cliente_id: clienteId, moneda = 'ARS' }) => {
-  if (cuentaId) return (await conn.query('SELECT * FROM cuentas_corrientes WHERE id = ? FOR UPDATE', [cuentaId]))[0][0];
+  if (cuentaId) return Cuentas.cuentaDe(cuentaId, conn, 'FOR UPDATE');
   const c = await Clientes.resolver(clienteId);
-  return c ? (await conn.query('SELECT * FROM cuentas_corrientes WHERE cliente_id = ? AND moneda = ? FOR UPDATE', [c.id, moneda]))[0][0] : null;
+  return c ? Cuentas.cuentaDeCliente(c.id, moneda, conn, 'FOR UPDATE') : null;
 };
 
 const registrar = async (d, { userId = null, idOperacion } = {}) => {
@@ -163,7 +165,7 @@ const registrar = async (d, { userId = null, idOperacion } = {}) => {
     if (imputacion !== 'ninguna' && total > num(deuda) && !d.confirmar_excedente)
       throw invalida(`El recibo (${total}) supera la deuda pendiente (${num(deuda)}): confirmá que el excedente queda como saldo a favor.`, 409, { codigo: 'EXCEDENTE', excedente: num(total - num(deuda)) }); // EX05
     if (imputacion === 'manual' && num((d.imputaciones ?? []).reduce((a, i) => a + num(i.importe), 0)) > total) throw invalida('Lo imputado supera el total del recibo.');
-    const punto = await Cuentas.parametro('recibo_punto_emision', 1, conn);
+    const punto = Number(await Parametros.uno('recibo_punto_emision', 1)); // cada sucursal puede tener el suyo
     await conn.query('INSERT IGNORE INTO recibo_numeracion (punto_emision, ultimo) VALUES (?, 0)', [punto]);
     const [[{ ultimo }]] = await conn.query('SELECT ultimo FROM recibo_numeracion WHERE punto_emision = ? FOR UPDATE', [punto]);
     const numero = ultimo + 1;
@@ -172,12 +174,12 @@ const registrar = async (d, { userId = null, idOperacion } = {}) => {
     const fecha = Cuentas.hoy();
     const ref = `REC-${String(punto).padStart(4, '0')}-${String(numero).padStart(8, '0')}`;
     const [mov] = await conn.query(
-      `INSERT INTO movimientos_cc (id_global, cuenta_id, tipo, naturaleza, comprobante_ref, id_operacion, fecha, importe, saldo_pendiente, estado, user_id, cotizacion, importe_pesos)
-       VALUES (?, ?, 'recibo', 'credito', ?, ?, ?, ?, ?, 'pendiente', ?, ?, ?)`, [await idGlobal(), cuenta.id, ref, `recibo:${idOperacion}`, fecha, total, total, userId, cot, cot ? num([...valores, ...retenciones].filter((x) => x.cotizacion).reduce((a, x) => a + x.importe_original, 0)) : null]);
+      `INSERT INTO movimientos_cc (sucursal_id, id_global, cuenta_id, tipo, naturaleza, comprobante_ref, id_operacion, fecha, importe, saldo_pendiente, estado, user_id, cotizacion, importe_pesos)
+       VALUES (?, ?, ?, 'recibo', 'credito', ?, ?, ?, ?, ?, 'pendiente', ?, ?, ?)`, [await Sucursal.id(), await idGlobal(), cuenta.id, ref, `recibo:${idOperacion}`, fecha, total, total, userId, cot, cot ? num([...valores, ...retenciones].filter((x) => x.cotizacion).reduce((a, x) => a + x.importe_original, 0)) : null]);
     const [r] = await conn.query(
-      `INSERT INTO recibos (id_global, id_operacion, huella, punto_emision, numero, cliente_id, cuenta_id, movimiento_id, fecha, total, user_id, config_version, instantanea)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      [await idGlobal(), idOperacion, huella, punto, numero, cuenta.cliente_id, cuenta.id, mov.insertId, fecha, total, userId, cfg.version, JSON.stringify(cfg.funciones.filter((f) => f.activa).map((f) => f.id))]);
+      `INSERT INTO recibos (sucursal_id, id_global, id_operacion, huella, punto_emision, numero, cliente_id, cuenta_id, movimiento_id, fecha, total, user_id, config_version, instantanea)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [await Sucursal.id(), await idGlobal(), idOperacion, huella, punto, numero, cuenta.cliente_id, cuenta.id, mov.insertId, fecha, total, userId, cfg.version, JSON.stringify(cfg.funciones.filter((f) => f.activa).map((f) => f.id))]);
     for (const v of valores)
       await conn.query('INSERT INTO recibo_valores (recibo_id, forma, importe, recibido, vuelto, moneda, cotizacion, importe_original, referencia, cheque_banco, cheque_numero, cheque_fecha_pago, cheque_cuit_librador) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
         [r.insertId, v.forma, v.importe, v.recibido, v.vuelto, v.moneda, v.cotizacion ?? null, v.importe_original ?? null, v.referencia, v.cheque.banco ?? null, v.cheque.numero ?? null, v.cheque.fecha_pago ?? null, v.cheque.cuit_librador ?? null]);
@@ -209,7 +211,7 @@ const registrar = async (d, { userId = null, idOperacion } = {}) => {
 
 const formato = (r) => `${String(r.punto_emision).padStart(4, '0')}-${String(r.numero).padStart(8, '0')}`;
 const obtener = async (id) => {
-  const [[r]] = await pool.query('SELECT * FROM recibos WHERE id = ?', [id]);
+  const [[r]] = await pool.query('SELECT * FROM recibos WHERE id = ? AND sucursal_id = ?', [id, await Sucursal.id()]);
   if (!r) throw invalida('Recibo no encontrado.', 404);
   const [valores] = await pool.query('SELECT forma, importe, recibido, vuelto, moneda, cotizacion, importe_original, referencia, cheque_banco, cheque_numero, cheque_fecha_pago, cheque_cuit_librador FROM recibo_valores WHERE recibo_id = ? ORDER BY id', [id]);
   const [retenciones] = await pool.query('SELECT impuesto, regimen, jurisdiccion, nro_certificado, fecha, importe FROM recibo_retenciones WHERE recibo_id = ? ORDER BY id', [id]);
@@ -218,8 +220,13 @@ const obtener = async (id) => {
   return { ...r, numero_completo: formato(r), total: num(r.total), instantanea: r.instantanea ? JSON.parse(r.instantanea) : [], valores: valores.map((v) => ({ ...v, importe: num(v.importe), vuelto: num(v.vuelto), importe_original: v.importe_original === null ? null : num(v.importe_original), cotizacion: v.cotizacion === null ? null : Number(v.cotizacion) })), retenciones: retenciones.map((x) => ({ ...x, importe: num(x.importe) })),
     imputaciones: imps.map((i) => ({ ...i, importe: num(i.importe) })), saldo_a_favor: r.estado === 'vigente' ? num(mov.saldo_pendiente) : 0 };
 };
-const listar = async ({ cuenta_id: cuentaId, estado } = {}) => (await pool.query(`SELECT id, punto_emision, numero, cliente_id, cuenta_id, fecha, total, estado FROM recibos ${cuentaId ? 'WHERE cuenta_id = ?' : ''} ${estado ? (cuentaId ? 'AND' : 'WHERE') + ' estado = ?' : ''} ORDER BY id DESC LIMIT 200`, [cuentaId, estado].filter((x) => x !== undefined)))[0]
-  .map((r) => ({ ...r, numero_completo: formato(r), total: num(r.total) }));
+const listar = async ({ cuenta_id: cuentaId, estado } = {}) => {
+  const donde = ['sucursal_id = ?'], p = [await Sucursal.id()];
+  if (cuentaId) { donde.push('cuenta_id = ?'); p.push(cuentaId); }
+  if (estado) { donde.push('estado = ?'); p.push(estado); }
+  return (await pool.query(`SELECT id, punto_emision, numero, cliente_id, cuenta_id, fecha, total, estado FROM recibos WHERE ${donde.join(' AND ')} ORDER BY id DESC LIMIT 200`, p))[0]
+    .map((r) => ({ ...r, numero_completo: formato(r), total: num(r.total) }));
+};
 
 // Anular (RF17): exige permiso y motivo; desimputa los comprobantes y deja un contramovimiento. Conserva su número con estado «Anulado» (RN08).
 const anular = async (id, { motivo, userId = null }) => {
@@ -227,7 +234,7 @@ const anular = async (id, { motivo, userId = null }) => {
   const conn = await pool.getConnection();
   try {
     await conn.beginTransaction();
-    const [[r]] = await conn.query('SELECT * FROM recibos WHERE id = ? FOR UPDATE', [id]);
+    const [[r]] = await conn.query('SELECT * FROM recibos WHERE id = ? AND sucursal_id = ? FOR UPDATE', [id, await Sucursal.id()]);
     if (!r) throw invalida('Recibo no encontrado.', 404);
     if (r.estado === 'anulado') throw invalida('El recibo ya está anulado.', 409);
     await conn.query('SELECT id FROM cuentas_corrientes WHERE id = ? FOR UPDATE', [r.cuenta_id]);
@@ -238,8 +245,8 @@ const anular = async (id, { motivo, userId = null }) => {
     }
     await conn.query("UPDATE movimientos_cc SET estado = 'anulado', saldo_pendiente = 0 WHERE id = ?", [r.movimiento_id]);
     await conn.query(
-      `INSERT INTO movimientos_cc (id_global, cuenta_id, tipo, naturaleza, comprobante_ref, referencia_id, id_operacion, detalle, fecha, importe, saldo_pendiente, estado, user_id)
-       VALUES (?, ?, 'ajuste', 'debito', ?, ?, ?, 'Anulación de recibo', ?, ?, 0, 'cancelado', ?)`, [await idGlobal(), r.cuenta_id, `${formato(r)}:anulacion`, r.movimiento_id, `recibo-anulacion:${r.id_global}`, Cuentas.hoy(), r.total, userId]);
+      `INSERT INTO movimientos_cc (sucursal_id, id_global, cuenta_id, tipo, naturaleza, comprobante_ref, referencia_id, id_operacion, detalle, fecha, importe, saldo_pendiente, estado, user_id)
+       VALUES (?, ?, ?, 'ajuste', 'debito', ?, ?, ?, 'Anulación de recibo', ?, ?, 0, 'cancelado', ?)`, [await Sucursal.id(), await idGlobal(), r.cuenta_id, `${formato(r)}:anulacion`, r.movimiento_id, `recibo-anulacion:${r.id_global}`, Cuentas.hoy(), r.total, userId]);
     await conn.query("UPDATE recibos SET estado = 'anulado', motivo_anulacion = ?, anulado_por = ?, anulado_en = NOW() WHERE id = ?", [String(motivo).trim().slice(0, 255), userId, id]);
     await conn.commit();
   } catch (err) { await conn.rollback(); throw err; } finally { conn.release(); }
@@ -251,7 +258,7 @@ const imputar = async (cuentaId, { credito_id: credito, modo = 'automatica', imp
   const conn = await pool.getConnection();
   try {
     await conn.beginTransaction();
-    await conn.query('SELECT id FROM cuentas_corrientes WHERE id = ? FOR UPDATE', [cuentaId]);
+    if (!(await Cuentas.cuentaDe(cuentaId, conn, 'FOR UPDATE'))) throw invalida('Cuenta no encontrada.', 404);
     const r = await imputarEn(conn, { cuentaId, credito: Number(credito), modo, items: imputaciones, userId });
     await conn.commit();
     return r;
@@ -264,7 +271,7 @@ const desimputar = async (imputacionId, { motivo, userId = null }) => {
   const conn = await pool.getConnection();
   try {
     await conn.beginTransaction();
-    const [[i]] = await conn.query('SELECT * FROM imputaciones WHERE id = ? FOR UPDATE', [imputacionId]);
+    const [[i]] = await conn.query('SELECT i.* FROM imputaciones i JOIN movimientos_cc m ON m.id = i.credito_mov_id JOIN cuentas_corrientes c ON c.id = m.cuenta_id WHERE i.id = ? AND c.empresa_id = ? FOR UPDATE', [imputacionId, await Sucursal.empresaId()]);
     if (!i) throw invalida('Imputación no encontrada.', 404);
     if (i.estado !== 'vigente') throw invalida('La imputación ya está desimputada.', 409);
     const [[cred]] = await conn.query('SELECT estado FROM movimientos_cc WHERE id = ? FOR UPDATE', [i.credito_mov_id]);

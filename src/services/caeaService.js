@@ -11,7 +11,7 @@ const logger = require('../utils/logger');
 // CAEA y numeración local (Ventas RF11, RN15, RN55). El CAEA se pide a ARCA por quincena y punto de venta;
 // con él se emite sin consultar a ARCA en línea y después se informa cada comprobante (idempotente por número).
 const SISTEMA = { username: 'sistema' };
-const FECHA = (d) => (d instanceof Date ? d : new Date(d)).toISOString().slice(0, 10);
+const FECHA = (d) => (d instanceof Date ? d : new Date(d)).toLocaleDateString('en-CA');
 const COLUMNAS = `id, punto_venta, periodo, orden, caea, DATE_FORMAT(vigencia_desde, '%Y-%m-%d') AS vigencia_desde,
   DATE_FORMAT(vigencia_hasta, '%Y-%m-%d') AS vigencia_hasta, DATE_FORMAT(tope_informe, '%Y-%m-%d') AS tope_informe, sin_movimiento_informado`;
 

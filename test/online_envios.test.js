@@ -125,7 +125,9 @@ test('Ventas Online.RN37: una franja que alcanza su capacidad deja de ofrecerse 
   assert.equal((await pedir(tercero, { tipo: 'retiro', programado: iso })).json.codigo, 'FRANJA_COMPLETA');
   const f = (await api('GET', `${T}/entrega/franjas?fecha=${fechaLocal(franja)}&carrito=${tercero.token}`)).json;
   assert.equal(f.some((x) => x.desde_ms === franja), false);
-  assert.equal(f.some((x) => x.desde_ms === franja + FRANJA), true);
+  // La franja siguiente puede caer ya en el día que viene: se la busca en su fecha.
+  const siguientes = (await api('GET', `${T}/entrega/franjas?fecha=${fechaLocal(franja + FRANJA)}&carrito=${tercero.token}`)).json;
+  assert.equal(siguientes.some((x) => x.desde_ms === franja + FRANJA), true);
   // La vitrina no tiene preparacion y no consume cupo.
   assert.equal((await pedir(await carrito([{ producto_id: V.id, cantidad: 1 }]), { tipo: 'retiro', programado: iso })).status, 201);
 });

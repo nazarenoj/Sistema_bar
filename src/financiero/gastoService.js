@@ -23,7 +23,7 @@ const TIPOS_ADJUNTO = ['image/jpeg', 'image/png', 'application/pdf'];
 const TOPE_ADJUNTO = 4 * 1024 * 1024;
 
 const fechaISO = (f, nombre = 'La fecha') => {
-  const v = f ?? new Date().toISOString().slice(0, 10);
+  const v = f ?? new Date().toLocaleDateString('en-CA');
   if (!/^\d{4}-\d{2}-\d{2}$/.test(String(v)) || Number.isNaN(new Date(`${v}T00:00:00`).getTime())) throw invalida(`${nombre} debe tener el formato AAAA-MM-DD.`);
   return String(v);
 };

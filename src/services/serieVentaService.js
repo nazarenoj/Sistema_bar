@@ -61,7 +61,7 @@ const devolver = async (conn, { producto_id, serie, venta_id_global, falla, moti
   if (!s || s.devuelta) return { advertencia: null };
   await conn.query('UPDATE ventas_series SET devuelta = 1, con_falla = ?, motivo_falla = ?, devuelta_at = NOW() WHERE id = ?', [falla ? 1 : 0, falla ? motivo : null, s.id]);
   const fin = s.fecha_fin_garantia instanceof Date ? s.fecha_fin_garantia.toISOString().slice(0, 10) : s.fecha_fin_garantia;
-  const vencida = fin && fin < new Date().toISOString().slice(0, 10);
+  const vencida = fin && fin < new Date().toLocaleDateString('en-CA');
   return { advertencia: vencida ? `La garantía de la serie ${serie} venció el ${fin}.` : null };
 };
 

@@ -56,7 +56,7 @@ M.registrarReceptor('stock', 'desvincular_ingreso', async (conn, c) => {
 M.registrarReceptor('stock', 'generar_ingreso', async (conn, c) => {
   const [[ya]] = await conn.query('SELECT id_global FROM stock_ingresos WHERE compras_comprobante = ? LIMIT 1', [c.comprobante_id_global]);
   if (ya) return { ingreso_id_global: ya.id_global, ya_generado: true };
-  const hoy = new Date().toISOString().slice(0, 10);
+  const hoy = new Date().toLocaleDateString('en-CA');
   const comunes = c.lineas.filter((l) => !(l.series?.length));
   let ingreso = null;
   try {

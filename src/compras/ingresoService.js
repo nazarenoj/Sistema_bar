@@ -6,6 +6,7 @@ const Funciones = require('../funciones/servicio');
 const StockCompras = require('../stock/comprasReceptor');
 const Comprobantes = require('./comprobanteService');
 const Proveedores = require('./proveedorService');
+const Sucursal = require('../sucursales/contexto');
 const { invalida, r2, r4, hoy, iso } = require('./comun');
 
 // Vínculo de una factura con los ingresos de Stock (Compras RF04, RF19, RF24, RN13, RN24, RN25, RN33, RN34, RN37, RN39). Los efectos sobre Stock son mensajes independientes con su
@@ -43,7 +44,9 @@ const comparar = async (c, ingresoIds, tolPct) => {
   }
   const recibido = new Map();
   for (const id of ingresoIds) {
-    const d = await StockCompras.detalle(id);
+    // Un ingreso ya vinculado puede ser de otra sucursal de la empresa: su detalle se lee en la suya.
+    const [[v]] = await pool.query('SELECT sucursal_id FROM cmp_vinculos_ingreso WHERE ingreso_id_global = ? LIMIT 1', [id]);
+    const d = await Sucursal.en(v?.sucursal_id, () => StockCompras.detalle(id));
     for (const it of d?.items ?? []) {
       const k = `${it.item_tipo}:${it.item_id}`;
       const x = recibido.get(k) ?? { cantidad: 0, costo: null };
@@ -93,7 +96,7 @@ const vincular = async (comprobanteId, ingresoIds, ctx) => {
   try {
     await conn.beginTransaction();
     for (const ingreso of ids) {
-      const [r] = await conn.query("INSERT INTO cmp_vinculos_ingreso (comprobante_id, origen, ingreso_id_global, id_operacion, diferencias, user_id, ts_ms) VALUES (?, 'vinculado', ?, 'x', ?, ?, ?)", [c.id, ingreso, diferencias.length ? JSON.stringify(diferencias) : null, ctx.userId ?? null, Date.now()]);
+      const [r] = await conn.query("INSERT INTO cmp_vinculos_ingreso (sucursal_id, comprobante_id, origen, ingreso_id_global, id_operacion, diferencias, user_id, ts_ms) VALUES (?, ?, 'vinculado', ?, 'x', ?, ?, ?)", [await Sucursal.id(), c.id, ingreso, diferencias.length ? JSON.stringify(diferencias) : null, ctx.userId ?? null, Date.now()]);
       const op = idOp(c, r.insertId, 'vincular_ingreso');
       await conn.query('UPDATE cmp_vinculos_ingreso SET id_operacion = ? WHERE id = ?', [op, r.insertId]);
       await M.publicar(conn, { origen: 'compras', destino: 'stock', tipo: 'vincular_ingreso', docTipo: 'comprobante', docIdGlobal: c.id_global, docVersion: r.insertId, secuencia: 1, userId: ctx.userId,
@@ -118,13 +121,13 @@ const desvincular = async (comprobanteId, vinculoId, { motivo }, ctx) => {
     await conn.beginTransaction();
     await conn.query("UPDATE cmp_vinculos_ingreso SET estado = 'desvinculado', motivo = ? WHERE id = ?", [motivo.trim().slice(0, 255), v.id]);
     // La desvinculación nunca se aplica antes que su vínculo original: viaja después y Stock la retiene hasta que el original esté confirmado (RN34).
-    if (v.ingreso_id_global) await M.publicar(conn, { origen: 'compras', destino: 'stock', tipo: 'desvincular_ingreso', docTipo: 'comprobante', docIdGlobal: c.id_global, docVersion: v.id, secuencia: 2, userId: ctx.userId,
-      contenido: { ingreso_id_global: v.ingreso_id_global, comprobante_id_global: c.id_global, motivo: motivo.trim() } });
+    if (v.ingreso_id_global) await Sucursal.en(v.sucursal_id, () => M.publicar(conn, { origen: 'compras', destino: 'stock', tipo: 'desvincular_ingreso', docTipo: 'comprobante', docIdGlobal: c.id_global, docVersion: v.id, secuencia: 2, userId: ctx.userId,
+      contenido: { ingreso_id_global: v.ingreso_id_global, comprobante_id_global: c.id_global, motivo: motivo.trim() } }));
     await conn.commit();
   } catch (err) { await conn.rollback(); throw err; } finally { conn.release(); }
   M.despertar();
   // Lo que ese ingreso había contado como recibido en los pedidos abiertos se descuenta (RN08).
-  if (v.ingreso_id_global) for (const h of hooksDesvincular) await h(v.ingreso_id_global).catch(() => {});
+  if (v.ingreso_id_global) for (const h of hooksDesvincular) await Sucursal.en(v.sucursal_id, () => h(v.ingreso_id_global)).catch(() => {});
   const restantes = (await pool.query("SELECT ingreso_id_global FROM cmp_vinculos_ingreso WHERE comprobante_id = ? AND estado = 'activo'", [c.id]))[0];
   await actualizarEstado(c, restantes.length > 0, []);
   return { ...(await Comprobantes.obtener(c.id)), vinculos: await vinculos(c.id) };
@@ -132,6 +135,7 @@ const desvincular = async (comprobanteId, vinculoId, { motivo }, ctx) => {
 
 // Los vínculos con su estado de integración: sale del mensaje que viaja a Stock (RN33) y, en un ingreso generado, de su resultado.
 const vinculos = async (comprobanteId) => {
+  await Comprobantes.fila(comprobanteId);
   const [filas] = await pool.query('SELECT * FROM cmp_vinculos_ingreso WHERE comprobante_id = ? ORDER BY id', [comprobanteId]);
   const out = [];
   for (const v of filas) {
@@ -190,7 +194,7 @@ const generar = async (comprobanteId, d, ctx) => {
   const conn = await pool.getConnection();
   try {
     await conn.beginTransaction();
-    const [r] = await conn.query("INSERT INTO cmp_vinculos_ingreso (comprobante_id, origen, id_operacion, user_id, ts_ms) VALUES (?, 'generado', 'x', ?, ?)", [c.id, ctx.userId ?? null, Date.now()]);
+    const [r] = await conn.query("INSERT INTO cmp_vinculos_ingreso (sucursal_id, comprobante_id, origen, id_operacion, user_id, ts_ms) VALUES (?, ?, 'generado', 'x', ?, ?)", [await Sucursal.id(), c.id, ctx.userId ?? null, Date.now()]);
     const op = idOp(c, r.insertId, 'generar_ingreso');
     await conn.query('UPDATE cmp_vinculos_ingreso SET id_operacion = ? WHERE id = ?', [op, r.insertId]);
     // El ingreso viaja con la clave de la factura: Stock agrega su vínculo y no vuelve a reservarla (Usuarios RN84).
@@ -217,7 +221,7 @@ Comprobantes.alAnular(async (c) => {
 const reclamos = async () => {
   const [filas] = await pool.query(
     `SELECT c.id, c.id_global, c.clase, c.tipo, c.punto_venta, c.numero, c.fecha, c.total, p.razon_social AS proveedor, v.diferencias FROM cmp_comprobantes c JOIN cmp_proveedores p ON p.id = c.proveedor_id
-     JOIN cmp_vinculos_ingreso v ON v.comprobante_id = c.id AND v.estado = 'activo' WHERE c.estado = 'con_diferencias' AND v.diferencias IS NOT NULL ORDER BY c.fecha`);
+     JOIN cmp_vinculos_ingreso v ON v.comprobante_id = c.id AND v.estado = 'activo' WHERE c.empresa_id = ? AND c.estado = 'con_diferencias' AND v.diferencias IS NOT NULL ORDER BY c.fecha`, [await Sucursal.empresaId()]);
   const por = new Map();
   for (const f of filas) if (!por.has(f.id)) por.set(f.id, { comprobante_id: f.id, proveedor: f.proveedor, comprobante: `${f.clase} ${f.tipo} ${f.punto_venta}-${f.numero}`, fecha: iso(f.fecha), total: Number(f.total), diferencias: JSON.parse(f.diferencias) });
   return [...por.values()];

@@ -2,6 +2,7 @@ const pool = require('../config/db');
 const llamar = require('../modulos/llamar');
 const Padron = require('../services/padronService');
 const { idGlobal } = require('../utils/idGlobal');
+const Sucursal = require('../sucursales/contexto');
 const { invalida } = require('./comun');
 
 // Proveedores (Compras RF01, RF17, RN02, RN16, RN18). El CUIT identifica a uno solo y lleva dígito verificador; el CBU, también. Con conexión los datos fiscales se completan desde el
@@ -162,8 +163,17 @@ const actualizarRubro = async (id, d) => {
   return (await rubros()).find((x) => x.id === id);
 };
 
+// La configuración de Compras es de la empresa (CUIT): la de una empresa nueva nace con los valores por omisión la primera vez que se lee.
+const configFila = async (db = pool) => {
+  const empresa = await Sucursal.empresaId();
+  const leer = async () => (await db.query('SELECT * FROM cmp_config WHERE empresa_id = ?', [empresa]))[0][0];
+  const c = await leer();
+  if (c) return c;
+  await db.query('INSERT IGNORE INTO cmp_config (id, empresa_id) VALUES (?, ?)', [empresa, empresa]);
+  return leer();
+};
 const config = async (db = pool) => {
-  const [[c]] = await db.query('SELECT * FROM cmp_config WHERE id = 1');
+  const c = await configFila(db);
   return { tolerancia_redondeo: Number(c.tolerancia_redondeo), actualizacion_costo: c.actualizacion_costo, variacion_costo_pct: Number(c.variacion_costo_pct), aviso_vencimiento_dias: c.aviso_vencimiento_dias,
     importe_aprobacion_op: Number(c.importe_aprobacion_op), bloquear_cae_invalido: !!c.bloquear_cae_invalido, tolerancia_peso_pct: Number(c.tolerancia_peso_pct), retencion_solicitudes_dias: c.retencion_solicitudes_dias };
 };
@@ -174,9 +184,9 @@ const actualizarConfig = async (d) => {
     importe = num('importe_aprobacion_op', 0, 1e12, 'El importe de aprobación'), peso = num('tolerancia_peso_pct', 0, 100, 'La tolerancia de peso'), ret = num('retencion_solicitudes_dias', 90, 3650, 'La retención de solicitudes');
   const act = d.actualizacion_costo ?? a.actualizacion_costo;
   if (!['siempre', 'solo_si_aumenta', 'con_confirmacion'].includes(act)) throw invalida('La actualización del costo es siempre, solo_si_aumenta o con_confirmacion.');
-  await pool.query('UPDATE cmp_config SET tolerancia_redondeo = ?, actualizacion_costo = ?, variacion_costo_pct = ?, aviso_vencimiento_dias = ?, importe_aprobacion_op = ?, bloquear_cae_invalido = ?, tolerancia_peso_pct = ?, retencion_solicitudes_dias = ? WHERE id = 1',
-    [tol, act, pct, aviso, importe, d.bloquear_cae_invalido !== undefined ? (d.bloquear_cae_invalido ? 1 : 0) : a.bloquear_cae_invalido ? 1 : 0, peso, ret]);
+  await pool.query('UPDATE cmp_config SET tolerancia_redondeo = ?, actualizacion_costo = ?, variacion_costo_pct = ?, aviso_vencimiento_dias = ?, importe_aprobacion_op = ?, bloquear_cae_invalido = ?, tolerancia_peso_pct = ?, retencion_solicitudes_dias = ? WHERE empresa_id = ?',
+    [tol, act, pct, aviso, importe, d.bloquear_cae_invalido !== undefined ? (d.bloquear_cae_invalido ? 1 : 0) : a.bloquear_cae_invalido ? 1 : 0, peso, ret, await Sucursal.empresaId()]);
   return config();
 };
 
-module.exports = { cbuValido, aliasValido, obtener, porCuit, listar, crear, actualizar, cambiarEstado, verificarArca, rubros, crearRubro, actualizarRubro, config, actualizarConfig, fila };
+module.exports = { cbuValido, aliasValido, obtener, porCuit, listar, crear, actualizar, cambiarEstado, verificarArca, rubros, crearRubro, actualizarRubro, config, configFila, actualizarConfig, fila };

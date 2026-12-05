@@ -3,6 +3,7 @@ const pool = require('../config/db');
 const Notificacion = require('../models/notificacionModel');
 const Clientes = require('./clienteService');
 const Cuentas = require('./cuentaService');
+const Sucursal = require('../sucursales/contexto');
 
 // Control de crédito (Clientes y CC RF12, RF13, RF26, RN03, RN04, RN33, RN34, EX04, EX22, EX26): Clientes es la única fuente de las reglas de crédito y mora.
 // Ventas y Ventas Online piden un veredicto (Permitida / Requiere autorización / Bloqueada, con motivo exacto) y una reserva de crédito, y lo cumplen sin
@@ -73,7 +74,7 @@ const evaluarBloqueoAutomatico = async (cuenta) => {
   return cuenta;
 };
 const revisarDiario = async () => {
-  const cuentas = (await pool.query("SELECT * FROM cuentas_corrientes WHERE estado = 'activa'"))[0];
+  const cuentas = (await pool.query("SELECT * FROM cuentas_corrientes WHERE estado = 'activa' AND empresa_id = ?", [await Sucursal.empresaId()]))[0];
   let bloqueadas = 0;
   for (const c of cuentas) if ((await evaluarBloqueoAutomatico(c)).estado === 'bloqueada') bloqueadas++;
   return { revisadas: cuentas.length, bloqueadas };
@@ -100,7 +101,7 @@ const veredicto = async ({ cliente_id: clienteId, moneda = 'ARS', importe }, con
   };
   const cli = clienteId ? await Clientes.resolver(clienteId) : null;
   if (!cli || cli.tipo_documento === 'CF') return salida('bloqueada', { motivos: ['Cliente no identificado: no se vende a cuenta corriente al Consumidor Final.'], codigo: 'CLIENTE_NO_IDENTIFICADO' });
-  let [[cuenta]] = await conn.query('SELECT * FROM cuentas_corrientes WHERE cliente_id = ? AND moneda = ?', [cli.id, moneda]);
+  let cuenta = await Cuentas.cuentaDeCliente(cli.id, moneda, conn);
   if (!cuenta) return salida('bloqueada', { motivos: [`El cliente no tiene cuenta corriente en ${moneda}.`], codigo: 'SIN_CUENTA' });
   if (cuenta.estado === 'activa' && !opciones.sinBloqueoAutomatico) cuenta = await evaluarBloqueoAutomatico(cuenta);
   const base = { cuenta_id: cuenta.id, estado_cuenta: cuenta.estado };
@@ -134,12 +135,12 @@ const reservar = async ({ cliente_id: clienteId, moneda = 'ARS', importe, idSoli
   const cli = clienteId ? await Clientes.resolver(clienteId) : null;
   if (!cli || cli.tipo_documento === 'CF') return veredicto({ cliente_id: clienteId, moneda, importe });
   // El bloqueo automático por mora se evalúa antes de tomar la cuenta (el UPDATE no puede esperar un candado propio).
-  const [[c0]] = await pool.query('SELECT * FROM cuentas_corrientes WHERE cliente_id = ? AND moneda = ?', [cli.id, moneda]);
+  const c0 = await Cuentas.cuentaDeCliente(cli.id, moneda);
   if (c0) await evaluarBloqueoAutomatico(c0);
   const conn = await pool.getConnection();
   try {
     await conn.beginTransaction();
-    const [[cuenta]] = await conn.query('SELECT * FROM cuentas_corrientes WHERE cliente_id = ? AND moneda = ? FOR UPDATE', [cli.id, moneda]);
+    const cuenta = await Cuentas.cuentaDeCliente(cli.id, moneda, conn, 'FOR UPDATE');
     if (!cuenta) { await conn.rollback(); return veredicto({ cliente_id: clienteId, moneda, importe }); }
     if (reemplazaA) await conn.query("UPDATE reservas_credito SET estado = 'liberada' WHERE id_reserva = ? AND cuenta_id = ? AND estado = 'vigente'", [reemplazaA, cuenta.id]);
     const v = await veredicto({ cliente_id: clienteId, moneda, importe }, conn, { excluirReserva: reemplazaA, sinBloqueoAutomatico: true });
@@ -154,9 +155,11 @@ const reservar = async ({ cliente_id: clienteId, moneda = 'ARS', importe, idSoli
   } catch (err) { await conn.rollback(); throw err; } finally { conn.release(); }
 };
 
-const liberar = async (idReserva) => (await pool.query("UPDATE reservas_credito SET estado = 'liberada' WHERE id_reserva = ? AND estado = 'vigente'", [idReserva]))[0].affectedRows;
+// La reserva es de la empresa de su cuenta.
+const DE_LA_EMPRESA = 'cuenta_id IN (SELECT id FROM cuentas_corrientes WHERE empresa_id = ?)';
+const liberar = async (idReserva) => (await pool.query(`UPDATE reservas_credito SET estado = 'liberada' WHERE id_reserva = ? AND estado = 'vigente' AND ${DE_LA_EMPRESA}`, [idReserva, await Sucursal.empresaId()]))[0].affectedRows;
 const renovar = async (idReserva) => {
-  const [[r]] = await pool.query('SELECT * FROM reservas_credito WHERE id_reserva = ?', [idReserva]);
+  const [[r]] = await pool.query(`SELECT * FROM reservas_credito WHERE id_reserva = ? AND ${DE_LA_EMPRESA}`, [idReserva, await Sucursal.empresaId()]);
   if (!r) throw invalida('Reserva no encontrada.', 404);
   if (r.estado !== 'vigente' || Number(r.vence_ms) <= Date.now()) throw invalida('La reserva ya no está vigente: pedí un veredicto y una reserva nuevos.', 409, { codigo: 'RESERVA_VENCIDA' });
   if (r.renovaciones >= 3) throw invalida('La reserva ya se renovó 3 veces.', 409);
@@ -165,7 +168,10 @@ const renovar = async (idReserva) => {
   await pool.query('UPDATE reservas_credito SET vence_ms = ?, renovaciones = renovaciones + 1 WHERE id_reserva = ?', [vence, idReserva]);
   return { id_reserva: idReserva, vence_ms: vence, renovaciones: r.renovaciones + 1 };
 };
-const reservasDeCuenta = async (cuentaId) => (await pool.query("SELECT id_reserva, importe, origen, vence_ms, estado FROM reservas_credito WHERE cuenta_id = ? AND estado = 'vigente' AND vence_ms > ? ORDER BY created_ms", [cuentaId, Date.now()]))[0].map((r) => ({ ...r, importe: num(r.importe), vence_ms: Number(r.vence_ms) }));
+const reservasDeCuenta = async (cuentaId) => {
+  await Cuentas.exigirCuenta(cuentaId);
+  return (await pool.query("SELECT id_reserva, importe, origen, vence_ms, estado FROM reservas_credito WHERE cuenta_id = ? AND estado = 'vigente' AND vence_ms > ? ORDER BY created_ms", [cuentaId, Date.now()]))[0].map((r) => ({ ...r, importe: num(r.importe), vence_ms: Number(r.vence_ms) }));
+};
 
 // El débito de la venta convierte la reserva en deuda en el mismo registro (no cuenta dos veces). Llega siempre, aunque la reserva haya vencido o la
 // venta sea de contingencia, porque la venta ya existe: si deja el crédito excedido, la cuenta bloqueada o sobre el umbral de mora, avisa (RN34, RN35, EX27).
@@ -192,11 +198,12 @@ const alRegistrarDebito = async (conn, { cuenta, movimientoId, importe, reservaI
 };
 
 const contingencias = async () => {
+  const empresa = await Sucursal.empresaId();
   const [reg] = await pool.query(
     `SELECT m.id, m.comprobante_ref, m.importe, m.excedente, m.fecha, cc.cliente_id, IF(m.excedente IS NULL OR m.excedente = 0, 'registrada', 'registrada_con_exceso') AS estado
-     FROM movimientos_cc m JOIN cuentas_corrientes cc ON cc.id = m.cuenta_id WHERE m.en_contingencia = 1 ORDER BY m.id DESC LIMIT 200`);
+     FROM movimientos_cc m JOIN cuentas_corrientes cc ON cc.id = m.cuenta_id WHERE m.en_contingencia = 1 AND cc.empresa_id = ? ORDER BY m.id DESC LIMIT 200`, [empresa]);
   const [pend] = await pool.query(
-    "SELECT doc_id_global AS comprobante_ref, JSON_EXTRACT(contenido, '$.importe') AS importe, JSON_EXTRACT(contenido, '$.cliente_id') AS cliente_id, estado AS estado_mensaje FROM mensajes_integracion WHERE modulo_destino = 'clientes' AND tipo IN ('debito_venta', 'remito_emitido') AND JSON_EXTRACT(contenido, '$.contingencia') = TRUE AND estado <> 'confirmado'");
+    "SELECT doc_id_global AS comprobante_ref, JSON_EXTRACT(contenido, '$.importe') AS importe, JSON_EXTRACT(contenido, '$.cliente_id') AS cliente_id, estado AS estado_mensaje FROM mensajes_integracion WHERE modulo_destino = 'clientes' AND tipo IN ('debito_venta', 'remito_emitido') AND JSON_EXTRACT(contenido, '$.contingencia') = TRUE AND estado <> 'confirmado' AND sucursal_id IN (SELECT id FROM sucursales WHERE empresa_id = ?)", [empresa]);
   return [...pend.map((p) => ({ ...p, importe: num(p.importe), estado: 'pendiente_de_registro' })), ...reg.map((r) => ({ ...r, importe: num(r.importe) }))];
 };
 

@@ -861,7 +861,7 @@ const DIAS_SEMANA = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'];
 // que representa cada bucket sobre el total del período, para graficar en el Historial.
 const getEstadisticas = async (req, res) => {
   const { tipo } = req.query;
-  const fecha = req.query.fecha || new Date().toISOString().slice(0, 10);
+  const fecha = req.query.fecha || new Date().toLocaleDateString('en-CA');
 
   if (!TIPOS_ESTADISTICA_VALIDOS.includes(tipo))
     return res.status(400).json({ error: `"tipo" debe ser uno de: ${TIPOS_ESTADISTICA_VALIDOS.join(', ')}.` });

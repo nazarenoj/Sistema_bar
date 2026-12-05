@@ -4,6 +4,7 @@ const Notificacion = require('../models/notificacionModel');
 const Correo = require('../servicios/correoService');
 const Clientes = require('./clienteService');
 const Cuentas = require('./cuentaService');
+const Sucursal = require('../sucursales/contexto');
 
 // Estado de cuenta e informes (Clientes y CC RF14, RF15, RF16, RF25): el estado de cuenta cuadra con el saldo; la antigüedad usa los tramos configurados;
 // cobranzas, deudores y proyección admiten filtros combinables. Los envíos por correo quedan en cola con reintento y se marcan «No enviado» si fallan (EX12).
@@ -43,7 +44,9 @@ const configurarTramos = async (lista) => {
 };
 const etiquetas = (t) => [...t.map((x, i) => `${i === 0 ? 0 : t[i - 1] + 1}-${x}`), `más de ${t[t.length - 1]}`];
 
-const filtrosCliente = (q, donde, p) => {
+// La deuda es de la empresa (CUIT): todo informe de cuentas se limita a la de la solicitud.
+const filtrosCliente = async (q, donde, p) => {
+  donde.push('cc.empresa_id = ?'); p.push(await Sucursal.empresaId());
   if (q.cliente_id) { donde.push('cc.cliente_id = ?'); p.push(Number(q.cliente_id)); }
   if (q.tipo_cliente) { donde.push('cl.tipo_cliente = ?'); p.push(String(q.tipo_cliente)); }
   if (q.moneda) { donde.push('cc.moneda = ?'); p.push(String(q.moneda).toUpperCase()); }
@@ -54,9 +57,9 @@ const BASE_DEUDA = `FROM movimientos_cc m JOIN cuentas_corrientes cc ON cc.id = 
 const antiguedad = async (q = {}) => {
   const t = await tramos();
   const donde = [], p = [];
-  filtrosCliente(q, donde, p);
-  const [filas] = await pool.query(`SELECT cc.cliente_id, cl.razon_social, cc.moneda, m.saldo_pendiente, DATEDIFF(CURDATE(), m.fecha) AS edad ${BASE_DEUDA} ${donde.length ? `AND ${donde.join(' AND ')}` : ''}`, p);
-  const [creditos] = await pool.query(`SELECT cc.cliente_id, SUM(m.saldo_pendiente) AS favor FROM movimientos_cc m JOIN cuentas_corrientes cc ON cc.id = m.cuenta_id JOIN clientes cl ON cl.id = cc.cliente_id WHERE m.naturaleza = 'credito' AND m.estado <> 'anulado' AND m.saldo_pendiente > 0 ${donde.length ? `AND ${donde.join(' AND ')}` : ''} GROUP BY cc.cliente_id`, p);
+  await filtrosCliente(q, donde, p);
+  const [filas] = await pool.query(`SELECT cc.cliente_id, cl.razon_social, cc.moneda, m.saldo_pendiente, DATEDIFF(CURDATE(), m.fecha) AS edad ${BASE_DEUDA} AND ${donde.join(' AND ')}`, p);
+  const [creditos] = await pool.query(`SELECT cc.cliente_id, SUM(m.saldo_pendiente) AS favor FROM movimientos_cc m JOIN cuentas_corrientes cc ON cc.id = m.cuenta_id JOIN clientes cl ON cl.id = cc.cliente_id WHERE m.naturaleza = 'credito' AND m.estado <> 'anulado' AND m.saldo_pendiente > 0 AND ${donde.join(' AND ')} GROUP BY cc.cliente_id`, p);
   const favor = new Map(creditos.map((c) => [c.cliente_id, num(c.favor)]));
   const porCliente = new Map();
   for (const f of filas) {
@@ -77,14 +80,14 @@ const antiguedad = async (q = {}) => {
 // ---------- Deudores con comprobantes vencidos (RF15) ----------
 const deudores = async (q = {}) => {
   const donde = [], p = [];
-  filtrosCliente(q, donde, p);
+  await filtrosCliente(q, donde, p);
   const minimo = Number(q.dias_mora_min ?? 1);
   const [filas] = await pool.query(
     `SELECT cc.cliente_id, cl.razon_social, cc.moneda, cl.telefono, cl.email, COUNT(*) AS comprobantes, SUM(m.saldo_pendiente) AS vencido, MAX(DATEDIFF(CURDATE(), m.fecha_vencimiento)) AS dias_mora
-     ${BASE_DEUDA} AND m.fecha_vencimiento < CURDATE() ${donde.length ? `AND ${donde.join(' AND ')}` : ''} GROUP BY cc.cliente_id, cc.moneda, cl.razon_social, cl.telefono, cl.email HAVING dias_mora >= ? ORDER BY vencido DESC`, [...p, minimo]);
+     ${BASE_DEUDA} AND m.fecha_vencimiento < CURDATE() AND ${donde.join(' AND ')} GROUP BY cc.cliente_id, cc.moneda, cl.razon_social, cl.telefono, cl.email HAVING dias_mora >= ? ORDER BY vencido DESC`, [...p, minimo]);
   const deudores_ = [];
   for (const f of filas) {
-    const [[cuenta]] = await pool.query('SELECT id FROM cuentas_corrientes WHERE cliente_id = ? AND moneda = ?', [f.cliente_id, f.moneda]);
+    const cuenta = await Cuentas.cuentaDeCliente(f.cliente_id, f.moneda);
     deudores_.push({ cliente_id: f.cliente_id, cliente: f.razon_social, moneda: f.moneda, telefono: f.telefono, email: f.email, comprobantes_vencidos: Number(f.comprobantes), importe_vencido: num(f.vencido), dias_mora: Number(f.dias_mora), saldo: await Cuentas.saldoDe(cuenta.id) });
   }
   return { deudores: deudores_, total_vencido: num(deudores_.reduce((a, d) => a + d.importe_vencido, 0)) };
@@ -93,7 +96,7 @@ const deudores = async (q = {}) => {
 // ---------- Cobranzas por período y forma de pago (RF15) ----------
 const cobranzas = async (q = {}) => {
   for (const f of [q.desde, q.hasta]) if (f && !esFecha(f)) throw invalida('Las fechas van como AAAA-MM-DD.');
-  const donde = ["r.estado = 'vigente'"], p = [];
+  const donde = ["r.estado = 'vigente'", 'r.sucursal_id = ?'], p = [await Sucursal.id()];
   if (q.desde) { donde.push('r.fecha >= ?'); p.push(q.desde); }
   if (q.hasta) { donde.push('r.fecha <= ?'); p.push(q.hasta); }
   if (q.cliente_id) { donde.push('r.cliente_id = ?'); p.push(Number(q.cliente_id)); }
@@ -108,10 +111,10 @@ const cobranzas = async (q = {}) => {
 const proyeccion = async (q = {}) => {
   for (const f of [q.desde, q.hasta]) if (f && !esFecha(f)) throw invalida('Las fechas van como AAAA-MM-DD.');
   const donde = [], p = [];
-  filtrosCliente(q, donde, p);
+  await filtrosCliente(q, donde, p);
   if (q.desde) { donde.push('m.fecha_vencimiento >= ?'); p.push(q.desde); }
   if (q.hasta) { donde.push('m.fecha_vencimiento <= ?'); p.push(q.hasta); }
-  const [filas] = await pool.query(`SELECT m.fecha_vencimiento AS fecha, SUM(m.saldo_pendiente) AS importe, COUNT(*) AS comprobantes ${BASE_DEUDA} ${donde.length ? `AND ${donde.join(' AND ')}` : ''} GROUP BY m.fecha_vencimiento ORDER BY m.fecha_vencimiento`, p);
+  const [filas] = await pool.query(`SELECT m.fecha_vencimiento AS fecha, SUM(m.saldo_pendiente) AS importe, COUNT(*) AS comprobantes ${BASE_DEUDA} AND ${donde.join(' AND ')} GROUP BY m.fecha_vencimiento ORDER BY m.fecha_vencimiento`, p);
   let acumulado = 0;
   return { dias: filas.map((f) => { acumulado = num(acumulado + Number(f.importe)); return { fecha: iso(f.fecha), comprobantes: Number(f.comprobantes), importe: num(f.importe), acumulado, vencido: iso(f.fecha) < iso(new Date()) }; }), total: acumulado };
 };
@@ -139,9 +142,11 @@ const enviarEstado = async (cuentaId, q = {}, { userId = null } = {}) => {
   return (await envios({ id: r.insertId }))[0];
 };
 // Estado del envío = el de la cola de correo: Enviado, o No enviado si falló o sigue pendiente de reintento (EX12).
+// La ficha es compartida, pero lo enviado sobre una cuenta es de su empresa.
 const envios = async ({ id, cliente_id: clienteId } = {}) => (await pool.query(
   `SELECT e.id, e.cliente_id, e.cuenta_id, e.tipo, e.destino, e.asunto, e.created_at, c.estado AS estado_cola, c.intentos, c.error FROM envios_cliente e LEFT JOIN correo_cola c ON c.id = e.correo_cola_id
-   WHERE (? IS NULL OR e.id = ?) AND (? IS NULL OR e.cliente_id = ?) ORDER BY e.id DESC LIMIT 200`, [id ?? null, id ?? null, clienteId ?? null, clienteId ?? null]))[0]
+   WHERE (? IS NULL OR e.id = ?) AND (? IS NULL OR e.cliente_id = ?) AND (e.cuenta_id IS NULL OR e.cuenta_id IN (SELECT id FROM cuentas_corrientes WHERE empresa_id = ?))
+   ORDER BY e.id DESC LIMIT 200`, [id ?? null, id ?? null, clienteId ?? null, clienteId ?? null, await Sucursal.empresaId()]))[0]
   .map((e) => ({ ...e, estado: e.estado_cola === 'enviado' ? 'enviado' : 'no_enviado', ...(e.estado_cola !== 'enviado' && { reintentando: e.estado_cola === 'pendiente' }) }));
 
 // ---------- Recordatorios de vencimiento (RF16) ----------
@@ -150,13 +155,14 @@ const envios = async ({ id, cliente_id: clienteId } = {}) => (await pool.query(
 const recordatorios = async () => {
   const p = async (k, d) => Number((await pool.query('SELECT valor FROM parametros WHERE clave = ?', [k]))[0][0]?.valor ?? d);
   const antes = await p('cc_recordatorio_dias_antes', 3), repetir = await p('cc_recordatorio_repetir_dias', 7);
+  const empresa = await Sucursal.empresaId();
   const [filas] = await pool.query(
     `SELECT cc.id AS cuenta_id, cc.cliente_id, cc.moneda, cl.razon_social, cl.email, SUM(m.saldo_pendiente) AS importe, SUM(m.fecha_vencimiento < CURDATE()) AS vencidos, COUNT(*) AS comprobantes, MIN(m.fecha_vencimiento) AS primero
-     ${BASE_DEUDA} AND m.fecha_vencimiento <= DATE_ADD(CURDATE(), INTERVAL ? DAY) GROUP BY cc.id, cc.cliente_id, cc.moneda, cl.razon_social, cl.email`, [antes]);
+     ${BASE_DEUDA} AND cc.empresa_id = ? AND m.fecha_vencimiento <= DATE_ADD(CURDATE(), INTERVAL ? DAY) GROUP BY cc.id, cc.cliente_id, cc.moneda, cl.razon_social, cl.email`, [empresa, antes]);
   const hechos = [];
   const correo = (await Funciones.estaActiva('USU-CORREO')).valueOf();
   for (const f of filas) {
-    const [[ult]] = await pool.query("SELECT MAX(created_at) AS f FROM envios_cliente WHERE cliente_id = ? AND tipo = 'recordatorio'", [f.cliente_id]);
+    const [[ult]] = await pool.query("SELECT MAX(created_at) AS f FROM envios_cliente WHERE cliente_id = ? AND tipo = 'recordatorio' AND cuenta_id IN (SELECT id FROM cuentas_corrientes WHERE empresa_id = ?)", [f.cliente_id, empresa]);
     const reciente = ult.f && (Date.now() - new Date(ult.f).getTime()) / 86400000 < repetir;
     const estado = Number(f.vencidos) > 0 ? `${f.vencidos} comprobante(s) vencido(s)` : `${f.comprobantes} comprobante(s) por vencer`;
     await Notificacion.crear({ modulo: 'clientes', tipo: 'recordatorio_vencimiento', severidad: Number(f.vencidos) > 0 ? 'media' : 'baja', roles: ['administrador', 'gerente', 'administrativo'], clave: `recordatorio-${f.cuenta_id}`, mensaje: `${f.razon_social}: ${estado} por ${num(f.importe)} ${f.moneda}.` });
@@ -176,7 +182,7 @@ const recordatorios = async () => {
 // ---------- Informe de retenciones sufridas (RF08) ----------
 const retenciones = async (q = {}) => {
   for (const f of [q.desde, q.hasta]) if (f && !esFecha(f)) throw invalida('Las fechas van como AAAA-MM-DD.');
-  const donde = ["r.estado = 'vigente'"], p = [];
+  const donde = ["r.estado = 'vigente'", 'r.sucursal_id = ?'], p = [await Sucursal.id()];
   if (q.desde) { donde.push('x.fecha >= ?'); p.push(q.desde); }
   if (q.hasta) { donde.push('x.fecha <= ?'); p.push(q.hasta); }
   if (q.cliente_id) { donde.push('r.cliente_id = ?'); p.push(Number(q.cliente_id)); }
@@ -210,7 +216,7 @@ const alertasCiclo = async () => {
 // ---------- Indicador de deuda para el tablero (RF25) ----------
 const indicadorDeuda = async () => {
   const Monedas = require('../servicios/monedaService');
-  const [filas] = await pool.query(`SELECT cl.id, cl.razon_social, cc.moneda, SUM(m.saldo_pendiente) AS total, SUM(IF(m.fecha_vencimiento < CURDATE(), m.saldo_pendiente, 0)) AS vencida ${BASE_DEUDA} GROUP BY cl.id, cl.razon_social, cc.moneda`);
+  const [filas] = await pool.query(`SELECT cl.id, cl.razon_social, cc.moneda, SUM(m.saldo_pendiente) AS total, SUM(IF(m.fecha_vencimiento < CURDATE(), m.saldo_pendiente, 0)) AS vencida ${BASE_DEUDA} AND cc.empresa_id = ? GROUP BY cl.id, cl.razon_social, cc.moneda`, [await Sucursal.empresaId()]);
   const tasa = new Map();
   for (const m of new Set(filas.map((f) => f.moneda))) tasa.set(m, m === 'ARS' ? 1 : (await Monedas.vigente(m).catch(() => null))?.vendedor ?? 0);
   const porCliente = new Map();

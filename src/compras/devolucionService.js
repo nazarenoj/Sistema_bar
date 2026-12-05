@@ -2,6 +2,7 @@ const pool = require('../config/db');
 const M = require('../mensajeria/servicio');
 const StockCompras = require('../stock/comprasReceptor');
 const Comprobantes = require('./comprobanteService');
+const Sucursal = require('../sucursales/contexto');
 const { invalida, r2, iso } = require('./comun');
 
 // Devolución a proveedor y nota de crédito (Compras RF25, RN38, EX24). La devolución física la registra Stock (un egreso) y la informa por mensaje: Compras la guarda como reclamo
@@ -16,22 +17,24 @@ M.registrarReceptor('compras', 'devolucion_proveedor', async (conn, c, ctx) => {
   const ing = c.ingreso ? await StockCompras.detalle(c.ingreso).catch(() => null) : null;
   if (ing?.comprobante_cuit) proveedorId = (await conn.query('SELECT id FROM cmp_proveedores WHERE cuit = ?', [String(ing.comprobante_cuit).replace(/\D/g, '')]))[0][0]?.id ?? null;
   if (!proveedorId && nombre) proveedorId = (await conn.query('SELECT id FROM cmp_proveedores WHERE razon_social = ? LIMIT 1', [nombre]))[0][0]?.id ?? null;
-  const [r] = await conn.query('INSERT INTO cmp_devoluciones (id_global, egreso_id_global, ingreso_id_global, proveedor_id, proveedor_nombre, item_tipo, item_id, lote_id, cantidad, costo_unitario, ts_ms) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-    [ctx.docIdGlobal, c.id_egreso_stock ?? null, c.ingreso ?? null, proveedorId, nombre, c.item.tipo, c.item.id, c.lote_id ?? null, c.cantidad, c.costo_unitario ?? null, Date.now()]);
+  const [r] = await conn.query('INSERT INTO cmp_devoluciones (sucursal_id, id_global, egreso_id_global, ingreso_id_global, proveedor_id, proveedor_nombre, item_tipo, item_id, lote_id, cantidad, costo_unitario, ts_ms) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    [await Sucursal.id(), ctx.docIdGlobal, c.id_egreso_stock ?? null, c.ingreso ?? null, proveedorId, nombre, c.item.tipo, c.item.id, c.lote_id ?? null, c.cantidad, c.costo_unitario ?? null, Date.now()]);
   return { id: r.insertId };
 });
 
 const vista = (d) => ({ id: d.id, id_global: d.id_global, egreso_id_global: d.egreso_id_global, ingreso_id_global: d.ingreso_id_global, proveedor_id: d.proveedor_id, proveedor: d.proveedor ?? d.proveedor_nombre, item_tipo: d.item_tipo, item_id: d.item_id, nombre: d.nombre ?? null,
   cantidad: Number(d.cantidad), costo_unitario: d.costo_unitario === null ? null : Number(d.costo_unitario), costo_devuelto: d.costo_unitario === null ? null : r2(Number(d.cantidad) * Number(d.costo_unitario)), estado: d.estado, comprobante_id: d.comprobante_id,
-  diferencia_importe: d.diferencia_importe === null ? null : Number(d.diferencia_importe), motivo_diferencia: d.motivo_diferencia, fecha: new Date(Number(d.ts_ms)).toISOString().slice(0, 10) });
+  diferencia_importe: d.diferencia_importe === null ? null : Number(d.diferencia_importe), motivo_diferencia: d.motivo_diferencia, fecha: new Date(Number(d.ts_ms)).toLocaleDateString('en-CA') });
 
+const consultar = async (w, p) => (await pool.query(
+  `SELECT d.*, pr.razon_social AS proveedor, COALESCE((SELECT nombre FROM insumos WHERE id = d.item_id AND d.item_tipo = 'insumo'), (SELECT nombre FROM productos WHERE id = d.item_id AND d.item_tipo = 'producto')) AS nombre
+   FROM cmp_devoluciones d LEFT JOIN cmp_proveedores pr ON pr.id = d.proveedor_id WHERE ${w.join(' AND ')} ORDER BY d.id DESC LIMIT 300`, p))[0].map(vista);
+// La devolución es de la sucursal que la entregó.
 const listar = async ({ proveedorId, estado } = {}) => {
-  const w = [], p = [];
+  const w = ['d.sucursal_id = ?'], p = [await Sucursal.id()];
   if (proveedorId) { w.push('(d.proveedor_id = ? OR d.proveedor_id IS NULL)'); p.push(Number(proveedorId)); }
   if (estado) { w.push('d.estado = ?'); p.push(estado); }
-  return (await pool.query(
-    `SELECT d.*, pr.razon_social AS proveedor, COALESCE((SELECT nombre FROM insumos WHERE id = d.item_id AND d.item_tipo = 'insumo'), (SELECT nombre FROM productos WHERE id = d.item_id AND d.item_tipo = 'producto')) AS nombre
-     FROM cmp_devoluciones d LEFT JOIN cmp_proveedores pr ON pr.id = d.proveedor_id ${w.length ? `WHERE ${w.join(' AND ')}` : ''} ORDER BY d.id DESC LIMIT 300`, p))[0].map(vista);
+  return consultar(w, p);
 };
 
 // Vincula una nota de crédito con egresos «Devolución a proveedor» pendientes (EX24).
@@ -40,7 +43,9 @@ const vincular = async (comprobanteId, d, ctx = {}) => {
   if (c.clase !== 'NOTA_CREDITO' || c.estado === 'anulado' || c.estado === 'borrador') throw invalida('Solo una nota de crédito vigente se vincula con devoluciones.', 409);
   const ids = [...new Set(d.devolucion_ids ?? [])].map(Number);
   if (!ids.length) throw invalida('Indicá las devoluciones a vincular.');
-  const [devs] = await pool.query('SELECT * FROM cmp_devoluciones WHERE id IN (?)', [ids]);
+  // La nota es de la empresa: puede cubrir devoluciones de cualquiera de sus sucursales, nunca de otra empresa.
+  const empresa = await Sucursal.empresaId();
+  const [devs] = await pool.query('SELECT * FROM cmp_devoluciones WHERE id IN (?) AND sucursal_id IN (?)', [ids, (await Sucursal.todas()).filter((s) => s.empresa_id === empresa).map((s) => s.id)]);
   if (devs.length !== ids.length) throw invalida('Alguna devolución no existe.', 404);
   for (const x of devs) {
     if (x.estado !== 'pendiente_nc') throw invalida(`La devolución ${x.id} ya tiene su nota de crédito.`, 409, { codigo: 'DEVOLUCION_CON_NC' });
@@ -65,13 +70,13 @@ const vincular = async (comprobanteId, d, ctx = {}) => {
       const [u] = await conn.query("UPDATE cmp_devoluciones SET estado = 'con_nc', comprobante_id = ?, proveedor_id = COALESCE(proveedor_id, ?), diferencia_importe = ?, motivo_diferencia = ? WHERE id = ? AND estado = 'pendiente_nc'",
         [c.id, c.proveedor_id, i === 0 && Math.abs(diferencia) > 0.01 ? diferencia : null, i === 0 && Math.abs(diferencia) > 0.01 ? conf.motivo.trim().slice(0, 255) : null, x.id]);
       if (!u.affectedRows) throw invalida(`La devolución ${x.id} ya tiene su nota de crédito.`, 409, { codigo: 'DEVOLUCION_CON_NC' });
-      await M.publicar(conn, { origen: 'compras', destino: 'stock', tipo: 'nota_credito_devolucion', docTipo: 'comprobante', docIdGlobal: c.id_global, docVersion: x.id, userId: ctx.userId,
-        contenido: { devolucion_id_global: x.id_global, comprobante_id_global: c.id_global, clave: c.clave, importe: nota } });
+      await Sucursal.en(x.sucursal_id, () => M.publicar(conn, { origen: 'compras', destino: 'stock', tipo: 'nota_credito_devolucion', docTipo: 'comprobante', docIdGlobal: c.id_global, docVersion: x.id, userId: ctx.userId,
+        contenido: { devolucion_id_global: x.id_global, comprobante_id_global: c.id_global, clave: c.clave, importe: nota } }));
     }
     await conn.commit();
   } catch (err) { await conn.rollback(); throw err; } finally { conn.release(); }
   M.despertar();
-  return { comprobante_id: c.id, nota, devuelto, diferencia, devoluciones: await listar({ estado: 'con_nc' }).then((l) => l.filter((x) => x.comprobante_id === c.id)) };
+  return { comprobante_id: c.id, nota, devuelto, diferencia, devoluciones: await consultar(['d.comprobante_id = ?'], [c.id]) };
 };
 
 module.exports = { listar, vincular, iso };

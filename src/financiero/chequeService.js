@@ -13,7 +13,7 @@ const exigirFuncion = async () => {
   if (!(await Funciones.estaActiva('FIN-CHEQUES'))) throw invalida('La cartera de cheques necesita la función FIN-CHEQUES.', 409, { codigo: 'FUNCION_INACTIVA' });
 };
 
-const hoy = () => new Date().toISOString().slice(0, 10);
+const hoy = () => new Date().toLocaleDateString('en-CA');
 const iso = (f) => (f instanceof Date ? f.toISOString().slice(0, 10) : f);
 const dias = (a, b) => Math.round((new Date(`${a}T00:00:00Z`) - new Date(`${b}T00:00:00Z`)) / 86400000);
 
