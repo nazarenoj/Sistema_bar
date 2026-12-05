@@ -385,6 +385,7 @@ Reemplaza a las pruebas de consolidación (Ventas RF46, Stock RF34, Financiero R
 - [ ] **Vender en la nueva:** salón, mesa, pedido y cierre → la venta figura solo ahí.
 - [ ] **Todas:** en Ventas, Existencias › Valorizado y Saldos elegir «Todas» → suma las dos, con la columna Sucursal; el total coincide con la suma por forma de pago.
 - [ ] **Cambiar de sucursal** desde el menú de usuario.
+- [ ] **Tienda en la sucursal nueva:** entrar en ella y apretar Ventas Online › Catálogo › «Sincronizar con la carta» → la tienda muestra agotado lo que ahí no hay.
 - [ ] **Roles por sucursal:** quitar el rol general a un usuario y darle uno en la nueva → solo entra ahí.
 - [ ] **Segunda empresa:** cargar CUIT y datos de ARCA, copiar el certificado a `certs/`, crear su sucursal y facturar en homologación.
 - [ ] **Baja:** dar de baja una sucursal → no se puede ingresar; reactivarla recupera sus datos.

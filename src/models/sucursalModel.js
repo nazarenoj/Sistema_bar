@@ -27,8 +27,9 @@ const instancia = async () => (await pool.query('SELECT codigo_instancia, razon_
 
 const filasEmpresa = async () => {
   const p = await instancia();
+  const { afip } = registro.actual(); // el CUIT con el que factura: puede estar solo en el .env o en instancias.json
   return (await pool.query('SELECT id, razon_social, cuit, arca FROM empresas ORDER BY id'))[0]
-    .map((e) => ({ ...e, razon_social: e.razon_social ?? (e.id === 1 ? p.razon_social : null), cuit: e.cuit ?? (e.id === 1 ? p.cuit : null) }));
+    .map((e) => (e.id === 1 ? { ...e, razon_social: e.razon_social ?? p.razon_social ?? (afip.razonSocial || null), cuit: e.cuit ?? p.cuit ?? (afip.cuit || null) } : e));
 };
 const vistaEmpresa = ({ arca, ...e }) => {
   const a = JSON.parse(arca || '{}');

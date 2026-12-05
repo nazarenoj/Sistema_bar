@@ -82,6 +82,8 @@ Solo lo que falta de verdad. Lo resuelto está en el historial de commits y en `
 - **Tablas de la consolidación** (`consolidacion_*`, `paquetes_*`, `con_equivalencias_consol`): quedan sin uso; borrarlas es una migración aparte.
 - **Valor por omisión 1 en `sucursal_id` y `empresa_id`:** sigue en la base para copias viejas; una prueba exige que toda alta de la aplicación indique la columna.
 
+- **Tienda online en una sucursal nueva:** hasta que se aprieta «Sincronizar con la carta» estando en ella, la tienda no informa existencias ahí (los pedidos sin reserva quedan pendientes de autorización).
+
 ## Para correr las pruebas
 
 - Con la misma zona horaria que la base: sin `TZ=UTC` si MySQL corre en hora local.

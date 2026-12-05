@@ -122,7 +122,7 @@ export default function RegistroVentas({ addToast, usuario }) {
         <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-4">
           <Tarjeta titulo="Ventas" valor={datos.totales.cantidad} />
           <Tarjeta titulo="Total vendido" valor={dinero(datos.totales.total)} nota="neto de devoluciones" />
-          {datos.totales.por_forma_pago.slice(0, 2).map(p => <Tarjeta key={p.forma} titulo={p.forma} valor={dinero(p.total)} />)}
+          {datos.totales.por_forma_pago.map(p => <Tarjeta key={p.forma} titulo={p.forma} valor={dinero(p.total)} />)}
         </div>
       )}
 

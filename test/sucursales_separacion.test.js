@@ -2871,6 +2871,9 @@ test('lo del cliente entero: administrarlo pide el rol en todas las sucursales; 
 
 test('empresas y sucursales: se dan de alta desde la aplicación y una sucursal nueva empieza vacía y puede vender', async () => {
   const mal = async (metodo, ruta, body, status) => assert.equal((await api(metodo, ruta, { token: uno, body })).status, status, JSON.stringify(body));
+  // Sin dato propio, la empresa 1 muestra el CUIT con el que factura la instancia, y después de facturar no se cambia.
+  assert.equal((await api('GET', '/api/empresas', { token: uno })).json[0].cuit, '20000000001');
+  await mal('PUT', '/api/empresas/1', { cuit: '30-99999999-9' }, 409);
   await mal('POST', '/api/empresas', { razon_social: 'Otra', cuit: '123' }, 400);
   await mal('POST', '/api/empresas', { razon_social: 'Otra', cuit: '30-00000000-2' }, 409);
   await mal('POST', '/api/empresas', { razon_social: 'Otra', cuit: '30-00000000-9', cert_path: '../../.env' }, 400);
