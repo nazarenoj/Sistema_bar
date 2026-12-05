@@ -1,9 +1,10 @@
 const pool = require('../config/db');
 const Consultas = require('../modulos/consultas');
+const Sucursal = require('../sucursales/contexto');
 
 // Lo que Ventas responde a Contable (llamada n.º 18): los remitos pendientes de facturar y el documento de una venta, devolución, remito o liquidación.
 Consultas.registrar('ventas', 'remitos_pendientes', async () => {
-  const [[r]] = await pool.query("SELECT COALESCE(SUM(total), 0) AS total, COUNT(*) AS cantidad FROM remitos WHERE estado = 'emitido' AND facturacion = 'pendiente' AND cuenta_asignada = 1");
+  const [[r]] = await pool.query("SELECT COALESCE(SUM(total), 0) AS total, COUNT(*) AS cantidad FROM remitos WHERE estado = 'emitido' AND facturacion = 'pendiente' AND cuenta_asignada = 1 AND sucursal_id IN (SELECT id FROM sucursales WHERE empresa_id = ?)", [await Sucursal.empresaId()]);
   return { total: Math.round(Number(r.total) * 100) / 100, cantidad: Number(r.cantidad) };
 });
 

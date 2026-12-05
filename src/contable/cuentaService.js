@@ -1,4 +1,5 @@
 const pool = require('../config/db');
+const Sucursal = require('../sucursales/contexto');
 const { invalida } = require('./comun');
 
 // Plan de cuentas (Contable RF01, RN03, RN09, EX04, EX10): jerárquico (rubro > subrubro > cuenta), solo las cuentas imputables reciben movimientos, una cuenta con movimientos no se elimina
@@ -7,18 +8,18 @@ const TIPOS = ['activo', 'pasivo', 'patrimonio', 'resultado_positivo', 'resultad
 const vista = (c) => ({ id: c.id, codigo: c.codigo, nombre: c.nombre, tipo: c.tipo, padre_id: c.padre_id, imputable: !!c.imputable, moneda: c.moneda, estado: c.estado, clave: c.clave });
 
 const listar = async ({ estado, tipo } = {}) => {
-  const w = [], p = [];
+  const w = ['empresa_id = ?'], p = [await Sucursal.empresaId()];
   if (estado) { w.push('estado = ?'); p.push(estado); }
   if (tipo) { w.push('tipo = ?'); p.push(tipo); }
-  const filas = (await pool.query(`SELECT * FROM con_cuentas ${w.length ? `WHERE ${w.join(' AND ')}` : ''} ORDER BY codigo`, p))[0];
+  const filas = (await pool.query(`SELECT * FROM con_cuentas WHERE ${w.join(' AND ')} ORDER BY codigo`, p))[0];
   return filas.map((c) => ({ ...vista(c), nivel: c.codigo.split('.').length }));
 };
 const obtener = async (id, db = pool) => {
-  const [[c]] = await db.query('SELECT * FROM con_cuentas WHERE id = ?', [id]);
+  const [[c]] = await db.query('SELECT * FROM con_cuentas WHERE id = ? AND empresa_id = ?', [id, await Sucursal.empresaId()]);
   if (!c) throw invalida('Cuenta no encontrada.', 404);
   return c;
 };
-const porClave = async (clave, db = pool) => (await db.query("SELECT * FROM con_cuentas WHERE clave = ? AND estado = 'activa' ORDER BY id LIMIT 1", [clave]))[0][0] ?? null;
+const porClave = async (clave, db = pool) => (await db.query("SELECT * FROM con_cuentas WHERE clave = ? AND empresa_id = ? AND estado = 'activa' ORDER BY id LIMIT 1", [clave, await Sucursal.empresaId()]))[0][0] ?? null;
 const conMovimientos = async (id) => Number((await pool.query('SELECT COUNT(*) AS n FROM con_asiento_lineas WHERE cuenta_id = ?', [id]))[0][0].n) > 0;
 
 const validar = async (d, previa) => {
@@ -43,7 +44,7 @@ const validar = async (d, previa) => {
 const crear = async (d) => {
   const v = await validar(d);
   try {
-    const [r] = await pool.query('INSERT INTO con_cuentas (codigo, nombre, tipo, padre_id, imputable, moneda, clave) VALUES (?, ?, ?, ?, ?, ?, ?)', [v.codigo, v.nombre, v.tipo, v.padreId, v.imputable, v.moneda, v.clave]);
+    const [r] = await pool.query('INSERT INTO con_cuentas (empresa_id, codigo, nombre, tipo, padre_id, imputable, moneda, clave) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', [await Sucursal.empresaId(), v.codigo, v.nombre, v.tipo, v.padreId, v.imputable, v.moneda, v.clave]);
     return vista(await obtener(r.insertId));
   } catch (err) { if (err.code === 'ER_DUP_ENTRY') throw invalida('Ya hay una cuenta con ese código.', 409, { codigo: 'CODIGO_DUPLICADO' }); throw err; }
 };
@@ -112,19 +113,20 @@ const importar = async (filas) => {
     else if (p.tipo !== f.tipo) errores.push({ fila: i + 1, motivo: 'La cuenta y su padre son de distinto tipo.' });
   });
   if (errores.length) throw invalida(`El plan tiene ${errores.length} error(es): no se importa.`, 400, { codigo: 'PLAN_INVALIDO', errores });
-  if (Number((await pool.query('SELECT COUNT(*) AS n FROM con_asiento_lineas'))[0][0].n)) throw invalida('Ya hay asientos: el plan no se reemplaza, se edita cuenta por cuenta.', 409, { codigo: 'CON_MOVIMIENTOS' });
+  const empresa = await Sucursal.empresaId();
+  if (Number((await pool.query('SELECT COUNT(*) AS n FROM con_asiento_lineas l JOIN con_cuentas c ON c.id = l.cuenta_id WHERE c.empresa_id = ?', [empresa]))[0][0].n)) throw invalida('Ya hay asientos: el plan no se reemplaza, se edita cuenta por cuenta.', 409, { codigo: 'CON_MOVIMIENTOS' });
   const conn = await pool.getConnection();
   try {
     await conn.beginTransaction();
     await conn.query('SET FOREIGN_KEY_CHECKS = 0');
-    await conn.query('DELETE FROM con_cuentas');
+    await conn.query('DELETE FROM con_cuentas WHERE empresa_id = ?', [empresa]);
     await conn.query('SET FOREIGN_KEY_CHECKS = 1');
     const ids = new Map();
     const orden = [...vistos.values()].sort((a, b) => String(a.codigo).localeCompare(String(b.codigo), 'en', { numeric: true }));
     for (const f of orden) {
       const padre = String(f.padre ?? '').trim();
-      const [r] = await conn.query('INSERT INTO con_cuentas (codigo, nombre, tipo, padre_id, imputable, moneda, estado, clave) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-        [String(f.codigo).trim(), String(f.nombre).trim(), f.tipo, padre ? ids.get(padre) ?? null : null, Number(f.imputable) === 0 || f.imputable === false ? 0 : 1, String(f.moneda ?? 'ARS').toUpperCase(), f.estado === 'inactiva' ? 'inactiva' : 'activa', f.clave ? String(f.clave) : null]);
+      const [r] = await conn.query('INSERT INTO con_cuentas (empresa_id, codigo, nombre, tipo, padre_id, imputable, moneda, estado, clave) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        [empresa, String(f.codigo).trim(), String(f.nombre).trim(), f.tipo, padre ? ids.get(padre) ?? null : null, Number(f.imputable) === 0 || f.imputable === false ? 0 : 1, String(f.moneda ?? 'ARS').toUpperCase(), f.estado === 'inactiva' ? 'inactiva' : 'activa', f.clave ? String(f.clave) : null]);
       ids.set(String(f.codigo).trim(), r.insertId);
     }
     await conn.commit();

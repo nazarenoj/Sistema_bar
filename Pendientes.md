@@ -66,9 +66,15 @@ Solo lo que falta de verdad. Lo resuelto está en el historial de commits y en `
 - **Devolver en otra sucursal:** la mercadería entra en el depósito principal de donde se recibe, sin el número de lote original (el vencimiento del original sí decide si va a merma).
 - **Venta de un local, devolución a proveedor en otro:** las devoluciones a proveedor se ven en la sucursal que las hizo y la nota de crédito se puede vincular desde cualquiera de la misma empresa, por API.
 
+## Base única: lo que dejó la Etapa 6
+
+- **Libros por sucursal:** diario, mayor, balance y asientos muestran toda la empresa; cada asiento ya guarda su sucursal y el filtro «sucursal / todas» es de la Etapa 8.
+- **Asientos de la empresa** (apertura, cierre de ejercicio, revaluación): quedan en la sucursal desde la que se registran. Un resumen diario hay uno por sucursal; un asiento recurrente, en la sucursal donde se creó el modelo.
+- **Consolidación contable:** sigue como estaba, entre instalaciones separadas y sobre la empresa 1; se quita en la Etapa 8.
+
 ## Para correr las pruebas
 
-- Con la misma zona horaria que la base: sin `TZ=UTC` si MySQL corre en hora local. Después de las 21:00 hora de Argentina conviene volver a correr la suite.
+- Con la misma zona horaria que la base: sin `TZ=UTC` si MySQL corre en hora local.
 - El servicio `MySQL80` de esta máquina no arranca sin administrador; se levanta un `mysqld` descartable (`--initialize-insecure`, puerto 3306) en una carpeta temporal.
 - Las pruebas de Ventas Online simulan ARCA (`test/ayudas_online.js`); sin eso cada pedido pagado espera su tiempo máximo.
 

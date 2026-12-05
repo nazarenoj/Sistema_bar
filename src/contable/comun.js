@@ -1,4 +1,6 @@
 // Piezas comunes de Contable: el error de negocio, el redondeo y el manejador de rutas.
+// La contabilidad es de la empresa y la da el período; la sucursal es un dato de cada asiento.
+const DE_EMPRESA = (a = 'a') => `${a}.periodo_id IN (SELECT id FROM con_periodos WHERE empresa_id = ?)`;
 class ContableInvalido extends Error {}
 const invalida = (mensaje, status = 400, extra = {}) => Object.assign(new ContableInvalido(mensaje), { status, ...extra });
 const r2 = (x) => Math.round(Number(x ?? 0) * 100) / 100;
@@ -16,4 +18,4 @@ const manejar = (fn) => async (req, res, next) => {
   }
 };
 
-module.exports = { ContableInvalido, invalida, r2, cts, fechaLocal, iso, esFecha, manejar };
+module.exports = { DE_EMPRESA, ContableInvalido, invalida, r2, cts, fechaLocal, iso, esFecha, manejar };

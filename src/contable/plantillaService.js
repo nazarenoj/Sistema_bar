@@ -1,4 +1,5 @@
 const pool = require('../config/db');
+const Sucursal = require('../sucursales/contexto');
 const Funciones = require('../funciones/servicio');
 const Libros = require('./libroService');
 const { invalida, iso } = require('./comun');
@@ -80,7 +81,7 @@ const exportarDiario = async (plantillaId, rango) => {
 const exportarPlan = async (plantillaId) => {
   await exigirFuncion();
   const p = vista(await obtener(plantillaId));
-  const [cuentas] = await pool.query("SELECT codigo, nombre, tipo, imputable FROM con_cuentas WHERE estado = 'activa' ORDER BY codigo");
+  const [cuentas] = await pool.query("SELECT codigo, nombre, tipo, imputable FROM con_cuentas WHERE empresa_id = ? AND estado = 'activa' ORDER BY codigo", [await Sucursal.empresaId()]);
   const sin = cuentas.filter((x) => x.imputable && !p.equivalencias[x.codigo]).map((x) => ({ codigo: x.codigo, nombre: x.nombre }));
   if (sin.length) throw invalida(`${sin.length} cuenta(s) sin equivalencia en la plantilla: no se genera el archivo.`, 409, { codigo: 'SIN_EQUIVALENCIA', cuentas: sin });
   const filas = [p.encabezado ? ['codigo', 'nombre', 'tipo', 'imputable'].join(p.separador) : null,

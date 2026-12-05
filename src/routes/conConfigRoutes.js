@@ -1,5 +1,6 @@
 const { Router } = require('express');
 const pool = require('../config/db');
+const Sucursal = require('../sucursales/contexto');
 const Config = require('../contable/configService');
 const Cuentas = require('../contable/cuentaService');
 const requiereModulo = require('../middleware/requiereModulo');
@@ -31,7 +32,7 @@ router.post('/plan/actualizar', requierePermiso('contable.plan.actualizar'), man
   res.json(r);
 }));
 router.get('/movimientos-previos', VER, manejar(async (req, res) => {
-  const [filas] = await pool.query('SELECT modulo, tipo_documento, id_documento, fecha, importe FROM con_previos_inicio ORDER BY fecha DESC, id DESC LIMIT 500');
+  const [filas] = await pool.query('SELECT modulo, tipo_documento, id_documento, fecha, importe FROM con_previos_inicio WHERE empresa_id = ? ORDER BY fecha DESC, id DESC LIMIT 500', [await Sucursal.empresaId()]);
   res.json(filas);
 }));
 

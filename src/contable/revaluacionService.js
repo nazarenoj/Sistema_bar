@@ -1,4 +1,5 @@
 const pool = require('../config/db');
+const Sucursal = require('../sucursales/contexto');
 const Funciones = require('../funciones/servicio');
 const Monedas = require('../servicios/monedaService');
 const Asientos = require('./asientoService');
@@ -14,7 +15,7 @@ const exigirFuncion = async () => {
 const periodoDe = async (periodo) => {
   if (!/^\d{4}-\d{2}$/.test(String(periodo ?? ''))) throw invalida('El período va como AAAA-MM.');
   const [anio, mes] = periodo.split('-').map(Number);
-  const [[p]] = await pool.query('SELECT * FROM con_periodos WHERE anio = ? AND mes = ?', [anio, mes]);
+  const [[p]] = await pool.query('SELECT * FROM con_periodos WHERE empresa_id = ? AND anio = ? AND mes = ?', [await Sucursal.empresaId(), anio, mes]);
   if (!p) throw invalida('Ese período no existe.', 404);
   const hasta = `${periodo}-${String(new Date(anio, mes, 0).getDate()).padStart(2, '0')}`;
   return { p, hasta };
@@ -30,7 +31,7 @@ const cotizacionDe = async (moneda, hasta, dadas) => {
 const propuesta = async ({ periodo, cotizaciones } = {}) => {
   await exigirFuncion();
   const { p, hasta } = await periodoDe(periodo);
-  const [cuentas] = await pool.query("SELECT id, codigo, nombre, tipo, moneda FROM con_cuentas WHERE moneda <> 'ARS' AND tipo IN ('activo', 'pasivo') AND imputable = 1");
+  const [cuentas] = await pool.query("SELECT id, codigo, nombre, tipo, moneda FROM con_cuentas WHERE empresa_id = ? AND moneda <> 'ARS' AND tipo IN ('activo', 'pasivo') AND imputable = 1", [p.empresa_id]);
   const lineas = [], cotiz = {}, faltantes = new Set();
   const ganancia = await Cuentas.porClave('diferencias_cambio_pos'), perdida = await Cuentas.porClave('diferencias_cambio');
   for (const c of cuentas) {

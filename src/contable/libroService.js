@@ -1,5 +1,7 @@
 const pool = require('../config/db');
-const { invalida, r2, iso, esFecha } = require('./comun');
+const Sucursal = require('../sucursales/contexto');
+const Config = require('./configService');
+const { invalida, r2, iso, esFecha, DE_EMPRESA } = require('./comun');
 
 // Libros contables (Contable RF06, RF07, RF08): diario, mayor y balance de sumas y saldos, siempre derivados de las mismas líneas de asiento, de modo que el mayor concilia con el diario y el
 // balance suma cero. Los asientos anulados y sus contraasientos se muestran (el diario es correlativo); sus efectos se compensan.
@@ -13,14 +15,14 @@ const rango = async ({ periodo, desde, hasta, ejercicio_id: ejercicio } = {}) =>
     return { desde: `${periodo}-01`, hasta: `${periodo}-${String(MES_FIN(a, m)).padStart(2, '0')}` };
   }
   if (ejercicio) {
-    const [[e]] = await pool.query('SELECT desde, hasta FROM con_ejercicios WHERE id = ?', [Number(ejercicio)]);
+    const [[e]] = await pool.query('SELECT desde, hasta FROM con_ejercicios WHERE id = ? AND empresa_id = ?', [Number(ejercicio), await Sucursal.empresaId()]);
     if (!e) throw invalida('Ejercicio no encontrado.', 404);
     return { desde: iso(e.desde), hasta: iso(e.hasta) };
   }
   if (desde && !esFecha(desde)) throw invalida('"desde" va como AAAA-MM-DD.');
   if (hasta && !esFecha(hasta)) throw invalida('"hasta" va como AAAA-MM-DD.');
   if (desde && hasta && desde > hasta) throw invalida('"desde" es posterior a "hasta".');
-  const [[ini]] = await pool.query('SELECT fecha_inicio FROM con_config WHERE id = 1');
+  const ini = await Config.config();
   return { desde: desde ?? (ini.fecha_inicio ? iso(ini.fecha_inicio) : '1900-01-01'), hasta: hasta ?? '9999-12-31' };
 };
 
@@ -28,19 +30,19 @@ const rango = async ({ periodo, desde, hasta, ejercicio_id: ejercicio } = {}) =>
 
 const diario = async (q = {}) => {
   const r = await rango(q);
-  const [asientos] = await pool.query('SELECT id, numero, ejercicio_id, fecha, tipo, leyenda, estado FROM con_asientos WHERE fecha BETWEEN ? AND ? ORDER BY ejercicio_id, numero', [r.desde, r.hasta]);
+  const [asientos] = await pool.query(`SELECT a.id, a.numero, a.sucursal_id, a.ejercicio_id, a.fecha, a.tipo, a.leyenda, a.estado FROM con_asientos a WHERE a.fecha BETWEEN ? AND ? AND ${DE_EMPRESA()} ORDER BY a.ejercicio_id, a.numero`, [r.desde, r.hasta, await Sucursal.empresaId()]);
   const ids = asientos.map((a) => a.id);
   const [lineas] = ids.length ? await pool.query('SELECT l.asiento_id, l.cuenta_id, c.codigo, c.nombre, l.debe, l.haber, l.detalle FROM con_asiento_lineas l JOIN con_cuentas c ON c.id = l.cuenta_id WHERE l.asiento_id IN (?) ORDER BY l.id', [ids]) : [[]];
   const por = new Map();
   for (const l of lineas) { if (!por.has(l.asiento_id)) por.set(l.asiento_id, []); por.get(l.asiento_id).push({ cuenta_id: l.cuenta_id, codigo: l.codigo, nombre: l.nombre, debe: Number(l.debe), haber: Number(l.haber), detalle: l.detalle }); }
-  const out = asientos.map((a) => ({ id: a.id, numero: a.numero, ejercicio_id: a.ejercicio_id, fecha: iso(a.fecha), tipo: a.tipo, leyenda: a.leyenda, estado: a.estado, lineas: por.get(a.id) ?? [] }));
+  const out = asientos.map((a) => ({ id: a.id, numero: a.numero, sucursal_id: a.sucursal_id, ejercicio_id: a.ejercicio_id, fecha: iso(a.fecha), tipo: a.tipo, leyenda: a.leyenda, estado: a.estado, lineas: por.get(a.id) ?? [] }));
   const debe = r2(out.reduce((s, a) => s + a.lineas.reduce((x, l) => x + l.debe, 0), 0)), haber = r2(out.reduce((s, a) => s + a.lineas.reduce((x, l) => x + l.haber, 0), 0));
   return { ...r, asientos: out, total_debe: debe, total_haber: haber };
 };
 
 // ---- Mayor ----
 
-const cuentas = async () => (await pool.query('SELECT id, codigo, nombre, tipo, padre_id, imputable FROM con_cuentas ORDER BY codigo'))[0];
+const cuentas = async () => (await pool.query('SELECT id, codigo, nombre, tipo, padre_id, imputable FROM con_cuentas WHERE empresa_id = ? ORDER BY codigo', [await Sucursal.empresaId()]))[0];
 // Una cuenta con subcuentas suma las de su rama.
 const rama = (todas, id) => {
   const hijos = new Map();
@@ -84,7 +86,7 @@ const sumas = async (desde, hasta) => {
   const [filas] = await pool.query(`SELECT l.cuenta_id,
       COALESCE(SUM(CASE WHEN a.fecha >= ? THEN l.debe ELSE 0 END), 0) AS d_per, COALESCE(SUM(CASE WHEN a.fecha >= ? THEN l.haber ELSE 0 END), 0) AS h_per,
       COALESCE(SUM(l.debe), 0) AS d_acum, COALESCE(SUM(l.haber), 0) AS h_acum
-    FROM con_asiento_lineas l JOIN con_asientos a ON a.id = l.asiento_id WHERE a.fecha <= ? GROUP BY l.cuenta_id`, [desde, desde, hasta]);
+    FROM con_asiento_lineas l JOIN con_asientos a ON a.id = l.asiento_id WHERE a.fecha <= ? AND ${DE_EMPRESA()} GROUP BY l.cuenta_id`, [desde, desde, hasta, await Sucursal.empresaId()]);
   return new Map(filas.map((f) => [f.cuenta_id, { d_per: Number(f.d_per), h_per: Number(f.h_per), d_acum: Number(f.d_acum), h_acum: Number(f.h_acum) }]));
 };
 

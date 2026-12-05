@@ -1,4 +1,5 @@
 const pool = require('../config/db');
+const Sucursal = require('../sucursales/contexto');
 const Modulos = require('../modulos/registro');
 const Funciones = require('../funciones/servicio');
 const Cuentas = require('./cuentaService');
@@ -20,13 +21,13 @@ const formularios = async () => {
 };
 
 const listar = async ({ formulario, activa } = {}) => {
-  const w = [], p = [];
+  const w = ['r.empresa_id = ?'], p = [await Sucursal.empresaId()];
   if (formulario) { w.push('r.formulario = ?'); p.push(formulario); }
   if (activa !== undefined) { w.push('r.activa = ?'); p.push(activa === 'true' || activa === true ? 1 : 0); }
-  return (await pool.query(`${SELECT} ${w.length ? `WHERE ${w.join(' AND ')}` : ''} ORDER BY r.formulario, r.componente, r.criterio, r.vigencia_desde`, p))[0].map(vista);
+  return (await pool.query(`${SELECT} WHERE ${w.join(' AND ')} ORDER BY r.formulario, r.componente, r.criterio, r.vigencia_desde`, p))[0].map(vista);
 };
 const obtener = async (id, db = pool) => {
-  const [[r]] = await db.query(`${SELECT} WHERE r.id = ?`, [id]);
+  const [[r]] = await db.query(`${SELECT} WHERE r.id = ? AND r.empresa_id = ?`, [id, await Sucursal.empresaId()]);
   if (!r) throw invalida('Regla no encontrada.', 404);
   return r;
 };
@@ -67,8 +68,8 @@ const validar = async (d, previa) => {
 const crear = async (d) => {
   const v = await validar(d);
   try {
-    const [r] = await pool.query('INSERT INTO con_reglas (formulario, componente, criterio, cuenta_debe_id, cuenta_haber_id, vigencia_desde, activa, actualizada_ms) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-      [v.formulario, v.componente, v.criterio, v.debeId, v.haberId, v.vigencia, v.activa ? 1 : 0, Date.now()]);
+    const [r] = await pool.query('INSERT INTO con_reglas (empresa_id, formulario, componente, criterio, cuenta_debe_id, cuenta_haber_id, vigencia_desde, activa, actualizada_ms) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      [await Sucursal.empresaId(), v.formulario, v.componente, v.criterio, v.debeId, v.haberId, v.vigencia, v.activa ? 1 : 0, Date.now()]);
     return vista(await obtener(r.insertId));
   } catch (err) { if (err.code === 'ER_DUP_ENTRY') throw invalida('Ya hay una regla igual con esa vigencia.', 409, { codigo: 'REGLA_DUPLICADA' }); throw err; }
 };
@@ -86,8 +87,8 @@ const eliminar = async (id) => { await obtener(id); await pool.query('DELETE FRO
 
 // La regla vigente a la fecha del documento (RN34): primero la del criterio exacto y, si no hay, la general ('*'); entre varias, la de vigencia más reciente.
 const resolver = async (db, formulario, componente, criterio, fecha) => {
-  const [r] = await db.query(`${SELECT} WHERE r.formulario = ? AND r.componente = ? AND r.activa = 1 AND r.vigencia_desde <= ? AND r.criterio IN (?, '*')
-    ORDER BY (r.criterio = '*'), r.vigencia_desde DESC LIMIT 1`, [formulario, componente, fecha, criterio ?? '*']);
+  const [r] = await db.query(`${SELECT} WHERE r.empresa_id = ? AND r.formulario = ? AND r.componente = ? AND r.activa = 1 AND r.vigencia_desde <= ? AND r.criterio IN (?, '*')
+    ORDER BY (r.criterio = '*'), r.vigencia_desde DESC LIMIT 1`, [await Sucursal.empresaId(), formulario, componente, fecha, criterio ?? '*']);
   return r[0] ?? null;
 };
 
@@ -97,14 +98,19 @@ const sembrar = async (db = pool, vigencia = fechaLocal()) => {
   for (const m of ['stock', 'compras', 'financiero', 'clientes', 'ventas_online']) modulos.set(m, await Modulos.estaInstalado(m));
   const funciones = new Set((await Funciones.estado(db)).funciones.filter((f) => f.activa).map((f) => f.id));
   let nuevas = 0;
+  const empresa = await Sucursal.empresaId();
+  const contar = async (formulario, componente, criterio) => Number((await db.query('SELECT COUNT(*) AS n FROM con_reglas WHERE empresa_id = ? AND formulario = ? AND componente = ? AND criterio = ?', [empresa, formulario, componente, criterio]))[0][0].n);
+  const general = async (formulario, componente) => (await db.query("SELECT * FROM con_reglas WHERE empresa_id = ? AND formulario = ? AND componente = ? AND criterio = '*' ORDER BY vigencia_desde LIMIT 1", [empresa, formulario, componente]))[0][0];
+  const agregar = async (formulario, componente, criterio, debe, haber) => {
+    await db.query('INSERT IGNORE INTO con_reglas (empresa_id, formulario, componente, criterio, cuenta_debe_id, cuenta_haber_id, vigencia_desde, activa, predeterminada, actualizada_ms) VALUES (?, ?, ?, ?, ?, ?, ?, 1, 1, ?)', [empresa, formulario, componente, criterio, debe, haber, vigencia, Date.now()]);
+    nuevas++;
+  };
   for (const f of Form.disponibles((m) => modulos.get(m), funciones)) {
     for (const c of f.componentes) {
-      const [[{ n }]] = await db.query("SELECT COUNT(*) AS n FROM con_reglas WHERE formulario = ? AND componente = ? AND criterio = '*'", [f.id, c.componente]);
-      if (Number(n)) continue;
+      if (await contar(f.id, c.componente, '*')) continue;
       const debe = await Cuentas.porClave(c.debe, db), haber = await Cuentas.porClave(c.haber, db);
       if (!debe || !haber || !debe.imputable || !haber.imputable) continue;
-      await db.query("INSERT IGNORE INTO con_reglas (formulario, componente, criterio, cuenta_debe_id, cuenta_haber_id, vigencia_desde, activa, predeterminada, actualizada_ms) VALUES (?, ?, '*', ?, ?, ?, 1, 1, ?)", [f.id, c.componente, debe.id, haber.id, vigencia, Date.now()]);
-      nuevas++;
+      await agregar(f.id, c.componente, '*', debe.id, haber.id);
     }
   }
   // Reglas por criterio: la modalidad de la venta elige la cuenta de ingreso y la forma de pago, la de cobro.
@@ -114,15 +120,13 @@ const sembrar = async (db = pool, vigencia = fechaLocal()) => {
   for (const [form, lado] of [['venta', 'debe'], ['venta_regularizada', 'debe'], ['nota_credito_venta', 'haber'], ['factura_de_remitos', 'debe']]) {
     if (!disp.has(form)) continue;
     for (const [componente, mapa, ladoCuenta] of [['ingreso', INGRESO, lado === 'debe' ? 'haber' : 'debe'], ['cobro', form === 'nota_credito_venta' ? { ...COBRO, vale: 'vales' } : COBRO, lado]]) {
-      const base = (await db.query("SELECT * FROM con_reglas WHERE formulario = ? AND componente = ? AND criterio = '*' ORDER BY vigencia_desde LIMIT 1", [form, componente]))[0][0];
+      const base = await general(form, componente);
       if (!base) continue;
       for (const [criterio, claveCuenta] of Object.entries(mapa)) {
-        const [[{ n }]] = await db.query('SELECT COUNT(*) AS n FROM con_reglas WHERE formulario = ? AND componente = ? AND criterio = ?', [form, componente, criterio]);
-        const cuenta = Number(n) ? null : await Cuentas.porClave(claveCuenta, db);
+        const cuenta = (await contar(form, componente, criterio)) ? null : await Cuentas.porClave(claveCuenta, db);
         if (!cuenta || !cuenta.imputable) continue;
         const debe = ladoCuenta === 'debe' ? cuenta.id : base.cuenta_debe_id, haber = ladoCuenta === 'haber' ? cuenta.id : base.cuenta_haber_id;
-        await db.query('INSERT IGNORE INTO con_reglas (formulario, componente, criterio, cuenta_debe_id, cuenta_haber_id, vigencia_desde, activa, predeterminada, actualizada_ms) VALUES (?, ?, ?, ?, ?, ?, 1, 1, ?)', [form, componente, criterio, debe, haber, vigencia, Date.now()]);
-        nuevas++;
+        await agregar(form, componente, criterio, debe, haber);
       }
     }
   }
@@ -135,24 +139,19 @@ const sembrar = async (db = pool, vigencia = fechaLocal()) => {
   ];
   for (const [form, comp, criterio, claveDebe, claveHaber] of POR_CRITERIO) {
     if (!disp.has(form)) continue;
-    const base = (await db.query("SELECT * FROM con_reglas WHERE formulario = ? AND componente = ? AND criterio = '*' ORDER BY vigencia_desde LIMIT 1", [form, comp]))[0][0];
-    if (!base) continue;
-    const [[{ n }]] = await db.query('SELECT COUNT(*) AS n FROM con_reglas WHERE formulario = ? AND componente = ? AND criterio = ?', [form, comp, criterio]);
-    if (Number(n)) continue;
+    const base = await general(form, comp);
+    if (!base || await contar(form, comp, criterio)) continue;
     const debe = claveDebe ? await Cuentas.porClave(claveDebe, db) : { id: base.cuenta_debe_id, imputable: 1 }, haber = claveHaber ? await Cuentas.porClave(claveHaber, db) : { id: base.cuenta_haber_id, imputable: 1 };
     if (!debe?.imputable || !haber?.imputable) continue;
-    await db.query('INSERT IGNORE INTO con_reglas (formulario, componente, criterio, cuenta_debe_id, cuenta_haber_id, vigencia_desde, activa, predeterminada, actualizada_ms) VALUES (?, ?, ?, ?, ?, ?, 1, 1, ?)', [form, comp, criterio, debe.id, haber.id, vigencia, Date.now()]);
-    nuevas++;
+    await agregar(form, comp, criterio, debe.id, haber.id);
   }
   // La gift card se cobra con la forma de pago de la venta que la vende.
   if (disp.has('emision_gift_card')) {
-    const base = (await db.query("SELECT * FROM con_reglas WHERE formulario = 'emision_gift_card' AND componente = 'emision' AND criterio = '*' ORDER BY vigencia_desde LIMIT 1"))[0][0];
+    const base = await general('emision_gift_card', 'emision');
     for (const criterio of ['tarjeta_debito', 'tarjeta_credito', 'transferencia', 'cobro_online']) {
-      const [[{ n }]] = await db.query("SELECT COUNT(*) AS n FROM con_reglas WHERE formulario = 'emision_gift_card' AND componente = 'emision' AND criterio = ?", [criterio]);
-      const banco = Number(n) || !base ? null : await Cuentas.porClave('bancos', db);
+      const banco = !base || await contar('emision_gift_card', 'emision', criterio) ? null : await Cuentas.porClave('bancos', db);
       if (!banco) continue;
-      await db.query("INSERT IGNORE INTO con_reglas (formulario, componente, criterio, cuenta_debe_id, cuenta_haber_id, vigencia_desde, activa, predeterminada, actualizada_ms) VALUES ('emision_gift_card', 'emision', ?, ?, ?, ?, 1, 1, ?)", [criterio, banco.id, base.cuenta_haber_id, vigencia, Date.now()]);
-      nuevas++;
+      await agregar('emision_gift_card', 'emision', criterio, banco.id, base.cuenta_haber_id);
     }
   }
   return { nuevas };

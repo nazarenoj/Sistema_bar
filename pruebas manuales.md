@@ -360,3 +360,13 @@ Con una sola sucursal las cuentas, los puntos, las compras y los costos tienen q
 - [ ] **Compras:** una factura nueva, una orden de pago (sigue el número), el Libro IVA de un mes cerrado y otro abierto.
 - [ ] **Pedidos y devoluciones a proveedor** anteriores siguen listados.
 - [ ] **Copia anterior:** restaurar una copia hecha antes de actualizar → termina bien y los saldos coinciden.
+
+## 14. Base única: Etapa 6, contabilidad (v116.0.0)
+
+Con una sola sucursal los libros tienen que dar lo mismo que antes.
+
+- [ ] **Actualización:** exportar el balance y el plan de cuentas, arrancar la versión nueva → dan lo mismo.
+- [ ] **Asientos:** una venta genera su asiento con el número siguiente; un asiento manual y su anulación.
+- [ ] **Pendientes y recurrentes** que estaban abiertos siguen ahí; imputar uno.
+- [ ] **Períodos:** cerrar el mes anterior y reabrirlo.
+- [ ] **Copia anterior:** restaurar una copia hecha antes de actualizar → termina bien y el balance coincide.

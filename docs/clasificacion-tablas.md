@@ -3,7 +3,7 @@
 Paso a un servidor y una base por cliente (ver `CLAUDE.md`). La lista que vale es
 `src/sucursales/tablas.js`; la prueba `test/sucursales_tablas.test.js` falla si aparece una tabla sin
 declarar. Hoy son 289. Están hechas la Etapa 0 (esta clasificación), la 1 (cimientos), la 2 (ventas y
-facturación), la 3 (stock), la 4 (financiero) y la 5 (clientes y compras).
+facturación), la 3 (stock), la 4 (financiero), la 5 (clientes y compras) y la 6 (contable).
 
 ## Criterios aplicados
 
@@ -71,6 +71,13 @@ Dados por aceptados al empezar la Etapa 1; los de stock, cajas y compras se pued
   períodos de IVA, numeración y configuración de Compras.
 - Tienen sucursal: recibos, movimientos de cuenta corriente, pedidos y devoluciones a proveedor y el vínculo de
   una factura con el ingreso a stock.
+
+## Qué dejó la Etapa 6
+
+- La contabilidad es de la empresa: configuración, plan de cuentas, ejercicios, períodos, reglas, modos, pendientes,
+  controles, reprocesos y movimientos previos al inicio.
+- Cada asiento, pendiente y modelo recurrente lleva además la sucursal. Las plantillas de exportación son del cliente.
+- Lo que los otros módulos informan a Contable (inventario, remitos, saldos) es de toda la empresa.
 
 ### Compartidas por todo el cliente
 
@@ -149,12 +156,13 @@ Dados por aceptados al empezar la Etapa 1; los de stock, cajas y compras se pued
 - `con_config`
 - `con_controles`
 - `con_cuentas`
-- `con_ejercicios` (con `con_adjuntos`, `con_asiento_lineas`, `con_asiento_origen`, `con_asientos`, `con_cierres`, `con_periodo_log`, `con_periodos`, `con_revaluaciones`)
+- `con_ejercicios` (con `con_cierres`)
 - `con_equivalencias_consol`
 - `con_modelos`
 - `con_modos`
 - `con_numeracion`
 - `con_pendientes`
+- `con_periodos` (con `con_adjuntos`, `con_asiento_lineas`, `con_asiento_origen`, `con_asientos`, `con_periodo_log`, `con_revaluaciones`)
 - `con_previos_inicio`
 - `con_reglas`
 - `con_reprocesos`

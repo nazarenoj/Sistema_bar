@@ -53,12 +53,13 @@ const registrar = async ({ lineas, leyenda } = {}, usuarioId, idSolicitud = null
   const conn = await pool.getConnection();
   try {
     await conn.beginTransaction();
-    const [[cfg]] = await conn.query('SELECT fecha_inicio, asiento_apertura_id FROM con_config WHERE id = 1 FOR UPDATE');
+    const { id: cfgId } = await Config.config(conn);
+    const [[cfg]] = await conn.query('SELECT fecha_inicio, asiento_apertura_id FROM con_config WHERE id = ? FOR UPDATE', [cfgId]);
     if (!cfg.fecha_inicio) throw invalida('Todavía no se inició la contabilidad.', 409, { codigo: 'SIN_INICIO' });
     if (cfg.asiento_apertura_id) throw invalida('Ya hay un asiento de apertura. Corregí con un asiento manual de ajuste.', 409, { codigo: 'APERTURA_REGISTRADA' }); // EX12
     const limpias = (lineas ?? []).map((l) => ({ cuenta_id: Number(l.cuenta_id), debe: Number(l.debe ?? 0), haber: Number(l.haber ?? 0), detalle: l.nota ?? l.detalle ?? null, importe_divisa: l.importe_divisa ?? null, cotizacion: l.cotizacion ?? null }));
     const a = await Asientos.crear(conn, { fecha: iso(cfg.fecha_inicio), tipo: 'apertura', leyenda: String(leyenda ?? 'Asiento de apertura').slice(0, 200), lineas: limpias, usuarioId, idSolicitud, exacto: true });
-    await conn.query('UPDATE con_config SET asiento_apertura_id = ? WHERE id = 1', [a.id]);
+    await conn.query('UPDATE con_config SET asiento_apertura_id = ? WHERE id = ?', [a.id, cfgId]);
     await conn.commit();
     return Asientos.vista(a.id);
   } catch (err) { await conn.rollback(); throw err; } finally { conn.release(); }

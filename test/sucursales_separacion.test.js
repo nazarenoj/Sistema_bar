@@ -9,7 +9,7 @@ const bcrypt = require('bcryptjs');
 Object.assign(process.env, { AFIP_CUIT: '20000000001', AFIP_PUNTO_VENTA: '1', AFIP_CONDICION_IVA_EMISOR: 'monotributista' });
 const { iniciarApp } = require('./ayudas');
 
-const TOPE = 263; // cantidad de rutas pendientes: bajarlo a medida que se verifican; nunca subirlo
+const TOPE = 197; // cantidad de rutas pendientes: bajarlo a medida que se verifican; nunca subirlo
 
 // Revisadas: o solo tocan datos del cliente entero, o filtran por la sucursal de la sesión.
 const VERIFICADAS = `
@@ -646,6 +646,72 @@ POST /api/recibos/:id/anular
 GET /api/recibos/:id/pdf
 POST /api/recibos/imputaciones/:id/desimputar
 POST /api/recibos/imputar/:cuentaId
+GET /api/contable/apertura
+POST /api/contable/apertura
+GET /api/contable/asientos
+POST /api/contable/asientos-manuales
+GET /api/contable/asientos/:id
+GET /api/contable/asientos/:id/adjuntos
+POST /api/contable/asientos/:id/adjuntos
+GET /api/contable/asientos/:id/adjuntos/:adjunto
+POST /api/contable/asientos/:id/anular
+GET /api/contable/asientos/:id/origen
+GET /api/contable/config
+PUT /api/contable/config
+POST /api/contable/config/iniciar
+GET /api/contable/controles
+GET /api/contable/controles/:id
+POST /api/contable/controles/ejecutar
+GET /api/contable/controles/historial
+GET /api/contable/cuentas
+POST /api/contable/cuentas
+DELETE /api/contable/cuentas/:id
+PUT /api/contable/cuentas/:id
+POST /api/contable/cuentas/:id/estado
+GET /api/contable/cuentas/exportar
+POST /api/contable/cuentas/importar
+GET /api/contable/ejercicios
+POST /api/contable/ejercicios
+POST /api/contable/ejercicios/:id/cerrar
+GET /api/contable/ejercicios/:id/cierre
+GET /api/contable/exportar/diario
+GET /api/contable/exportar/plan
+GET /api/contable/formularios
+GET /api/contable/libros/balance
+GET /api/contable/libros/diario
+GET /api/contable/libros/mayor
+GET /api/contable/modelos
+POST /api/contable/modelos
+DELETE /api/contable/modelos/:id
+PUT /api/contable/modelos/:id
+POST /api/contable/modelos/:id/generar
+POST /api/contable/modelos/recurrentes/generar
+GET /api/contable/modos
+PUT /api/contable/modos/:formulario
+GET /api/contable/movimientos-previos
+GET /api/contable/pendientes
+PUT /api/contable/pendientes/:id
+POST /api/contable/pendientes/:id/imputar
+POST /api/contable/pendientes/:id/reintentar
+GET /api/contable/periodos
+POST /api/contable/periodos/:id/cerrar
+GET /api/contable/periodos/:id/historial
+POST /api/contable/periodos/:id/reabrir
+POST /api/contable/plan/actualizar
+GET /api/contable/plantillas
+POST /api/contable/plantillas
+DELETE /api/contable/plantillas/:id
+PUT /api/contable/plantillas/:id
+GET /api/contable/reglas
+POST /api/contable/reglas
+DELETE /api/contable/reglas/:id
+PUT /api/contable/reglas/:id
+POST /api/contable/reglas/:id/estado
+POST /api/contable/reglas/predeterminadas
+POST /api/contable/reprocesar
+GET /api/contable/retencion
+GET /api/contable/revaluacion
+POST /api/contable/revaluacion
 `.trim().split('\n');
 
 const ARCHIVO = path.join(__dirname, 'sucursales_rutas_pendientes.txt');
@@ -2081,6 +2147,205 @@ test('clientes y compras: las fichas son de todos; cuentas, fidelización, compr
   for (const ruta of ['/api/compras/comprobantes', '/api/compras/ordenes-pago', '/api/compras/anticipos']) await bien(local('GET', ruta), 403);
   await bien(local('POST', '/api/cuentas-corrientes', { cliente_id: doble.id, limite_credito: 1 }), 403);
   Padron.consultar = consultar;
+});
+
+test('contable: cada empresa lleva su plan, sus períodos, sus reglas y sus libros; el asiento lleva la sucursal', async () => {
+  const { esperarMensajes } = require('./ayudas');
+  const M = require('../src/mensajeria/servicio');
+  const como = (token) => (metodo, ruta, body, headers) => api(metodo, ruta, { token, body, headers });
+  const bien = async (promesa, estado) => { const r = await promesa; assert.ok(estado ? r.status === estado : r.status < 300, `${r.status} ${JSON.stringify(r.json)}`); return r.json; };
+  const limpio = async (promesa, que) => assert.doesNotMatch(JSON.stringify(await bien(promesa)), /MARCA2/, que);
+  const hoy = new Date().toLocaleDateString('en-CA');
+  const mes = hoy.slice(0, 7);
+  let n = 0;
+  const clave = () => ({ 'X-ID-Solicitud': `con-sep-${++n}-abcdefgh` });
+  await pool.query("INSERT IGNORE INTO sucursales (id, empresa_id, codigo, nombre) VALUES (3, 2, 'SUC03', 'MARCA2 Norte')");
+  Sucursal.invalidar();
+  // La 2 y la 3 son del mismo CUIT; la 1, de otro.
+  const [en1, en2, en3] = [como(uno), como(dos), como((await login('admin', { sucursal_id: 3 })).json.token)];
+  const r = await en1('POST', '/api/modulos/contable/instalar', {});
+  assert.ok(r.status < 300 || r.status === 409, JSON.stringify(r.json));
+  await bien(en1('POST', '/api/funciones/cambiar', { activar: ['CON-CONTROLES-CRUZADOS', 'CON-REVALUACION', 'CON-EXPORT-PLANTILLAS', 'CON-ASIENTOS-RESUMIDOS'], motivo: 'prueba' }));
+
+  // ---- Inicio y configuración: una por empresa ----
+  await bien(en1('POST', '/api/contable/config/iniciar', { fecha_inicio: hoy, perfil: 'cafeteria' }));
+  assert.equal((await bien(en2('GET', '/api/contable/config'))).iniciada, false);
+  assert.equal((await bien(en2('GET', '/api/contable/cuentas'))).length, 0);
+  await bien(en2('POST', '/api/contable/config/iniciar', { fecha_inicio: hoy, perfil: 'cafeteria' }));
+  await bien(en2('PUT', '/api/contable/config', { retencion_anios: 7 }));
+  assert.deepEqual([(await bien(en1('GET', '/api/contable/config'))).retencion_anios, (await bien(en3('GET', '/api/contable/config'))).retencion_anios], [10, 7]);
+  for (const en of [en1, en3]) { await bien(en('GET', '/api/contable/retencion')); await bien(en('GET', '/api/contable/formularios')); await bien(en('POST', '/api/contable/plan/actualizar', {})); }
+
+  // ---- Plan de cuentas ----
+  const [c1, c2] = [await bien(en1('GET', '/api/contable/cuentas')), await bien(en3('GET', '/api/contable/cuentas'))];
+  assert.ok(c1.length > 20 && c2.length > 20);
+  assert.equal(c1.some((c) => c2.some((d) => d.id === c.id)), false);
+  const de = (lista, k) => lista.find((c) => c.clave === k).id;
+  const padre = c2.find((c) => !c.imputable && c.tipo === 'activo');
+  const propia = await bien(en2('POST', '/api/contable/cuentas', { codigo: '1.9', nombre: 'MARCA2 cuenta', tipo: 'activo', padre_id: padre.id }), 201);
+  await limpio(en1('GET', '/api/contable/cuentas'), 'cuentas');
+  await limpio(en1('GET', '/api/contable/cuentas/exportar'), 'plan exportado');
+  await bien(en1('PUT', `/api/contable/cuentas/${propia.id}`, { nombre: 'ajena' }), 404);
+  await bien(en1('POST', `/api/contable/cuentas/${propia.id}/estado`, { activa: false }), 404);
+  await bien(en1('DELETE', `/api/contable/cuentas/${propia.id}`), 404);
+  await bien(en1('POST', '/api/contable/cuentas', { codigo: '1.8', nombre: 'colgada de la otra', tipo: 'activo', padre_id: padre.id }), 404);
+  const mismo = await bien(en1('POST', '/api/contable/cuentas', { codigo: '1.9', nombre: 'el mismo código en esta', tipo: 'activo' }), 201);
+  await bien(en1('DELETE', `/api/contable/cuentas/${mismo.id}`));
+
+  // ---- Ejercicios y períodos ----
+  const [e1, e2] = [await bien(en1('GET', '/api/contable/ejercicios')), await bien(en2('GET', '/api/contable/ejercicios'))];
+  assert.equal(e1.length, 1);
+  assert.notEqual(e1[0].id, e2[0].id);
+  const p2 = (await bien(en3('GET', '/api/contable/periodos')))[0];
+  assert.equal((await bien(en1('GET', '/api/contable/periodos'))).some((p) => p.id === p2.id), false);
+  assert.deepEqual(await bien(en1('GET', `/api/contable/periodos?ejercicio_id=${e2[0].id}`)), []);
+  await bien(en1('POST', `/api/contable/periodos/${p2.id}/cerrar`, {}), 404);
+  await bien(en1('POST', `/api/contable/periodos/${p2.id}/reabrir`, { motivo: 'ajeno' }), 404);
+  await bien(en2('POST', '/api/contable/ejercicios', {}), 201);
+  assert.deepEqual([(await bien(en1('GET', '/api/contable/ejercicios'))).length, (await bien(en3('GET', '/api/contable/ejercicios'))).length], [1, 2]);
+  await bien(en1('GET', `/api/contable/ejercicios/${e2[0].id}/cierre`), 404);
+  await bien(en1('POST', `/api/contable/ejercicios/${e2[0].id}/cerrar`, {}, clave()), 404);
+  await bien(en3('GET', `/api/contable/ejercicios/${e2[0].id}/cierre`));
+
+  // ---- Asientos manuales y adjuntos ----
+  const lineas = (c, importe, extra = {}) => [{ cuenta_id: de(c, 'caja'), debe: importe, haber: 0, ...extra }, { cuenta_id: de(c, 'capital'), debe: 0, haber: importe }];
+  const a2 = await bien(en2('POST', '/api/contable/asientos-manuales', { fecha: hoy, leyenda: 'MARCA2 aporte', lineas: lineas(c2, 777) }, clave()));
+  assert.equal(a2.sucursal_id, 2);
+  await bien(en1('POST', '/api/contable/asientos-manuales', { fecha: hoy, leyenda: 'con cuentas ajenas', lineas: lineas(c2, 1) }, clave()), 404);
+  const a1 = await bien(en1('POST', '/api/contable/asientos-manuales', { fecha: hoy, leyenda: 'aporte propio', lineas: lineas(c1, 100) }, clave()));
+  assert.deepEqual([a1.sucursal_id, a1.numero], [1, 1]);
+  await limpio(en1('GET', '/api/contable/asientos'), 'asientos');
+  assert.match(JSON.stringify(await bien(en3('GET', '/api/contable/asientos'))), /MARCA2 aporte/);
+  const adj = await bien(en3('POST', `/api/contable/asientos/${a2.id}/adjuntos?nombre=MARCA2.png`, 'x', { 'Content-Type': 'image/png' }));
+  for (const sub of ['', '/adjuntos', `/adjuntos/${adj.id}`, '/origen']) await bien(en1('GET', `/api/contable/asientos/${a2.id}${sub}`), 404);
+  await bien(en1('GET', `/api/contable/asientos/${a1.id}/adjuntos/${adj.id}`), 404);
+  await bien(en1('POST', `/api/contable/asientos/${a2.id}/adjuntos?nombre=ajeno.png`, 'x', { 'Content-Type': 'image/png' }), 404);
+  await bien(en1('POST', `/api/contable/asientos/${a2.id}/anular`, { motivo: 'ajeno asiento' }, clave()), 404);
+  await bien(en3('GET', `/api/contable/asientos/${a2.id}`));
+  await bien(en3('GET', `/api/contable/asientos/${a2.id}/adjuntos`));
+  await bien(en3('GET', `/api/contable/asientos/${a2.id}/origen`));
+  const anulado = await bien(en3('POST', `/api/contable/asientos/${a2.id}/anular`, { motivo: 'se cargó mal' }, clave()));
+  assert.equal((await bien(en2('GET', `/api/contable/asientos/${anulado.contraasiento}`))).sucursal_id, 2, 'el contraasiento queda en la sucursal del original');
+
+  // ---- Reglas y modos ----
+  const reglas2 = await bien(en3('GET', '/api/contable/reglas'));
+  await bien(en2('POST', '/api/contable/reglas/predeterminadas', {}));
+  const mia = await bien(en2('POST', '/api/contable/reglas', { formulario: 'venta', componente: 'ingreso', criterio: 'MARCA2 modo', cuenta_debe_id: de(c2, 'caja'), cuenta_haber_id: de(c2, 'capital') }), 201);
+  await limpio(en1('GET', '/api/contable/reglas'), 'reglas');
+  assert.equal((await bien(en1('GET', '/api/contable/reglas'))).some((x) => reglas2.some((y) => y.id === x.id)), false);
+  await bien(en1('PUT', `/api/contable/reglas/${mia.id}`, { activa: false }), 404);
+  await bien(en1('POST', `/api/contable/reglas/${mia.id}/estado`, { activa: false }), 404);
+  await bien(en1('DELETE', `/api/contable/reglas/${mia.id}`), 404);
+  await bien(en1('POST', '/api/contable/reglas', { formulario: 'venta', componente: 'ingreso', criterio: 'delivery x', cuenta_debe_id: de(c2, 'caja'), cuenta_haber_id: de(c2, 'capital') }), 404);
+  await bien(en2('DELETE', `/api/contable/reglas/${mia.id}`));
+  await bien(en2('PUT', '/api/contable/modos/gasto', { modo: 'resumido' }));
+  const modo = async (en) => (await bien(en('GET', '/api/contable/modos'))).formularios.find((f) => f.formulario === 'gasto').modo;
+  assert.deepEqual([await modo(en1), await modo(en3)], ['individual', 'resumido']);
+
+  // ---- Asientos automáticos y pendientes: en la empresa y la sucursal que emiten ----
+  const sucursales = await Sucursal.todas();
+  const emitir = async (sucursalId, doc, categoria, medio = 'caja') => {
+    await Sucursal.dentroDe(sucursales.find((s) => s.id === sucursalId), async () => {
+      const cx = await pool.getConnection();
+      try { await M.publicar(cx, { origen: 'financiero', destino: 'contable', tipo: 'gasto_registrado', docTipo: 'gasto', docIdGlobal: doc, contenido: { fecha: hoy, gasto_id_global: doc, importe: 50, iva: 0, medio, categoria } }); } finally { cx.release(); }
+    });
+    await esperarMensajes(pool);
+    return (await pool.query('SELECT a.id, a.sucursal_id, p.empresa_id FROM con_asiento_origen o JOIN con_asientos a ON a.id = o.asiento_id JOIN con_periodos p ON p.id = a.periodo_id WHERE o.id_documento = ?', [doc]))[0][0];
+  };
+  const [g1, g2, g3] = [await emitir(1, 'SEP-G1', 'luz'), await emitir(2, 'SEP-G2', 'MARCA2 luz'), await emitir(3, 'SEP-G3', 'MARCA2 gas')];
+  assert.deepEqual([g1.empresa_id, g1.sucursal_id, g2.empresa_id, g2.sucursal_id, g3.sucursal_id], [1, 1, 2, 2, 3]);
+  assert.notEqual(g2.id, g3.id, 'el resumen del día es de cada sucursal');
+  assert.equal((await bien(en1('GET', `/api/contable/asientos/${g1.id}/origen`))).documentos.length, 1);
+  const rg = (await bien(en2('GET', '/api/contable/reglas?formulario=gasto'))).filter((x) => x.componente === 'gasto');
+  for (const x of rg) await bien(en2('POST', `/api/contable/reglas/${x.id}/estado`, { activa: false }));
+  assert.equal(await emitir(2, 'SEP-G4', 'MARCA2 sin regla'), undefined);
+  const [pend] = await bien(en3('GET', '/api/contable/pendientes'));
+  assert.equal(pend.id_documento, 'SEP-G4');
+  assert.deepEqual(await bien(en1('GET', '/api/contable/pendientes')), []);
+  await bien(en1('PUT', `/api/contable/pendientes/${pend.id}`, { plazo: hoy }), 404);
+  await bien(en1('POST', `/api/contable/pendientes/${pend.id}/reintentar`, {}), 404);
+  await bien(en1('POST', `/api/contable/pendientes/${pend.id}/imputar`, { lineas: lineas(c1, 50) }, clave()), 404);
+  await bien(en3('PUT', `/api/contable/pendientes/${pend.id}`, { plazo: hoy }));
+  await bien(en3('POST', `/api/contable/pendientes/${pend.id}/reintentar`, {}));
+  await esperarMensajes(pool);
+  const imputado = await bien(en3('POST', `/api/contable/pendientes/${pend.id}/imputar`, { lineas: lineas(c2, 50), leyenda: 'MARCA2 imputado' }, clave()));
+  assert.equal((await bien(en3('GET', `/api/contable/asientos/${imputado.asiento_id}`))).sucursal_id, 2, 'queda en la sucursal que emitió el movimiento');
+  await limpio(en1('POST', '/api/contable/reprocesar', {}), 'reprocesar');
+  await limpio(en1('GET', '/api/contable/movimientos-previos'), 'previos');
+  await bien(en3('POST', '/api/contable/reprocesar', { confirmar: true }));
+
+  // ---- Modelos y recurrentes ----
+  const modelo = await bien(en2('POST', '/api/contable/modelos', { nombre: 'MARCA2 alquiler', leyenda: 'MARCA2 alquiler', lineas: lineas(c2, 30), recurrente: true, dia_mes: Math.min(Number(hoy.slice(8)), 28), desde: `${mes}-01` }), 201);
+  await bien(en1('POST', '/api/contable/modelos', { nombre: 'ajeno', leyenda: 'x', lineas: lineas(c2, 1) }), 404);
+  assert.deepEqual(await bien(en1('GET', '/api/contable/modelos')), []);
+  await bien(en1('PUT', `/api/contable/modelos/${modelo.id}`, { nombre: 'ajeno', leyenda: 'x', lineas: lineas(c1, 1) }), 404);
+  await bien(en1('DELETE', `/api/contable/modelos/${modelo.id}`), 404);
+  await bien(en1('POST', `/api/contable/modelos/${modelo.id}/generar`, { fecha: hoy }, clave()), 404);
+  assert.deepEqual((await bien(en1('POST', '/api/contable/modelos/recurrentes/generar', {}))).generados, []);
+  await require('../src/contable/mantenimientoContable').vuelta();
+  const [[rec]] = await pool.query("SELECT sucursal_id FROM con_asientos WHERE tipo = 'recurrente'");
+  assert.equal(rec.sucursal_id, 2);
+  await bien(en3('PUT', `/api/contable/modelos/${modelo.id}`, { nombre: 'MARCA2 alquiler', leyenda: 'MARCA2 alquiler', lineas: lineas(c2, 31) }));
+  await bien(en3('POST', `/api/contable/modelos/${modelo.id}/generar`, { fecha: hoy }, clave()));
+  await bien(en3('POST', '/api/contable/modelos/recurrentes/generar', {}));
+  await bien(en3('DELETE', `/api/contable/modelos/${modelo.id}`));
+
+  // ---- Libros ----
+  for (const ruta of ['libros/diario', 'libros/balance', `libros/diario?ejercicio_id=${e1[0].id}`]) await limpio(en1('GET', `/api/contable/${ruta}`), ruta);
+  await bien(en1('GET', `/api/contable/libros/diario?ejercicio_id=${e2[0].id}`), 404);
+  await bien(en1('GET', `/api/contable/libros/mayor?cuenta_id=${de(c2, 'caja')}`), 404);
+  const b1 = await bien(en1('GET', '/api/contable/libros/balance'));
+  assert.deepEqual([b1.cuadra, b1.totales.debe], [true, 150]);
+  assert.match(JSON.stringify(await bien(en3('GET', '/api/contable/libros/diario'))), /MARCA2 imputado/);
+  assert.equal((await bien(en3('GET', `/api/contable/libros/mayor?cuenta_id=${de(c2, 'caja')}`))).movimientos.some((m) => m.leyenda === 'aporte propio'), false);
+
+  // ---- Plantillas (de todos) y exportación (de cada empresa) ----
+  const plantilla = await bien(en2('POST', '/api/contable/plantillas', { nombre: 'Estudio', columnas: ['fecha', 'cuenta', 'debe', 'haber'] }), 201);
+  assert.equal((await bien(en1('GET', '/api/contable/plantillas'))).length, 1);
+  for (const que of ['plan', 'diario']) {
+    const x = await en1('GET', `/api/contable/exportar/${que}?plantilla_id=${plantilla.id}&plantilla=${plantilla.id}`);
+    assert.doesNotMatch(JSON.stringify(x.json), /MARCA2/, que);
+  }
+  await bien(en1('PUT', `/api/contable/plantillas/${plantilla.id}`, { nombre: 'Estudio', columnas: ['fecha', 'cuenta'] }));
+  await bien(en1('DELETE', `/api/contable/plantillas/${plantilla.id}`));
+
+  // ---- Apertura, controles y revaluación ----
+  await bien(en1('GET', '/api/contable/apertura'));
+  await bien(en2('POST', '/api/contable/apertura', { lineas: lineas(c2, 10), leyenda: 'MARCA2 apertura' }, clave()));
+  assert.equal((await bien(en1('GET', '/api/contable/apertura'))).registrada, false);
+  assert.equal((await bien(en3('GET', '/api/contable/apertura'))).registrada, true);
+  await bien(en1('POST', '/api/contable/apertura', { lineas: lineas(c1, 10) }, clave()));
+  const control = await bien(en2('POST', '/api/contable/controles/ejecutar', {}));
+  assert.deepEqual(await bien(en1('GET', '/api/contable/controles/historial')), []);
+  assert.deepEqual((await bien(en1('GET', '/api/contable/controles'))).controles, []);
+  await bien(en1('GET', `/api/contable/controles/${control.id}`), 404);
+  await bien(en3('GET', `/api/contable/controles/${control.id}`));
+  const propio = await bien(en1('POST', '/api/contable/controles/ejecutar', {}));
+  const deudores = (x) => x.controles.find((c) => c.id === 'deudores')?.saldo_modulo;
+  assert.notEqual(deudores(propio), deudores(control), 'los saldos de los módulos son los de la empresa');
+  const usd = await bien(en2('POST', '/api/contable/cuentas', { codigo: '1.7', nombre: 'MARCA2 dólares', tipo: 'activo', padre_id: padre.id, moneda: 'USD' }), 201);
+  await bien(en2('POST', '/api/contable/asientos-manuales', { fecha: hoy, leyenda: 'MARCA2 dólares', lineas: [{ cuenta_id: usd.id, debe: 1000, haber: 0, importe_divisa: 1, cotizacion: 1000 }, { cuenta_id: de(c2, 'capital'), debe: 0, haber: 1000 }] }, clave()));
+  const cotizaciones = { USD: { comprador: 1200, vendedor: 1200 } };
+  const prop = await bien(en1('GET', `/api/contable/revaluacion?periodo=${mes}`));
+  assert.deepEqual([prop.lineas, prop.registrada], [[], false]);
+  await bien(en1('POST', '/api/contable/revaluacion', { periodo: mes, cotizaciones }, clave()), 409);
+  await bien(en2('POST', '/api/contable/revaluacion', { periodo: mes, cotizaciones }, clave()));
+
+  // ---- Cierre de período y reemplazo del plan: solo lo propio ----
+  const p1 = (await bien(en1('GET', '/api/contable/periodos')))[0];
+  await bien(en1('POST', `/api/contable/periodos/${p1.id}/cerrar`, { sinRevaluar: true, sin_revaluar: true }));
+  assert.deepEqual(await bien(en3('GET', `/api/contable/periodos/${p1.id}/historial`)), []);
+  assert.equal((await bien(en1('GET', `/api/contable/periodos/${p1.id}/historial`))).length, 1);
+  await bien(en1('POST', `/api/contable/periodos/${p1.id}/reabrir`, { motivo: 'faltaba un asiento' }));
+  assert.equal((await bien(en3('GET', '/api/contable/periodos'))).every((p) => p.estado === 'abierto'), true);
+  const antes = (await bien(en3('GET', '/api/contable/cuentas'))).length;
+  await bien(en1('POST', '/api/contable/cuentas/importar', { cuentas: [{ codigo: '1', nombre: 'x', tipo: 'activo' }] }), 409);
+  assert.equal((await bien(en3('GET', '/api/contable/cuentas'))).length, antes);
+
+  // Con el rol en una sola sucursal no se llega a la contabilidad, que es de la empresa.
+  await crearUsuario('conta3', { sucursal: [3, 'contador'] });
+  const local = como((await login('conta3')).json.token);
+  for (const ruta of ['config', 'cuentas', 'asientos', 'libros/diario', 'pendientes']) await bien(local('GET', `/api/contable/${ruta}`), 403);
 });
 
 test('una copia anterior a las sucursales no pisa la tabla nueva con el registro de consolidación', () => {

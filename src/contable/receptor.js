@@ -1,5 +1,6 @@
 const M = require('../mensajeria/servicio');
 const Config = require('./configService');
+const Sucursal = require('../sucursales/contexto');
 const { iso, fechaLocal } = require('./comun');
 
 // Contable como receptor de los eventos de los demás módulos (Contable RF03, RN18, RN28, RN30, EX11). Un movimiento con fecha anterior al inicio de la contabilidad (o recibido antes de
@@ -14,8 +15,8 @@ const fechaDe = (c) => iso(c.fecha ?? c.fecha_emision ?? c.fecha_venta ?? c.fech
 const gancho = { tomar: null };
 
 const registrarPrevio = async (conn, tipo, c, ctx, fecha) => {
-  await conn.query('INSERT IGNORE INTO con_previos_inicio (modulo, tipo_documento, id_documento, id_operacion, fecha, importe) VALUES (?, ?, ?, ?, ?, ?)',
-    [MODULO_DE[tipo] ?? 'otro', tipo, ctx.docIdGlobal ?? c.venta_id_global ?? '', ctx.idOperacion, fecha, c.total ?? c.importe ?? null]);
+  await conn.query('INSERT IGNORE INTO con_previos_inicio (empresa_id, modulo, tipo_documento, id_documento, id_operacion, fecha, importe) VALUES (?, ?, ?, ?, ?, ?, ?)',
+    [await Sucursal.empresaId(), MODULO_DE[tipo] ?? 'otro', tipo, ctx.docIdGlobal ?? c.venta_id_global ?? '', ctx.idOperacion, fecha, c.total ?? c.importe ?? null]);
   return { previo_al_inicio: true };
 };
 

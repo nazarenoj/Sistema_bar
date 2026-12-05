@@ -1,13 +1,14 @@
 const pool = require('../config/db');
+const Sucursal = require('../sucursales/contexto');
 const { consultar } = require('./consultaService');
-const { invalida } = require('./comun');
+const { invalida, DE_EMPRESA } = require('./comun');
 
 // Navegación al documento de origen (Contable RF07, RF13): desde un asiento, el documento del módulo que lo generó. Si el módulo no responde, el origen se muestra «no disponible» y el asiento
 // sigue consultable. Un asiento resumido lista todos sus documentos.
 const MODULOS_DE_ORIGEN = new Set(['ventas', 'compras', 'financiero', 'stock', 'clientes']);
 
 const deAsiento = async (asientoId) => {
-  const [[a]] = await pool.query('SELECT id, numero, tipo FROM con_asientos WHERE id = ?', [asientoId]);
+  const [[a]] = await pool.query(`SELECT a.id, a.numero, a.tipo FROM con_asientos a WHERE a.id = ? AND ${DE_EMPRESA()}`, [asientoId, await Sucursal.empresaId()]);
   if (!a) throw invalida('Asiento no encontrado.', 404);
   const [origenes] = await pool.query('SELECT modulo, tipo_documento, id_documento, relacionado, importe FROM con_asiento_origen WHERE asiento_id = ? ORDER BY id LIMIT 200', [asientoId]);
   const documentos = [];

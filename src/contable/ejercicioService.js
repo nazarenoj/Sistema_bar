@@ -1,4 +1,6 @@
 const pool = require('../config/db');
+const Sucursal = require('../sucursales/contexto');
+const Config = require('./configService');
 const Asientos = require('./asientoService');
 const Periodos = require('./periodoService');
 const Cuentas = require('./cuentaService');
@@ -10,20 +12,20 @@ const { invalida, r2, iso, cts } = require('./comun');
 // el asiento de refundición de resultados, el de cierre patrimonial y el de apertura del ejercicio siguiente; después el ejercicio solo se consulta.
 const faltantes = async (ej) => {
   const [abiertos] = await pool.query("SELECT anio, mes FROM con_periodos WHERE ejercicio_id = ? AND estado = 'abierto' ORDER BY anio, mes", [ej.id]);
-  const [[{ n }]] = await pool.query("SELECT COUNT(*) AS n FROM con_pendientes WHERE estado = 'abierto'");
+  const [[{ n }]] = await pool.query("SELECT COUNT(*) AS n FROM con_pendientes WHERE empresa_id = ? AND estado = 'abierto'", [ej.empresa_id]);
   const balance = await Libros.balance({ desde: iso(ej.desde), hasta: iso(ej.hasta) });
-  const [[cfg]] = await pool.query('SELECT bloquear_cierre_controles AS b FROM con_config WHERE id = 1');
-  const ultimo = cfg.b ? await Controles.ultimo() : null;
+  const bloquea = !!(await Config.config()).bloquear_cierre_controles;
+  const ultimo = bloquea ? await Controles.ultimo() : null;
   const out = {};
   if (abiertos.length) out.periodos_abiertos = abiertos.map((p) => `${p.anio}-${String(p.mes).padStart(2, '0')}`);
   if (Number(n)) out.pendientes_de_imputar = Number(n);
   if (!balance.cuadra) out.balance_descuadrado = true;
-  if (cfg.b && (!ultimo || ultimo.con_diferencias > 0)) out.controles_con_diferencias = true;
+  if (bloquea && (!ultimo || ultimo.con_diferencias > 0)) out.controles_con_diferencias = true;
   return out;
 };
 
 const ejercicio = async (id) => {
-  const [[e]] = await pool.query('SELECT * FROM con_ejercicios WHERE id = ?', [id]);
+  const [[e]] = await pool.query('SELECT * FROM con_ejercicios WHERE id = ? AND empresa_id = ?', [id, await Sucursal.empresaId()]);
   if (!e) throw invalida('Ejercicio no encontrado.', 404);
   return e;
 };
@@ -37,7 +39,7 @@ const validar = async (id) => {
 
 const saldosAl = async (db, hasta, desde = null) => {
   const [filas] = await db.query(`SELECT c.id, c.codigo, c.nombre, c.tipo, c.clave, COALESCE(SUM(l.debe), 0) AS d, COALESCE(SUM(l.haber), 0) AS h
-    FROM con_asiento_lineas l JOIN con_asientos a ON a.id = l.asiento_id JOIN con_cuentas c ON c.id = l.cuenta_id WHERE a.fecha <= ? ${desde ? 'AND a.fecha >= ?' : ''} GROUP BY c.id, c.codigo, c.nombre, c.tipo, c.clave`, desde ? [hasta, desde] : [hasta]);
+    FROM con_asiento_lineas l JOIN con_asientos a ON a.id = l.asiento_id JOIN con_cuentas c ON c.id = l.cuenta_id WHERE c.empresa_id = ? AND a.fecha <= ? ${desde ? 'AND a.fecha >= ?' : ''} GROUP BY c.id, c.codigo, c.nombre, c.tipo, c.clave`, [await Sucursal.empresaId(), hasta, ...(desde ? [desde] : [])]);
   return filas.map((f) => ({ ...f, neto: r2(Number(f.d) - Number(f.h)) })).filter((f) => f.neto !== 0);
 };
 
@@ -67,7 +69,7 @@ const cerrar = async (id, usuarioId, idSolicitud = null) => {
     const cierre = saldos.length ? await Asientos.crear(conn, { ...opciones, tipo: 'cierre', leyenda: `Cierre patrimonial del ejercicio ${desde} a ${hasta}`,
       lineas: saldos.map((s) => ({ cuenta_id: s.id, debe: s.neto < 0 ? -s.neto : 0, haber: s.neto > 0 ? s.neto : 0 })) }) : null;
     // 3. Apertura del ejercicio siguiente: los mismos saldos, con el resultado pasado a «Resultados acumulados».
-    const [[existente]] = await conn.query('SELECT * FROM con_ejercicios WHERE desde > ? ORDER BY desde LIMIT 1', [hasta]);
+    const [[existente]] = await conn.query('SELECT * FROM con_ejercicios WHERE empresa_id = ? AND desde > ? ORDER BY desde LIMIT 1', [e.empresa_id, hasta]);
     const siguiente = existente ? { id: existente.id, desde: iso(existente.desde), hasta: iso(existente.hasta) } : await Periodos.crearEjercicio({}, conn);
     let apertura = null;
     if (saldos.length) {

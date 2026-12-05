@@ -29,7 +29,7 @@ const EMPRESA = lista(`
   fin_cuentas fin_config fin_cheques fin_operaciones_divisa fin_vencimientos_externos
   fin_plataforma_comisiones fin_plataforma_liquidaciones
   con_config con_controles con_cuentas con_ejercicios con_equivalencias_consol con_modelos con_modos con_numeracion
-  con_pendientes con_previos_inicio con_reglas con_reprocesos
+  con_pendientes con_periodos con_previos_inicio con_reglas con_reprocesos
   onl_tienda onl_publicados onl_ajustes_categoria onl_carritos onl_clientes onl_cupones onl_paginas onl_pagos
   onl_reintegros onl_sync onl_visitantes onl_visitas
 `);
@@ -92,7 +92,7 @@ const HIJAS = {
   fin_liquidaciones: 'fin_cuentas', fin_liquidacion_cupones: 'fin_liquidaciones', fin_conciliaciones: 'fin_cuentas',
   fin_extracto_lineas: 'fin_cuentas', fin_conciliacion_vinculos: 'fin_extracto_lineas',
   // Contable
-  con_periodos: 'con_ejercicios', con_cierres: 'con_ejercicios', con_periodo_log: 'con_periodos', con_asientos: 'con_periodos',
+  con_cierres: 'con_ejercicios', con_periodo_log: 'con_periodos', con_asientos: 'con_periodos',
   con_revaluaciones: 'con_periodos', con_asiento_lineas: 'con_asientos', con_asiento_origen: 'con_asientos', con_adjuntos: 'con_asientos',
   // Tienda online
   onl_ajustes: 'onl_pedidos', onl_arrepentimientos: 'onl_pedidos', onl_cobros: 'onl_pedidos', onl_comprobantes: 'onl_pedidos',

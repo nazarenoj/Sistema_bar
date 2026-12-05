@@ -1,4 +1,5 @@
 const pool = require('../config/db');
+const Sucursal = require('../sucursales/contexto');
 const M = require('../mensajeria/servicio');
 const Reglas = require('./reglaService');
 const Asientos = require('./asientoService');
@@ -9,7 +10,7 @@ const Pendientes = require('./pendienteService');
 const { consultar } = require('./consultaService');
 const Notificacion = require('../models/notificacionModel');
 const { gancho } = require('./receptor');
-const { invalida, r2, cts, iso, fechaLocal } = require('./comun');
+const { invalida, r2, cts, iso, fechaLocal, DE_EMPRESA } = require('./comun');
 
 // Asientos automáticos (Contable RF04, RN11, RN28, RN29, RN34, RF26). Cada evento de un módulo se traduce, con las reglas de imputación vigentes a la fecha del documento, en un asiento
 // individual o en las líneas de un asiento resumido del día. Es idempotente por ID_Operacion y nunca modifica el documento de origen.
@@ -90,7 +91,7 @@ registrar('venta_devuelta', { formulario: 'nota_credito_venta', modulo: 'ventas'
 // ---- Modo de generación ----
 
 const modoDe = async (db, formulario) => {
-  const [[m]] = await db.query('SELECT modo FROM con_modos WHERE formulario = ?', [formulario]);
+  const [[m]] = await db.query('SELECT modo FROM con_modos WHERE empresa_id = ? AND formulario = ?', [await Sucursal.empresaId(), formulario]);
   if (!m || m.modo !== 'resumido') return 'individual';
   return (await Funciones.estaActiva('CON-ASIENTOS-RESUMIDOS', db)) ? 'resumido' : 'individual'; // desactivada, todo pasa a individual (RF04)
 };
@@ -131,7 +132,7 @@ const aplicar = async (conn, tipo, c, ctx, fecha) => {
     const { periodo, desplazado } = await Periodos.periodoPara(conn, fecha);
     const dia = desplazado ? `${periodo.anio}-${String(periodo.mes).padStart(2, '0')}-01` : fecha;
     const clave = `${formulario}:${dia}`;
-    const [[existente]] = await conn.query("SELECT id, numero FROM con_asientos WHERE resumen_clave = ? AND estado = 'registrado' ORDER BY id LIMIT 1 FOR UPDATE", [clave]);
+    const [[existente]] = await conn.query("SELECT id, numero FROM con_asientos WHERE sucursal_id = ? AND resumen_clave = ? AND estado = 'registrado' ORDER BY id LIMIT 1 FOR UPDATE", [await Sucursal.id(), clave]); // un resumen por día y sucursal
     if (existente) {
       await Asientos.sumarLineas(conn, existente.id, lineas);
       await Asientos.agregarOrigen(conn, existente.id, origen);
@@ -170,7 +171,7 @@ gancho.tomar = async (conn, tipo, c, ctx, fecha) => {
 
 // Regenera los asientos automáticos de los períodos abiertos con las reglas vigentes. Sin `confirmar` solo muestra la vista previa de las diferencias; los períodos cerrados se excluyen (EX08).
 const reprocesar = async ({ desde, hasta, confirmar = false } = {}, usuarioId = null) => {
-  const w = ["a.tipo = 'automatico'", "a.estado = 'registrado'"], p = [];
+  const w = [DE_EMPRESA(), "a.tipo = 'automatico'", "a.estado = 'registrado'"], p = [await Sucursal.empresaId()];
   if (desde) { w.push('a.fecha >= ?'); p.push(desde); }
   if (hasta) { w.push('a.fecha <= ?'); p.push(hasta); }
   const [asientos] = await pool.query(`SELECT a.id, a.numero, a.fecha, a.leyenda, a.resumen_clave, per.estado AS periodo_estado, per.anio, per.mes FROM con_asientos a JOIN con_periodos per ON per.id = a.periodo_id WHERE ${w.join(' AND ')} ORDER BY a.id`, p);
@@ -206,7 +207,7 @@ const reprocesar = async ({ desde, hasta, confirmar = false } = {}, usuarioId = 
       }
     }
     if (confirmar) {
-      await conn.query('INSERT INTO con_reprocesos (ms, usuario_id, desde, hasta, asientos, excluidos) VALUES (?, ?, ?, ?, ?, ?)', [Date.now(), usuarioId, desde ?? null, hasta ?? null, cambios.length, excluidos.join(',') || null]);
+      await conn.query('INSERT INTO con_reprocesos (empresa_id, ms, usuario_id, desde, hasta, asientos, excluidos) VALUES (?, ?, ?, ?, ?, ?, ?)', [await Sucursal.empresaId(), Date.now(), usuarioId, desde ?? null, hasta ?? null, cambios.length, excluidos.join(',') || null]);
       await conn.commit();
     } else await conn.rollback();
   } catch (err) { await conn.rollback(); throw err; } finally { conn.release(); }
@@ -214,7 +215,7 @@ const reprocesar = async ({ desde, hasta, confirmar = false } = {}, usuarioId = 
 };
 
 const modos = async () => {
-  const [filas] = await pool.query('SELECT formulario, modo FROM con_modos');
+  const [filas] = await pool.query('SELECT formulario, modo FROM con_modos WHERE empresa_id = ?', [await Sucursal.empresaId()]);
   const m = new Map(filas.map((f) => [f.formulario, f.modo]));
   const activa = await Funciones.estaActiva('CON-ASIENTOS-RESUMIDOS');
   return { resumidos_activos: activa, formularios: [...new Set(Object.values(EVENTOS).map((e) => e.formulario))].map((id) => ({ formulario: id, nombre: nombreForm(id), modo: m.get(id) ?? 'individual' })) };
@@ -223,7 +224,7 @@ const fijarModo = async (formulario, modo) => {
   if (!Form.porId(formulario)) throw invalida('Formulario desconocido.', 404);
   if (!['individual', 'resumido'].includes(modo)) throw invalida('El modo es individual o resumido.');
   if (modo === 'resumido' && !(await Funciones.estaActiva('CON-ASIENTOS-RESUMIDOS'))) throw invalida('La función CON-ASIENTOS-RESUMIDOS está desactivada.', 409, { codigo: 'FUNCION_DESACTIVADA' });
-  await pool.query('INSERT INTO con_modos (formulario, modo) VALUES (?, ?) ON DUPLICATE KEY UPDATE modo = VALUES(modo)', [formulario, modo]);
+  await pool.query('INSERT INTO con_modos (empresa_id, formulario, modo) VALUES (?, ?, ?) ON DUPLICATE KEY UPDATE modo = VALUES(modo)', [await Sucursal.empresaId(), formulario, modo]);
   return modos();
 };
 
