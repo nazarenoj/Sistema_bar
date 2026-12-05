@@ -18,7 +18,7 @@ export const PERMISO_VISTA = {
   copias: 'usuarios.copias.gestionar',
   correo: 'usuarios.correo.gestionar',
   padron: 'ventas.cuenta.cobrar',
-  consolidacion: ['usuarios.gestionar', 'usuarios.consolidacion.ver'],
+  sucursales: 'usuarios.gestionar',
   reservas: 'ventas.pedidos.operar',
   comisiones: 'ventas.catalogo.ver',
   carta: 'ventas.catalogo.ver',

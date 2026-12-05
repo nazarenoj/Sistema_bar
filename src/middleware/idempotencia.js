@@ -42,7 +42,9 @@ const canonico = (v) => (v && typeof v === 'object'
 // La autorización de supervisor no es parte de la operación: reintentar con otro supervisor sigue siendo lo mismo.
 const huellaDe = (req, tipo) => {
   const { autorizacion, ...cuerpo } = req.body || {}; // eslint-disable-line no-unused-vars
-  return crypto.createHash('sha256').update(tipo + JSON.stringify(canonico(cuerpo))).digest('hex');
+  // La misma clave desde otra sucursal no es un reintento. La 1 no entra en la huella para que lo guardado antes siga valiendo.
+  const sucursal = req.usuario?.sucursal_id > 1 ? `@${req.usuario.sucursal_id}` : '';
+  return crypto.createHash('sha256').update(tipo + sucursal + JSON.stringify(canonico(cuerpo))).digest('hex');
 };
 
 const NO_SE_GUARDA = (status) => status >= 500 || [401, 403, 423, 429].includes(status);
@@ -117,7 +119,8 @@ const middleware = async (req, res, next) => {
 // Estado de una solicitud por su clave: lo que consulta el origen antes de reenviar (RN71, EX47).
 const estado = async (req, res) => {
   try {
-    const [[s]] = await pool.query('SELECT estado, status_http, resultado FROM solicitudes_procesadas WHERE id_solicitud = ?', [req.params.id]);
+    // Solo las propias: el resultado guardado puede traer datos de otra sucursal.
+    const [[s]] = await pool.query('SELECT estado, status_http, resultado FROM solicitudes_procesadas WHERE id_solicitud = ? AND user_id <=> ?', [req.params.id, req.usuario.sub]);
     if (!s) return res.json({ estado: 'desconocida' });
     res.json({ estado: s.estado, status: s.status_http, resultado: s.resultado ? JSON.parse(s.resultado) : null });
   } catch (err) {

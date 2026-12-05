@@ -8,7 +8,7 @@ Lo ejecuta quien administra el servidor. Requiere el sistema en la versión 110.
 | Clave | Para qué sirve | Si se filtra |
 |---|---|---|
 | `JWT_SECRET` | Firma las sesiones del sistema y de las cuentas de la tienda online | Se pueden fabricar ingresos de clientes de la tienda y tomar sesiones abiertas del sistema |
-| `CODIGO_PEPPER` | PIN y tarjetas, contraseña del correo, firma de consolidación, cadena de auditoría | Con la base: se adivinan los PIN, se lee la contraseña del correo, se pueden falsificar paquetes de sucursales y, con permiso de escritura, reescribir la auditoría |
+| `CODIGO_PEPPER` | PIN y tarjetas, contraseña del correo, cadena de auditoría | Con la base: se adivinan los PIN, se lee la contraseña del correo y, con permiso de escritura, reescribir la auditoría |
 
 Si `CODIGO_PEPPER` no está definido, `JWT_SECRET` cumple las dos funciones.
 
@@ -72,7 +72,6 @@ En todas las instancias de `instancias.json`:
 
 - borra todos los PIN y códigos de tarjeta;
 - vuelve a cifrar la contraseña del correo con la clave nueva;
-- genera una clave de firma de consolidación nueva en las sucursales;
 - agrega a la auditoría el evento `rotar_claves`, que sella el historial con la clave nueva.
 
 ### Si el comando falla

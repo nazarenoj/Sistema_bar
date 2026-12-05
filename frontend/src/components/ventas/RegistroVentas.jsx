@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback } from 'react'
 import * as api from '../../api'
 import DataTable from '../layout/DataTable'
+import FiltroSucursal from '../layout/FiltroSucursal'
 import Modal, { Campo, Tarjeta } from '../layout/Modal'
 import Spinner from '../Spinner'
 import FiltrosVentas from './FiltrosVentas'
@@ -86,6 +87,7 @@ export default function RegistroVentas({ addToast, usuario }) {
   const set = (k) => (e) => setFiltros(f => ({ ...f, [k]: e.target.value }))
 
   const columnas = [
+    ...(aplicados.sucursal ? [{ key: 'sucursal', titulo: 'Sucursal' }] : []),
     { key: 'created_at', titulo: 'Fecha', render: v => fecha(v.created_at) },
     { key: 'numero_mesa', titulo: 'Mesa', render: v => `Mesa ${v.numero_mesa}` },
     { key: 'comprobante', titulo: 'Comprobante', valor: textoComprobante, render: textoComprobante },
@@ -98,6 +100,7 @@ export default function RegistroVentas({ addToast, usuario }) {
   return (
     <div>
       <form onSubmit={buscar} className="grid grid-cols-2 md:grid-cols-6 gap-3 items-end mb-4">
+        <FiltroSucursal usuario={usuario} value={filtros.sucursal} onChange={v => setFiltros(f => ({ ...f, sucursal: v }))} />
         <Campo etiqueta="Desde"><input type="date" value={filtros.desde} onChange={set('desde')} className="campo w-full" /></Campo>
         <Campo etiqueta="Hasta"><input type="date" value={filtros.hasta} onChange={set('hasta')} className="campo w-full" /></Campo>
         <Campo etiqueta="Estado">
@@ -133,7 +136,9 @@ export default function RegistroVentas({ addToast, usuario }) {
         <>
           <DataTable
             filas={(datos?.ventas ?? []).map(v => ({ ...v, id: v.id_global }))} columnas={columnas} vacio="No hay ventas con esos filtros."
-            acciones={v => <button onClick={() => abrir(v)} className="btn btn-azul btn-chico">Ver</button>}
+            acciones={v => (!aplicados.sucursal || v.sucursal_id === usuario?.sucursal?.id
+              ? <button onClick={() => abrir(v)} className="btn btn-azul btn-chico">Ver</button>
+              : <span className="text-xs text-stone-400">Se ve entrando a {v.sucursal}</span>)}
           />
           {datos && datos.total_paginas > 1 && (
             <div className="flex items-center justify-center gap-3 mt-3 text-sm text-stone-600">

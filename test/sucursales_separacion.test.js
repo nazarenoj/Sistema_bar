@@ -1,5 +1,4 @@
-// Protección contra mezclar sucursales: dos sucursales de dos CUIT con datos marcados. Toda ruta está verificada acá o anotada como
-// pendiente en sucursales_rutas_pendientes.txt, y esa lista solo puede achicarse. Mientras no esté vacía, la aplicación no crea sucursales.
+// Protección contra mezclar sucursales: dos sucursales de dos CUIT con datos marcados. Toda ruta tiene que estar verificada acá.
 const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
@@ -8,8 +7,6 @@ const bcrypt = require('bcryptjs');
 // La instancia es el CUIT de la empresa 1, con el punto de venta 1 para su sucursal 1.
 Object.assign(process.env, { AFIP_CUIT: '20000000001', AFIP_PUNTO_VENTA: '1', AFIP_CONDICION_IVA_EMISOR: 'monotributista' });
 const { iniciarApp } = require('./ayudas');
-
-const TOPE = 81; // cantidad de rutas pendientes: bajarlo a medida que se verifican; nunca subirlo
 
 // Revisadas: o solo tocan datos del cliente entero, o filtran por la sucursal de la sesión.
 const VERIFICADAS = `
@@ -828,10 +825,69 @@ POST /tienda/:codigo/reservas/encargos
 POST /tienda/:codigo/reservas/mesa
 POST /tienda/:codigo/reservas/turnos/:id
 POST /tienda/:codigo/webhooks/mercadopago
+GET /api/2fa
+POST /api/2fa/confirmar
+POST /api/2fa/iniciar
+GET /api/2fa/roles
+PUT /api/2fa/roles
+DELETE /api/2fa/usuarios/:id
+GET /api/comprobantes-terceros
+GET /api/comprobantes-terceros/:id
+POST /api/comprobantes-terceros/:id/cuit
+POST /api/comprobantes-terceros/:id/vincular
+POST /api/comprobantes-terceros/anular
+POST /api/comprobantes-terceros/normalizar
+POST /api/comprobantes-terceros/reservar
+POST /api/comprobantes-terceros/vincular-remito
+GET /api/copias
+POST /api/copias
+GET /api/copias/:id/descargar
+GET /api/copias/:id/detalle
+POST /api/copias/:id/restaurar
+PUT /api/copias/:id/retener
+POST /api/copias/:id/verificar
+POST /api/copias/configuracion
+GET /api/copias/destino
+PUT /api/copias/destino
+POST /api/copias/destino/enviar
+GET /api/copias/programacion
+PUT /api/copias/programacion
+GET /api/correo
+PUT /api/correo
+PUT /api/correo/activo
+GET /api/correo/cola
+POST /api/correo/cola/:id/reintentar
+POST /api/correo/enviar
+POST /api/correo/probar
+GET /api/funciones
+POST /api/funciones/cambiar
+GET /api/funciones/historial
+POST /api/funciones/perfil
+POST /api/integracion/conciliar
+POST /api/integracion/reenviar
+GET /api/lectura-comprobantes/configuracion
+PUT /api/lectura-comprobantes/configuracion
+POST /api/lectura-comprobantes/leer
+POST /api/lectura-comprobantes/qr
+GET /api/modulos
+GET /api/modulos/:codigo/desinstalacion
+POST /api/modulos/:codigo/desinstalacion/cancelar
+POST /api/modulos/:codigo/desinstalacion/completar
+POST /api/modulos/:codigo/desinstalar
+POST /api/modulos/:codigo/instalar
+GET /api/padron/:cuit
+GET /api/solicitudes/:id
+GET /api/tablero
+PUT /api/tablero
+GET /api/tablero/indicadores
+GET /api/empresas
+POST /api/empresas
+PUT /api/empresas/:id
+GET /api/sucursales
+POST /api/sucursales
+PUT /api/sucursales/:id
 `.trim().split('\n');
 
-const ARCHIVO = path.join(__dirname, 'sucursales_rutas_pendientes.txt');
-const pendientes = () => fs.readFileSync(ARCHIVO, 'utf8').split(/\r?\n/).filter(Boolean);
 
 // Todas las rutas que atiende la aplicación (Express 4).
 const rutasDe = (stack, base = '') => stack.flatMap((capa) => {
@@ -887,21 +943,10 @@ before(async () => {
 });
 after(async () => { await cerrar(); });
 
-test('toda ruta está verificada o anotada como pendiente, y las pendientes solo se achican', () => {
+test('toda ruta está verificada contra dos sucursales', () => {
   const todas = [...new Set(rutasDe(require('../src/server')._router.stack))];
-  const lista = pendientes();
-  assert.deepEqual(todas.filter((r) => !VERIFICADAS.includes(r) && !lista.includes(r)), [], 'rutas nuevas: verificarlas contra dos sucursales y sumarlas a VERIFICADAS');
-  assert.deepEqual([...VERIFICADAS, ...lista].filter((r) => !todas.includes(r)), [], 'rutas anotadas que ya no existen');
-  assert.deepEqual(lista.filter((r) => VERIFICADAS.includes(r)), []);
-  assert.ok(lista.length <= TOPE, `hay ${lista.length} pendientes y el tope es ${TOPE}`);
-});
-
-test('mientras queden rutas pendientes, la aplicación no crea sucursales', () => {
-  if (!pendientes().length) return;
-  const src = path.join(__dirname, '..', 'src');
-  const crean = fs.readdirSync(src, { recursive: true }).filter((f) => f.endsWith('.js'))
-    .flatMap((f) => fs.readFileSync(path.join(src, f), 'utf8').match(/INSERT (IGNORE )?INTO sucursales\b[^'`"]*/g) ?? []);
-  assert.deepEqual(crean.map((s) => s.trim()), ['INSERT IGNORE INTO sucursales (id, empresa_id) VALUES (1, 1)']); // la que repone una copia vieja
+  assert.deepEqual(todas.filter((r) => !VERIFICADAS.includes(r)), [], 'rutas nuevas: verificarlas contra dos sucursales y sumarlas a VERIFICADAS');
+  assert.deepEqual(VERIFICADAS.filter((r) => !todas.includes(r)), [], 'rutas anotadas que ya no existen');
 });
 
 test('lo de la otra sucursal no aparece ni se puede leer o tocar por número', async () => {
@@ -1030,6 +1075,20 @@ test('todo alta en una tabla con sucursal la indica', async () => {
     }
   }
   assert.deepEqual(sin, ['modulos/desinstalacion.js bandeja_pendientes']); // pendiente del cliente entero, sin sucursal a propósito
+});
+
+test('todo alta en una tabla con empresa la indica', async () => {
+  const [filas] = await pool.query("SELECT table_name AS t FROM information_schema.columns WHERE table_schema = DATABASE() AND column_name = 'empresa_id'");
+  const tablas = filas.map((f) => f.t).filter((t) => t !== 'sucursales').join('|');
+  const sin = [];
+  const src = path.join(__dirname, '..', 'src');
+  for (const f of fs.readdirSync(src, { recursive: true }).filter((x) => x.endsWith('.js'))) {
+    const texto = fs.readFileSync(path.join(src, f), 'utf8');
+    for (const m of texto.matchAll(new RegExp(String.raw`INSERT\s+(?:IGNORE\s+)?INTO\s+(${tablas})\b\s*(\([^)]*\))?`, 'g'))) {
+      if (!m[2]?.includes('empresa_id')) sin.push(`${f.split(path.sep).join('/')} ${m[1]}`);
+    }
+  }
+  assert.deepEqual(sin, []);
 });
 
 test('salón: salones, mesas, sillas y estructuras de otra sucursal no se ven ni se tocan', async () => {
@@ -2753,4 +2812,154 @@ test('una copia anterior a las sucursales no pisa la tabla nueva con el registro
   const filas = [{ id: 7 }];
   assert.deepEqual(adaptar({ sucursales: filas, users: [] }, '118'), { consolidacion_sucursales: filas, users: [] });
   assert.deepEqual(adaptar({ sucursales: filas }, '119'), { sucursales: filas });
+});
+
+test('lo del cliente entero: administrarlo pide el rol en todas las sucursales; tablero y solicitudes guardadas son de cada una', async () => {
+  const Funciones = require('../src/funciones/servicio');
+  for (const f of ['USU-2FA', 'USU-CORREO', 'USU-TABLERO']) {
+    const r = await api('POST', '/api/funciones/cambiar', { token: uno, body: { activar: [f] } });
+    assert.ok(r.status === 200 || await Funciones.estaActiva(f), `${f}: ${JSON.stringify(r.json)}`);
+  }
+  await crearUsuario('jefe2', { sucursal: [2, 'encargado'] });
+  const jefe = (await login('jefe2')).json.token;
+  const negadas = [
+    ['GET', '/api/2fa/roles'], ['PUT', '/api/2fa/roles'], ['DELETE', '/api/2fa/usuarios/1'],
+    ['GET', '/api/comprobantes-terceros'], ['GET', '/api/comprobantes-terceros/1'], ['POST', '/api/comprobantes-terceros/1/cuit'], ['POST', '/api/comprobantes-terceros/1/vincular'],
+    ['POST', '/api/comprobantes-terceros/anular'], ['POST', '/api/comprobantes-terceros/vincular-remito'],
+    ['GET', '/api/copias'], ['POST', '/api/copias'], ['GET', '/api/copias/1/descargar'], ['GET', '/api/copias/1/detalle'], ['POST', '/api/copias/1/restaurar'], ['PUT', '/api/copias/1/retener'],
+    ['POST', '/api/copias/1/verificar'], ['POST', '/api/copias/configuracion'], ['GET', '/api/copias/destino'], ['PUT', '/api/copias/destino'], ['POST', '/api/copias/destino/enviar'],
+    ['GET', '/api/copias/programacion'], ['PUT', '/api/copias/programacion'],
+    ['GET', '/api/correo'], ['PUT', '/api/correo'], ['PUT', '/api/correo/activo'], ['GET', '/api/correo/cola'], ['POST', '/api/correo/cola/1/reintentar'], ['POST', '/api/correo/enviar'], ['POST', '/api/correo/probar'],
+    ['GET', '/api/funciones/historial'], ['POST', '/api/funciones/cambiar'], ['POST', '/api/funciones/perfil'],
+    ['GET', '/api/modulos'], ['GET', '/api/modulos/stock/desinstalacion'], ['POST', '/api/modulos/stock/desinstalar'], ['POST', '/api/modulos/stock/instalar'],
+    ['POST', '/api/modulos/stock/desinstalacion/completar'], ['POST', '/api/modulos/stock/desinstalacion/cancelar'],
+    ['POST', '/api/integracion/conciliar'], ['POST', '/api/integracion/reenviar'],
+    ['GET', '/api/lectura-comprobantes/configuracion'], ['PUT', '/api/lectura-comprobantes/configuracion'],
+    ['GET', '/api/empresas'], ['POST', '/api/empresas'], ['PUT', '/api/empresas/1'], ['GET', '/api/sucursales'], ['POST', '/api/sucursales'], ['PUT', '/api/sucursales/1'],
+  ];
+  for (const [metodo, ruta] of negadas) {
+    const r = await api(metodo, ruta, { token: jefe, ...(metodo !== 'GET' && { body: {} }) });
+    assert.ok([403, 409].includes(r.status), `${metodo} ${ruta}: ${r.status}`); // 409: la función está apagada
+    assert.doesNotMatch(JSON.stringify(r.json), /MARCA2|SUC02/, ruta);
+  }
+  // Lo que cualquiera puede usar no devuelve datos de una sucursal.
+  for (const ruta of ['/api/2fa', '/api/funciones']) assert.equal((await api('GET', ruta, { token: jefe })).status, 200, ruta);
+  assert.equal((await api('GET', '/api/padron/123', { token: jefe })).status, 400);
+  for (const ruta of ['/api/2fa/iniciar', '/api/2fa/confirmar', '/api/comprobantes-terceros/normalizar', '/api/comprobantes-terceros/reservar', '/api/lectura-comprobantes/leer', '/api/lectura-comprobantes/qr'])
+    assert.ok((await api('POST', ruta, { token: jefe, body: {} })).status < 500, ruta);
+
+  // Tablero: los indicadores del local son los de la sucursal de la sesión.
+  const t1 = await api('GET', '/api/tablero?periodo=mes', { token: uno });
+  assert.equal(t1.status, 200);
+  assert.deepEqual(t1.json.indicadores.filter((i) => i.disponible === false), []);
+  // La carta es de todos: los más vendidos pueden nombrar un producto que cargó la otra sucursal y se vendió en esta.
+  assert.doesNotMatch(JSON.stringify(t1.json.indicadores.filter((i) => i.id !== 'ventas.mas_vendidos')), /MARCA2|SUC02/);
+  assert.equal((await api('GET', '/api/tablero/indicadores', { token: jefe })).status, 200);
+  assert.equal((await api('PUT', '/api/tablero', { token: jefe, body: { periodo: 'mes' } })).status, 200);
+  const total = async (token) => (await api('GET', '/api/tablero?periodo=mes', { token })).json.indicadores.find((i) => i.id === 'ventas.total').detalle.ventas;
+  const [[v]] = await pool.query('SELECT SUM(v.sucursal_id = 1) AS uno, SUM(v.sucursal_id = 2) AS dos FROM ventas v WHERE v.total > (SELECT COALESCE(SUM(d.total), 0) FROM devoluciones d WHERE d.venta_id = v.id)');
+  assert.deepEqual([await total(uno), await total(dos)], [Number(v.uno ?? 0), Number(v.dos ?? 0)]);
+
+  // Una solicitud guardada no se consulta ni se repite desde otro usuario u otra sucursal.
+  const cabecera = { 'X-ID-Solicitud': 'separacion-0001' };
+  const alta = await api('POST', '/api/terminales', { token: dos, headers: cabecera, body: { nombre: 'MARCA2 repetida', tipo: 'venta' } });
+  assert.equal(alta.status, 201);
+  assert.equal((await api('GET', '/api/solicitudes/separacion-0001', { token: dos })).json.estado, 'procesada');
+  assert.equal((await api('GET', '/api/solicitudes/separacion-0001', { token: jefe })).json.estado, 'desconocida');
+  assert.equal((await api('POST', '/api/terminales', { token: uno, headers: cabecera, body: { nombre: 'MARCA2 repetida', tipo: 'venta' } })).status, 409);
+});
+
+test('empresas y sucursales: se dan de alta desde la aplicación y una sucursal nueva empieza vacía y puede vender', async () => {
+  const mal = async (metodo, ruta, body, status) => assert.equal((await api(metodo, ruta, { token: uno, body })).status, status, JSON.stringify(body));
+  await mal('POST', '/api/empresas', { razon_social: 'Otra', cuit: '123' }, 400);
+  await mal('POST', '/api/empresas', { razon_social: 'Otra', cuit: '30-00000000-2' }, 409);
+  await mal('POST', '/api/empresas', { razon_social: 'Otra', cuit: '30-00000000-9', cert_path: '../../.env' }, 400);
+  await mal('POST', '/api/sucursales', { empresa_id: 99, codigo: 'NORTE', nombre: 'Norte' }, 400);
+  await mal('POST', '/api/sucursales', { empresa_id: 2, codigo: 'suc02', nombre: 'Norte' }, 409);
+  await mal('POST', '/api/sucursales', { empresa_id: 1, codigo: 'NORTE', nombre: 'Norte', punto_venta: 1 }, 409);
+  await mal('PUT', '/api/sucursales/1', { activa: false }, 409);
+  await mal('PUT', '/api/sucursales/99', { nombre: 'x' }, 404);
+  await mal('PUT', '/api/empresas/99', { razon_social: 'x' }, 404);
+
+  const e = await api('POST', '/api/empresas', { token: uno, body: { razon_social: 'Tercera SA', cuit: '30-12345678-9', entorno: 'homologacion' } });
+  assert.deepEqual([e.status, e.json.cuit, e.json.entorno], [201, '30123456789', 'homologacion']);
+  assert.equal((await api('PUT', `/api/empresas/${e.json.id}`, { token: uno, body: { razon_social: 'Tercera SRL' } })).json.razon_social, 'Tercera SRL');
+  const s = await api('POST', '/api/sucursales', { token: uno, body: { empresa_id: 1, codigo: 'norte', nombre: 'Norte', punto_venta: 7 } });
+  assert.deepEqual([s.status, s.json.codigo, s.json.punto_venta, s.json.activa], [201, 'NORTE', 7, true], JSON.stringify(s.json));
+  assert.ok((await api('GET', '/api/sucursales', { token: uno })).json.some((x) => x.id === s.json.id));
+
+  const tres = (await login('admin', { sucursal_id: s.json.id })).json.token;
+  for (const ruta of ['/api/salones', '/api/mesas/todas', '/api/terminales', '/api/ventas', '/api/depositos', '/api/stock/existencias', '/api/stock/valorizado', '/api/financiero/cuentas', '/api/pedidos/abiertos', '/api/notificaciones', '/api/tablero', '/api/productos']) {
+    const r = await api('GET', ruta, { token: tres });
+    assert.equal(r.status, 200, `${ruta}: ${JSON.stringify(r.json)}`);
+    if (ruta !== '/api/productos') assert.doesNotMatch(JSON.stringify(r.json), /MARCA2 (Sal|dep|caja)|SUC02/, ruta); // la carta es de todos
+  }
+  const salon = await api('POST', '/api/salones', { token: tres, body: { nombre: 'Norte salón' } });
+  assert.equal(salon.status, 201, JSON.stringify(salon.json));
+  const mesa = await api('POST', '/api/mesas', { token: tres, body: { salon_id: salon.json.id, numero_mesa: 1 } });
+  assert.equal(mesa.status, 201, JSON.stringify(mesa.json));
+  const pedido = await api('POST', '/api/pedidos', { token: tres, body: { mesa_id: mesa.json.id } });
+  assert.equal(pedido.status, 201, JSON.stringify(pedido.json));
+  const prod = await api('POST', '/api/productos', { token: uno, body: { nombre: 'Café del norte', precio: 100 } });
+  assert.equal(prod.status, 201, JSON.stringify(prod.json));
+  const linea = await api('POST', `/api/pedidos/${pedido.json.id}/productos`, { token: tres, body: { productos: [{ producto_id: prod.json.id, cantidad: 1 }] } });
+  assert.equal(linea.status, 201, JSON.stringify(linea.json));
+  const cierre = await api('POST', `/api/mesas/${mesa.json.id}/cerrar`, { token: tres, headers: { 'X-ID-Solicitud': 'separacion-cierre-3' }, body: { metodo_pago: 'efectivo', modalidad: 'no_fiscal' } });
+  assert.ok(cierre.status < 300, JSON.stringify(cierre.json));
+  const [[venta]] = await pool.query('SELECT sucursal_id, id_global FROM ventas ORDER BY id DESC LIMIT 1');
+  assert.equal(venta.sucursal_id, s.json.id);
+  assert.match(venta.id_global, /^NORTE-/);
+
+  // De baja, no se puede entrar.
+  assert.equal((await api('PUT', `/api/sucursales/${s.json.id}`, { token: uno, body: { activa: false } })).json.activa, false);
+  assert.equal((await api('GET', '/api/auth/sesion', { token: tres })).status, 401);
+  assert.equal((await api('PUT', `/api/sucursales/${s.json.id}`, { token: uno, body: { activa: true, nombre: 'Norte 2' } })).json.nombre, 'Norte 2');
+});
+
+test('informes «sucursal / todas»: suman lo que el usuario puede ver, sin repetir las cuentas de la empresa', async () => {
+  const pedir = async (ruta, token) => { const r = await api('GET', ruta, { token }); assert.equal(r.status, 200, `${ruta}: ${JSON.stringify(r.json)}`); return r.json; };
+  const jefe = (await login('jefe2')).json.token;
+  const [[n]] = await pool.query('SELECT COUNT(*) AS todas, SUM(sucursal_id = 2) AS dos FROM ventas');
+
+  const solo = await pedir('/api/ventas?incluir_anuladas=1', uno);
+  const todas = await pedir('/api/ventas?incluir_anuladas=1&sucursal=todas', uno);
+  assert.equal(todas.totales.cantidad, Number(n.todas));
+  assert.ok(solo.totales.cantidad < todas.totales.cantidad);
+  assert.ok(todas.ventas.every((v) => v.sucursal));
+  assert.equal((await pedir('/api/ventas?incluir_anuladas=1&sucursal=2', uno)).totales.cantidad, Number(n.dos));
+  assert.equal((await api('GET', '/api/ventas/exportar?formato=csv&sucursal=todas', { token: uno })).status, 200);
+  // Con el rol en una sola sucursal, «todas» es esa y pedir otra se rechaza.
+  assert.equal((await pedir('/api/ventas?incluir_anuladas=1&sucursal=todas', jefe)).totales.cantidad, Number(n.dos));
+  for (const ruta of ['/api/ventas?sucursal=1', '/api/ventas?sucursal=99', '/api/stock/valorizado?sucursal=1', '/api/financiero/informes/saldos?sucursal=todas'])
+    assert.equal((await api('GET', ruta, { token: jefe })).status, 403, ruta);
+  assert.doesNotMatch(JSON.stringify(await pedir('/api/stock/valorizado?sucursal=todas', jefe)), /"sucursal":"(?!MARCA2 Centro)/);
+
+  const [v1, v2, vt] = [await pedir('/api/stock/valorizado?sucursal=1', uno), await pedir('/api/stock/valorizado?sucursal=2', uno), await pedir('/api/stock/valorizado?sucursal=todas', uno)];
+  assert.ok(vt.items.length >= v1.items.length + v2.items.length);
+  assert.ok(vt.total >= v1.total + v2.total - 0.05);
+
+  const saldos = await pedir('/api/financiero/informes/saldos?sucursal=todas', uno);
+  assert.equal(new Set(saldos.map((c) => c.id)).size, saldos.length);
+  const [[caja]] = await pool.query("SELECT id FROM fin_cuentas WHERE sucursal_id = 2 AND tipo LIKE 'caja%' AND activa = 1 LIMIT 1");
+  assert.ok(saldos.some((c) => c.id === caja.id));
+  assert.ok(!(await pedir('/api/financiero/informes/saldos', uno)).some((c) => c.id === caja.id));
+});
+
+test('las tareas en segundo plano corren con dos sucursales sin pedir una que no tienen', async () => {
+  const logger = require('../src/utils/logger');
+  const dichos = [];
+  const originales = [logger.error, logger.warn];
+  logger.error = logger.warn = (m) => { dichos.push(String(m)); return logger; };
+  try {
+    const trabajador = require('../src/mensajeria/trabajador');
+    await trabajador.mantenimiento();
+    await trabajador.vuelta();
+    for (const m of ['stock/mantenimientoStock', 'clientes/mantenimientoClientes', 'services/mantenimientoVentas', 'financiero/mantenimientoFinanciero', 'compras/mantenimientoCompras', 'contable/mantenimientoContable', 'services/resolucionService'])
+      await require(`../src/${m}`).vuelta();
+  } catch (err) {
+    dichos.push(`${err.message}\n${err.stack}`);
+  } finally {
+    [logger.error, logger.warn] = originales;
+  }
+  assert.deepEqual(dichos.filter((m) => /No hay sucursal en contexto/.test(m)), []);
 });

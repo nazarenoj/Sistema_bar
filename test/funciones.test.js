@@ -29,7 +29,7 @@ const estado = async () => (await api('GET', '/api/funciones', { token: admin })
 const de = (e, id) => e.funciones.find((f) => f.id === id);
 
 test('Usuarios.RN32: el catálogo carga el Anexo A.1: IDs únicos, prefijo del módulo dueño y requisitos que existen', () => {
-  assert.equal(FUNCIONES.length, 61);
+  assert.equal(FUNCIONES.length, 59); // sin CON-CONSOL ni USU-CONSOL, quitadas con la base única (nota 30 del índice)
   assert.equal(new Set(FUNCIONES.map((f) => f.id)).size, FUNCIONES.length);
   for (const f of FUNCIONES) {
     assert.equal(PREFIJOS[f.id.split('-')[0]], f.modulo, f.id);

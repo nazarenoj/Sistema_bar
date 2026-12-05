@@ -7,7 +7,7 @@ rotar({ forzar: process.argv.includes('--forzar') }).then(({ rotas, instancias }
   if (rotas.length) console.log(`ATENCIÓN: la auditoría no cerraba en ${rotas.join(', ')}.`);
   for (const i of instancias) {
     if (i.ya_rotada) { console.log(`${i.instancia}: ya estaba rotada.`); continue; }
-    console.log(`${i.instancia}: correo ${i.correo}; consolidación: ${i.firma}.`);
+    console.log(`${i.instancia}: correo ${i.correo}.`);
     console.log(`  Asignar PIN o tarjeta de nuevo a: ${i.sin_pin.join(', ') || 'nadie'}.`);
   }
   console.log(`

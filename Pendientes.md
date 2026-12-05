@@ -17,8 +17,6 @@ Solo lo que falta de verdad. Lo resuelto está en el historial de commits y en `
 - **Cupón no acumulable con una promoción**: el ítem conserva su promoción y queda fuera del cupón, en vez de elegir el menor precio final entre ambos.
 - **Pesables**: el ajuste de Stock al peso real parte de que el pesable se descuenta en kilos en la unidad de Stock (la venta lo descuenta como 1 y el pesaje corrige la diferencia).
 - **Transportistas** (ONL-ENVIOS-TRANSPORTISTA): apagada y sin implementación por decisión de proyecto; solo retiro y delivery propio.
-- **Consolidación por archivo o entre servidores** (Usuarios RF20, EX24): sin pantalla porque todas las sucursales de un cliente corren en su servidor; la API (`/api/consolidacion`) sigue disponible.
-- **Sucursales creadas desde la aplicación**: nacen sin carta ni clientes (no se copian), sin facturación electrónica (el punto de venta y el certificado se cargan en `instancias.json`) y sin copias de seguridad programadas con clave propia; la Casa Central solo ve días terminados; la revisión diaria recalcula hasta un año atrás (cambios más viejos no se toman) y no se midió cuánto tarda con un año de datos reales. Si un alta falla, la base a medio crear queda en el servidor y la borra el proveedor. Los informes aparecen al volver a entrar a la pantalla después de crear la primera. No se probó en el servidor real ni con Contable iniciado en una sucursal.
 - **Devolución sin efecto** (Compras EX24): un egreso anulado en Stock antes del vínculo no existe porque Stock no anula egresos.
 
 ## Contable: lo que no se informa o se aproxima
@@ -30,54 +28,59 @@ Solo lo que falta de verdad. Lo resuelto está en el historial de commits y en `
 - **Cierre de ejercicio**: el ejercicio siguiente es de año calendario.
 - **Revaluación**: se registra a pedido y, si falta la cotización de cierre, el cierre del período no se bloquea.
 - **Controles cruzados**: el de existencias compara el total, no por depósito.
-- **Consolidación**: el paquete contable es mensual y viaja por el mecanismo diario de Usuarios, cuyo control de «paquetes faltantes» no distingue períodos contables; el faltante se resuelve en el propio balance consolidado.
 - **Módulos instalados después de iniciar**: hay que correr `POST /api/contable/plan/actualizar` para sumar sus cuentas y reglas (no se corre solo).
 
 ## Base única: lo que dejó la Etapa 2
 
-- **Datos de ARCA por empresa y punto de venta por sucursal:** se guardan en la base pero no hay pantalla ni API para cargarlos (Etapa 8).
 - **Precio propio de una sucursal:** vale sobre el precio del catálogo; los precios de las demás listas son iguales en todas. Se carga por API.
-- **Tienda online y etiquetas de góndola:** toman el precio de la ficha, no el propio de la sucursal (Etapas 3 y 7).
-- **Devolver en otra sucursal del mismo CUIT:** se puede por API; no hay pantalla para buscar la venta de otro local (Etapa 8).
+- **Etiquetas de góndola:** toman el precio de la ficha, no el propio de la sucursal.
+- **Devolver en otra sucursal del mismo CUIT:** se puede por API; no hay pantalla para buscar la venta de otro local.
 
 ## Base única: lo que dejó la Etapa 3
 
 - **Existencia por sucursal calculada:** con más de una sucursal se suma el libro de movimientos en cada lectura; si el volumen lo pide, guardar el saldo por sucursal.
 - **Mínimos de reposición automática propios de una sucursal** (`solo_sucursal`): se cargan por API, sin pantalla.
 - **Números de serie:** activar y convertir un artículo valen para todo el cliente, porque la marca está en la ficha compartida.
-- **Alcance por depósito:** el formulario de Alcances solo ofrece los depósitos de la sucursal en la que se está; para limitar los de otra hay que ingresar en ella (Etapa 8).
-- **Copia hacia Casa Central:** el paquete de stock sigue sumando todo; se quita en la Etapa 8.
+- **Alcance por depósito:** el formulario de Alcances solo ofrece los depósitos de la sucursal en la que se está; para limitar los de otra hay que ingresar en ella.
 
 ## Base única: lo que dejó la Etapa 4
 
-- **Informes financieros:** muestran las cajas de la sucursal y las cuentas de la empresa (el banco trae los movimientos de todas sus sucursales). El filtro «sucursal / todas» es de la Etapa 8.
+- **Informes financieros:** saldos tiene filtro «sucursal / todas»; flujo, balance, turnos, movimientos y valuación muestran las cajas de la sucursal en la que se está y las cuentas de la empresa.
 - **Rol de una sola sucursal:** no ve acreditaciones, liquidaciones, cheques ni conciliación (son de la empresa) y paga gastos solo desde sus cajas; la pantalla muestra el aviso de permiso, no oculta la sección.
-- **Copia hacia Casa Central:** el paquete financiero sigue sumando todo; se quita en la Etapa 8.
 - **Devolver efectivo en otra sucursal:** sale de la caja del local donde se devuelve.
 
 ## Base única: lo que dejó la Etapa 5
 
-- **Informes de cobranzas, retenciones sufridas y saldo por sucursal:** cobranzas y retenciones muestran los recibos de la sucursal en la que se está; saldos y deuda, toda la empresa. El filtro «sucursal / todas» es de la Etapa 8.
-- **Avisos de la empresa** (mora, vencimientos de proveedores, pagos programados): salen una vez por empresa, en su primera sucursal activa (Etapa 8).
-- **Costo de reposición en una sucursal nueva:** el stock recibe los costos publicados desde que existe; los anteriores hay que volver a publicarlos (Etapa 8).
+- **Informes de cobranzas y retenciones sufridas:** muestran los recibos de la sucursal en la que se está (sin filtro «sucursal / todas»); saldos y deuda, toda la empresa.
+- **Avisos de la empresa** (mora, vencimientos de proveedores, pagos programados): salen una vez por empresa y se ven solo en su primera sucursal activa.
+- **Costo de reposición en una sucursal nueva:** el stock recibe los costos publicados desde que existe; los anteriores hay que volver a publicarlos.
 - **Numeración de recibos:** sigue por punto de emisión para todo el cliente; cada sucursal puede configurar su punto como parámetro propio, por API.
 - **Devolver en otra sucursal:** la mercadería entra en el depósito principal de donde se recibe, sin el número de lote original (el vencimiento del original sí decide si va a merma).
 - **Venta de un local, devolución a proveedor en otro:** las devoluciones a proveedor se ven en la sucursal que las hizo y la nota de crédito se puede vincular desde cualquiera de la misma empresa, por API.
 
 ## Base única: lo que dejó la Etapa 6
 
-- **Libros por sucursal:** diario, mayor, balance y asientos muestran toda la empresa; cada asiento ya guarda su sucursal y el filtro «sucursal / todas» es de la Etapa 8.
+- **Libros por sucursal:** diario, mayor, balance y asientos muestran toda la empresa; cada asiento ya guarda su sucursal pero falta el filtro.
 - **Asientos de la empresa** (apertura, cierre de ejercicio, revaluación): quedan en la sucursal desde la que se registran. Un resumen diario hay uno por sucursal; un asiento recurrente, en la sucursal donde se creó el modelo.
-- **Consolidación contable:** sigue como estaba, entre instalaciones separadas y sobre la empresa 1; se quita en la Etapa 8.
 
 ## Base única: lo que dejó la Etapa 7
 
 - **Horarios, capacidad por franja, envío gratis y demás ajustes de la tienda:** son uno por empresa; las zonas de delivery sí son por sucursal.
 - **Terminal de cobro:** la tienda tiene una sola configurada; en las otras sucursales el efectivo entra a su primera caja con terminal.
 - **Código de un conector de plataforma:** es único en todo el cliente (dos sucursales no pueden llamar igual al de la misma plataforma).
-- **Informes de la tienda:** ventas, más vendidos e indicadores de pedidos son de la sucursal; visitas, carritos, conversión y cupones, de la empresa. El filtro «sucursal / todas» es de la Etapa 8.
+- **Informes de la tienda:** ventas, más vendidos e indicadores de pedidos son de la sucursal; visitas, carritos, conversión y cupones, de la empresa. Sin filtro «sucursal / todas».
 - **Permisos:** con el rol en una sola sucursal se gestionan, cancelan y devuelven sus pedidos; confirmar cobros, facturar, plataformas y configurar piden el rol en todas.
 - **Tareas de mantenimiento de la tienda** (vencer reservas, reintentos): las disparan rutas y pantallas, y cada una trabaja sobre su sucursal.
+
+## Base única: lo que dejó la Etapa 8
+
+- **Filtro «sucursal / todas»:** solo en el registro de ventas (y su exportación), el inventario valorizado y los saldos de cajas. El resto de los informes se mira entrando a cada sucursal.
+- **Detalle de una venta de otra sucursal:** desde «Todas» no se abre; hay que entrar a esa sucursal.
+- **Dar de baja una sucursal:** no revisa turnos de caja ni pedidos abiertos; quedan guardados y vuelven al reactivarla.
+- **Certificados de ARCA de otra empresa:** se copian a mano en `certs/` del servidor; la pantalla solo guarda la ruta.
+- **Sucursales creadas antes como bases aparte:** no se migran a la base única; siguen como instancias separadas (se entra escribiendo su código en «Configurar terminal») y ya no mandan totales a la Casa Central.
+- **Tablas de la consolidación** (`consolidacion_*`, `paquetes_*`, `con_equivalencias_consol`): quedan sin uso; borrarlas es una migración aparte.
+- **Valor por omisión 1 en `sucursal_id` y `empresa_id`:** sigue en la base para copias viejas; una prueba exige que toda alta de la aplicación indique la columna.
 
 ## Para correr las pruebas
 

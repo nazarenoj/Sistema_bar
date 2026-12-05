@@ -1,32 +1,44 @@
 const { Router } = require('express');
-const S = require('../servicios/sucursalesService');
-const { ConsolidacionInvalida } = require('../servicios/consolidacionService');
-const Permiso = require('../models/permisoModel');
+const S = require('../models/sucursalModel');
+const { permisosEnTodas } = require('../middleware/requierePermiso');
 const { auditar } = require('../utils/auditar');
 
-// Sucursales del servidor. No dependen de USU-CONSOL: el alta de la primera es lo que la activa. Crear y actualizar: solo Administrador.
+// Empresas (CUIT) y sucursales del cliente. Cambiarlas es de un Administrador; verlas, además, de quien gestiona usuarios (les asigna roles por sucursal).
 const router = Router();
 const manejar = (fn) => async (req, res, next) => {
-  try {
-    const p = await Permiso.efectivos(req.usuario.sub, req.usuario.rol);
-    await fn(req, res, p);
-  } catch (err) {
-    if (err instanceof ConsolidacionInvalida) return res.status(err.status ?? 400).json({ error: err.message });
+  try { await fn(req, res); } catch (err) {
+    if (err instanceof S.SucursalInvalida) return res.status(err.status).json({ error: err.message });
     next(err);
   }
 };
-const soloAdmin = (fn) => manejar(async (req, res, p) => (p.esAdmin ? fn(req, res) : res.status(403).json({ error: 'Solo un Administrador puede hacer esto.' })));
+const exigir = (puede, mensaje) => async (req, res, next) => {
+  try { if (puede(await permisosEnTodas(req))) return next(); res.status(403).json({ error: mensaje, codigo: 'SIN_PERMISO' }); } catch (err) { next(err); }
+};
+const VER = exigir((p) => p.esAdmin || p.niveles['usuarios.gestionar'] === 'permitido', 'No tenés permiso para ver las sucursales.');
+const ADMIN = exigir((p) => p.esAdmin, 'Solo un Administrador puede hacer esto.');
+const anotar = (req, accion, entidad, id, detalle) => auditar(req, { modulo: 'usuarios', accion, entidad, entidad_id: String(id), detalle });
 
-router.get('/', manejar(async (req, res, p) => {
-  if (!p.esAdmin && p.niveles['usuarios.consolidacion.ver'] !== 'permitido') return res.status(403).json({ error: 'No tenés permiso para ver las sucursales.' });
-  res.json(await S.listar());
+router.get('/empresas', VER, manejar(async (req, res) => res.json(await S.empresas())));
+router.post('/empresas', ADMIN, manejar(async (req, res) => {
+  const e = await S.guardarEmpresa(null, req.body ?? {});
+  await anotar(req, 'crear_empresa', 'empresa', e.id, `${e.razon_social} (${e.cuit})`);
+  res.status(201).json(e);
 }));
-router.post('/', soloAdmin(async (req, res) => {
-  const s = await S.crear(req.body ?? {}, { id: req.usuario.sub, username: req.usuario.username });
-  await auditar(req, { modulo: 'consolidacion', accion: 'crear_sucursal', entidad: 'sucursal', entidad_id: s.codigo, detalle: s.nombre });
-  res.locals.resultadoGuardable = { ...s, contrasena_temporal: undefined };
+router.put('/empresas/:id', ADMIN, manejar(async (req, res) => {
+  const e = await S.guardarEmpresa(Number(req.params.id), req.body ?? {});
+  await anotar(req, 'editar_empresa', 'empresa', e.id, `${e.razon_social} (${e.cuit}), ARCA ${e.entorno ?? 'sin cambios'}`);
+  res.json(e);
+}));
+router.get('/sucursales', VER, manejar(async (req, res) => res.json(await S.sucursales())));
+router.post('/sucursales', ADMIN, manejar(async (req, res) => {
+  const s = await S.crear(req.body ?? {});
+  await anotar(req, 'crear_sucursal', 'sucursal', s.id, `${s.codigo} ${s.nombre}`);
   res.status(201).json(s);
 }));
-router.post('/actualizar', soloAdmin(async (req, res) => res.json(await S.actualizar())));
+router.put('/sucursales/:id', ADMIN, manejar(async (req, res) => {
+  const s = await S.editar(Number(req.params.id), req.body ?? {});
+  await anotar(req, 'editar_sucursal', 'sucursal', s.id, `${s.nombre}, punto de venta ${s.punto_venta ?? '-'}, ${s.activa ? 'activa' : 'de baja'}`);
+  res.json(s);
+}));
 
 module.exports = router;

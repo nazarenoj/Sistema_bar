@@ -26,7 +26,7 @@ const GRUPOS = [
   { grupo: 'Venta online', items: [{ id: 'ventas-online', titulo: 'Ventas Online' }] },
   { grupo: 'Contabilidad', items: [{ id: 'contable', titulo: 'Contable' }] },
   { grupo: 'Administración', items: [{ id: 'usuarios', titulo: 'Usuarios y accesos' }, { id: 'notificaciones', titulo: 'Notificaciones' }, { id: 'padron', titulo: 'Consulta de CUIT' }, { id: 'seguridad', titulo: 'Verificación en dos pasos' }] },
-  { grupo: 'Sistema', items: [{ id: 'copias', titulo: 'Copias de seguridad' }, { id: 'integraciones', titulo: 'Monedas y equivalencias' }, { id: 'correo', titulo: 'Correo' }, { id: 'consolidacion', titulo: 'Sucursales' }] },
+  { grupo: 'Sistema', items: [{ id: 'copias', titulo: 'Copias de seguridad' }, { id: 'integraciones', titulo: 'Monedas y equivalencias' }, { id: 'correo', titulo: 'Correo' }, { id: 'sucursales', titulo: 'Sucursales' }] },
 ]
 
 // Pantallas que solo existen si alguna de estas funciones está activa (el resto del menú no depende de funciones).

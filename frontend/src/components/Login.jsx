@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState } from 'react'
 import * as api from '../api'
 
 export default function Login({ onLogin }) {
@@ -12,18 +12,8 @@ export default function Login({ onLogin }) {
   const [error, setError] = useState('')
   const [aviso] = useState(api.getAviso())
   const [submitting, setSubmitting] = useState(false)
-  const [sucursales, setSucursales] = useState([])
   const [locales, setLocales] = useState([]) // sucursales entre las que elegir, si el usuario entra en más de una
   const [local, setLocal] = useState('')
-
-  // La primera es la Casa Central: es la que atiende cuando no se indica ninguna, por eso su valor queda vacío.
-  const elegir = (valor) => { api.setInstancia(valor); setInstancia(valor); setTerminal(api.getTerminal()) }
-  useEffect(() => {
-    api.getSucursalesIngreso().then(l => {
-      setSucursales(l)
-      if (l.length && !l.slice(1).some(s => s.codigo === api.getInstancia())) elegir('')
-    }).catch(() => {})
-  }, [])
 
   const handleSubmit = async (e) => {
     e.preventDefault()
@@ -56,15 +46,6 @@ export default function Login({ onLogin }) {
           <div className="bg-amber-50 border border-amber-200 text-amber-800 text-sm px-4 py-2.5 rounded-lg mb-4">
             {aviso}
           </div>
-        )}
-
-        {sucursales.length > 1 && (
-          <label className="block text-xs font-semibold text-stone-500 uppercase tracking-wide mb-1">
-            Sucursal
-            <select value={instancia} onChange={(e) => elegir(e.target.value)} className="w-full border rounded-lg px-3 py-2 mt-1 mb-3 text-sm bg-white normal-case focus:outline-none focus:ring-2 focus:ring-marca-500">
-              {sucursales.map((s, i) => <option key={s.codigo} value={i === 0 ? '' : s.codigo}>{s.nombre}</option>)}
-            </select>
-          </label>
         )}
 
         <label className="block text-xs font-semibold text-stone-500 uppercase tracking-wide mb-1">
@@ -128,7 +109,7 @@ export default function Login({ onLogin }) {
         </button>
 
         <div className="mt-5 text-center">
-          {verTerminal || terminal || (instancia && !sucursales.length) ? (
+          {verTerminal || terminal || instancia ? (
             <div>
               <label className="block text-xs font-semibold text-stone-500 uppercase tracking-wide mb-1 text-left">
                 Código de esta terminal
@@ -141,20 +122,16 @@ export default function Login({ onLogin }) {
                 placeholder="Lo da el Administrador"
                 className="w-full border rounded-lg px-3 py-2 text-sm font-mono tracking-widest focus:outline-none focus:ring-2 focus:ring-marca-500"
               />
-              {!sucursales.length && (
-                <>
-                  <label className="block text-xs font-semibold text-stone-500 uppercase tracking-wide mb-1 mt-3 text-left">
-                    Cliente (solo si el Administrador lo indica)
-                  </label>
-                  <input
-                    type="text"
-                    value={instancia}
-                    onChange={(e) => setInstancia(e.target.value.toUpperCase())}
-                    maxLength={10}
-                    className="w-full border rounded-lg px-3 py-2 text-sm font-mono tracking-widest focus:outline-none focus:ring-2 focus:ring-marca-500"
-                  />
-                </>
-              )}
+              <label className="block text-xs font-semibold text-stone-500 uppercase tracking-wide mb-1 mt-3 text-left">
+                Cliente (solo si el Administrador lo indica)
+              </label>
+              <input
+                type="text"
+                value={instancia}
+                onChange={(e) => setInstancia(e.target.value.toUpperCase())}
+                maxLength={10}
+                className="w-full border rounded-lg px-3 py-2 text-sm font-mono tracking-widest focus:outline-none focus:ring-2 focus:ring-marca-500"
+              />
             </div>
           ) : (
             <button type="button" onClick={() => setVerTerminal(true)} className="text-xs text-stone-400 hover:text-stone-600">

@@ -40,7 +40,7 @@ export default function FiltrosVentas({ filtros, set }) {
   )
   const elegirCliente = (c) => { setCliente(c); set('cliente_id')({ target: { value: c?.id ?? '' } }) }
   const marcas = conClientes ? [...MARCAS, ['forma_pago', 'cuenta_corriente', 'Vendidas a cuenta corriente'], ['remitos_pendientes', '1', 'Ver remitos de cuenta pendientes de facturar']] : MARCAS
-  const activos = Object.entries(filtros).filter(([k, v]) => v && !['desde', 'hasta', 'estado', 'mesa', 'usuario'].includes(k)).length
+  const activos = Object.entries(filtros).filter(([k, v]) => v && !['desde', 'hasta', 'estado', 'mesa', 'usuario', 'sucursal'].includes(k)).length
 
   return (
     <>

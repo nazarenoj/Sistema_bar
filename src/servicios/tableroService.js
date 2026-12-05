@@ -4,6 +4,7 @@ const Funciones = require('../funciones/servicio');
 const Modulos = require('../modulos/registro');
 const Alcance = require('../middleware/requiereAlcance');
 const Sucursal = require('../sucursales/contexto');
+const logger = require('../utils/logger');
 
 // Tablero de indicadores (Usuarios RF19, RN34 a RN37, EX19). Servicio de plataforma de solo lectura: cada módulo registra sus indicadores
 // con su módulo, función y permiso, y es el dueño de la fórmula (`calcular`). El tablero muestra solo los de módulos instalados, funciones
@@ -57,6 +58,7 @@ const calcular = async (def, desde, hasta, usuarioId, alcance = null, userId = n
     cache.set(k, { t: Date.now(), r });
     return r;
   } catch (err) {
+    logger.warn(`[tablero] ${def.id}: ${err.message}`);
     return previo ? { ...previo.r, atrasado: true } : { disponible: false, error: 'No disponible' };
   }
 };

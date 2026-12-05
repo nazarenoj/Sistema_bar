@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback } from 'react'
 import * as api from '../../api'
 import DataTable from '../layout/DataTable'
+import FiltroSucursal from '../layout/FiltroSucursal'
 import TablaAuto from '../layout/TablaAuto'
 import Modal, { Campo, Tarjeta } from '../layout/Modal'
 import Spinner from '../Spinner'
@@ -112,7 +113,8 @@ export default function Existencias({ addToast, usuario }) {
     setDatos(null)
     try {
       if (pestana === 'existencias') setDatos(await api.llamar(`/stock/existencias${api.qs(filtro)}`))
-      if (pestana === 'valorizado') setDatos(await api.llamar(`/stock/valorizado${api.qs({ deposito_id: filtro.deposito_id })}`))
+      // El depósito elegido es de la sucursal de la sesión: mirando otras no se filtra por él.
+      if (pestana === 'valorizado') setDatos(await api.llamar(`/stock/valorizado${api.qs(filtro.sucursal ? { sucursal: filtro.sucursal } : { deposito_id: filtro.deposito_id })}`))
       if (pestana === 'vencimientos') setDatos(await api.llamar(`/lotes/vencimientos${api.qs({ dias })}`))
       if (pestana === 'reposicion') setDatos(await api.llamar(`/inventario/reposicion${api.qs({ deposito_id: filtro.deposito_id })}`))
       if (pestana === 'depositos') setDatos(depositos)
@@ -138,7 +140,8 @@ export default function Existencias({ addToast, usuario }) {
       </div>
 
       <div className="flex flex-wrap items-end gap-3 mb-4">
-        {pestana !== 'depositos' && pestana !== 'vencimientos' && selDeposito}
+        {pestana === 'valorizado' && <FiltroSucursal usuario={usuario} value={filtro.sucursal} onChange={v => setFiltro(f => ({ ...f, sucursal: v }))} />}
+        {pestana !== 'depositos' && pestana !== 'vencimientos' && !(pestana === 'valorizado' && filtro.sucursal) && selDeposito}
         {pestana === 'existencias' && (
           <Campo etiqueta="Tipo">
             <select value={filtro.tipo} onChange={e => setFiltro(f => ({ ...f, tipo: e.target.value }))} className="campo">
@@ -173,8 +176,9 @@ export default function Existencias({ addToast, usuario }) {
                 <Tarjeta titulo="Valor del inventario" valor={dinero(datos.total)} />
                 <Tarjeta titulo="Método de valuación" valor={datos.metodo} />
               </div>
-              <DataTable filas={(datos.items ?? []).map(d => ({ id: `${d.tipo}${d.item_id}`, ...d }))} vacio="Sin inventario."
+              <DataTable filas={(datos.items ?? []).map(d => ({ id: `${d.sucursal ?? ''}${d.tipo}${d.item_id}`, ...d }))} vacio="Sin inventario."
                 columnas={[
+                  ...(datos.items?.[0]?.sucursal ? [{ key: 'sucursal', titulo: 'Sucursal' }] : []),
                   { key: 'nombre', titulo: 'Ítem' }, { key: 'tipo', titulo: 'Tipo' },
                   { key: 'cantidad', titulo: 'Cantidad', align: 'right', render: d => num(d.cantidad) },
                   { key: 'valor', titulo: 'Valor', align: 'right', render: d => dinero(d.valor) },

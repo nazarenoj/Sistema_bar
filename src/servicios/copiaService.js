@@ -119,6 +119,10 @@ const aplicar = async (copia, migracion) => {
     await c.query('INSERT IGNORE INTO sucursales (id, empresa_id) VALUES (1, 1)');
     // Restaurar no vuelve a correr la 119: los pendientes de mensajes que vienen sin sucursal son de la 1, y sin eso no cuentan para la alerta.
     await c.query('UPDATE bandeja_pendientes SET sucursal_id = 1 WHERE sucursal_id IS NULL AND mensaje_id IS NOT NULL');
+    // Tampoco la 130: una copia anterior trae los permisos y funciones de la consolidación, que ya no existen.
+    const QUITADOS = ['usuarios.consolidacion.gestionar', 'usuarios.consolidacion.ver', 'contable.consolidacion.configurar'];
+    for (const t of ['rol_permisos', 'usuario_permisos']) await c.query(`DELETE FROM ${t} WHERE permiso IN (?)`, [QUITADOS]);
+    await c.query("DELETE FROM estado_funcionalidades WHERE funcion_id IN ('USU-CONSOL', 'CON-CONSOL')");
     await c.query('SET FOREIGN_KEY_CHECKS = 1');
   } finally { await c.end(); Sucursal.invalidar(); }
 };

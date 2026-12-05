@@ -128,7 +128,7 @@ test('Financiero.RF16: el historial de turnos trae las diferencias por cajero y 
   await api('POST', '/api/financiero/turnos', { token: cajero.token, body: { cuenta_id: barra.id, fondo_contado: await saldo(barra.id) } }); // se vuelve a abrir para seguir
 });
 
-test('Financiero.RF25/RF26: los indicadores del tablero y el paquete de consolidación se calculan con los datos de la instancia', async () => {
+test('Financiero.RF25: los indicadores del tablero se calculan con los datos de la instancia', async () => {
   await api('POST', '/api/funciones/cambiar', { token: adm.token, body: { activar: ['USU-TABLERO'], motivo: 'prueba' } });
   const disp = (await api('GET', '/api/tablero/indicadores', { token: gerente.token })).json.map((i) => i.id);
   for (const id of ['financiero.saldos', 'financiero.flujo7', 'financiero.flujo30', 'financiero.diferencias', 'financiero.acreditaciones']) assert.ok(disp.includes(id), `falta ${id}`);
@@ -140,26 +140,6 @@ test('Financiero.RF25/RF26: los indicadores del tablero y el paquete de consolid
   assert.equal(v('financiero.saldos').valor, await require('../src/financiero/proyeccionService').saldoActual());
   assert.equal(v('financiero.acreditaciones').valor, 1000);
   assert.equal(v('financiero.diferencias').valor, -40);
-  // Paquete de consolidación del día.
-  await api('POST', '/api/funciones/cambiar', { token: adm.token, body: { activar: ['USU-CONSOL'], motivo: 'prueba' } });
-  await api('PUT', '/api/consolidacion/configuracion', { token: adm.token, body: { sucursal: true, casa_central: true } });
-  const ayer = hoyMas(-1);
-  const hoy = hoyMas(0);
-  const [[cat]] = await pool.query("SELECT id FROM fin_categorias WHERE nombre = 'Insumos de limpieza'");
-  await pool.query("INSERT INTO fin_movimientos (id_global, cuenta_id, tipo, importe, categoria_id, moneda, fecha_ms) VALUES ('GASTO-AYER', ?, 'gasto', -120, ?, 'ARS', ?)", [banco.id, cat.id, new Date(`${ayer}T12:00:00`).getTime()]); // un gasto de ayer
-  const pub = await api('POST', '/api/consolidacion/publicar', { token: adm.token, body: { periodo: ayer } });
-  assert.equal(pub.status, 201, JSON.stringify(pub.json));
-  const paquete = pub.json.find((p) => p.modulo === 'financiero');
-  assert.ok(paquete, 'se publicó el paquete de Financiero');
-  const pubs = (await api('GET', `/api/consolidacion/publicados?periodo=${ayer}`, { token: adm.token })).json;
-  const contenido = (pubs.find((p) => p.modulo === 'financiero') ?? {}).contenido ?? paquete.contenido;
-  if (contenido) {
-    assert.ok(contenido.movimientos.every((m) => !('id' in m) && !('referencia_externa' in m))); // agregado por día: sin movimientos individuales
-    assert.ok(contenido.saldos_cierre.some((s) => s.cuenta === 'Banco'));
-    assert.ok(contenido.movimientos.some((m) => m.tipo === 'gasto' && m.categoria === 'Insumos de limpieza'));
-  }
-  assert.deepEqual((await api('POST', '/api/consolidacion/publicar', { token: adm.token, body: { periodo: ayer } })).json.filter((p) => p.modulo === 'financiero').map((p) => p.nuevo), [false]); // idempotente
-  void hoy;
 });
 
 // ---- Moneda extranjera ----

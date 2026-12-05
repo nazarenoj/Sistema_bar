@@ -144,7 +144,7 @@ const TABS = [
         cuenta('origen_id', 'Cuenta que entrega'), cuenta('destino_id', 'Cuenta que recibe'), { k: 'importe_divisa', etiqueta: 'Importe en moneda extranjera', tipo: 'number', requerido: true }, { k: 'cotizacion', etiqueta: 'Cotización', tipo: 'number', requerido: true },
         { k: 'motivo', etiqueta: 'Motivo', requerido: true, ancho: 'completo' },
       ] } },
-    { id: 'saldos', titulo: 'Saldos', ruta: `${B}/informes/saldos`, permiso: 'financiero.saldos.ver' },
+    { id: 'saldos', titulo: 'Saldos', ruta: `${B}/informes/saldos`, permiso: 'financiero.saldos.ver', filtros: [{ k: 'sucursal', etiqueta: 'Sucursal', tipo: 'select', opciones: [['todas', 'Todas']], ayuda: 'Sin elegir, la de la sesión.' }] },
     { id: 'flujo', titulo: 'Flujo de fondos', ruta: `${B}/informes/flujo`, permiso: 'financiero.informes.ver', filas: (d) => d.filas ?? [],
       filtros: [{ k: 'periodo', etiqueta: 'Agrupar por', tipo: 'select', opciones: [['dia', 'Día'], ['semana', 'Semana'], ['mes', 'Mes']] }, { k: 'dias', etiqueta: 'Días a proyectar', tipo: 'number' }] },
     { id: 'balance', titulo: 'Balance', ruta: `${B}/informes/balance`, permiso: 'financiero.informes.ver',

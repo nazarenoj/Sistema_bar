@@ -1,6 +1,7 @@
 // Sucursal en la que corre cada solicitud (base única por cliente). Viaja en AsyncLocalStorage, como la instancia. Sin sucursal en
 // contexto vale la única activa; con más de una, pedirla falla: nunca "todas" ni una cualquiera por omisión.
-// shortcut: las columnas `sucursal_id` que agregan las migraciones 119 en adelante tienen DEFAULT 1 (copias viejas y datos de prueba); quitarlo antes de permitir una segunda sucursal.
+// shortcut: las columnas `sucursal_id` y `empresa_id` de las migraciones 119 en adelante tienen DEFAULT 1 (copias viejas y datos de prueba); toda alta de la aplicación
+// tiene que indicarlas (lo exige test/sucursales_separacion.test.js). Quitar el valor por omisión cuando una migración reescriba esas tablas.
 const { AsyncLocalStorage } = require('async_hooks');
 const pool = require('../config/db');
 const registro = require('../instancias/registro');

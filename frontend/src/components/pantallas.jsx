@@ -7,7 +7,7 @@ import Clientes from './clientes/Clientes'
 import { Produccion, Inventario, Calidad, Proveedores } from './modulos/stockOperativo'
 import { Reservas, Comisiones, Carta, Precios } from './modulos/ventasExtra'
 import { Cobranzas, Fidelizacion } from './modulos/clientesExtra'
-import { Copias, Correo, Padron, Consolidacion, Seguridad, Integraciones } from './modulos/sistema'
+import { Copias, Correo, Padron, Sucursales, Seguridad, Integraciones } from './modulos/sistema'
 import { Contable } from './modulos/contable'
 import { FinCajas, FinPagos, FinCobros, FinInformes } from './modulos/financiero'
 import { ComProveedores, ComComprobantes, ComPagos, ComAbastecimiento } from './modulos/compras'
@@ -35,7 +35,7 @@ export const PANTALLAS = {
   integraciones: Integraciones,
   correo: Correo,
   padron: Padron,
-  consolidacion: Consolidacion,
+  sucursales: Sucursales,
   seguridad: Seguridad,
   reservas: Reservas,
   comisiones: Comisiones,

@@ -2,7 +2,7 @@
 // Se define en `instancias.json` (ruta cambiable con INSTANCIAS_FILE; no se versiona):
 //   [{ "codigo": "CHP01", "db": "chepola_chp01", "hosts": ["chp01.ejemplo.com"],
 //      "afip": { "cuit": "20...", "entorno": "produccion", "certPath": "...", "keyPath": "..." } }]
-// "nombre" y "principal" (la Casa Central) los escribe el alta de sucursales desde la aplicación.
+// Con varias, "principal" marca la que atiende a quien no indica ninguna.
 // "dbHost", "dbUser", "dbPassword" y "dbPort" son opcionales (por defecto, los del .env).
 // Sin archivo, hay una sola instancia "DEFAULT" que usa DB_NAME y las AFIP_* del .env: así la
 // instalación actual sigue andando igual.
@@ -60,18 +60,6 @@ const listar = () => { if (!instancias.size) cargar(); return [...instancias.val
 
 const predeterminada = () => { const l = listar(); return l.length === 1 ? l[0] : l.find((i) => i.principal) || null; };
 
-// Suma una sucursal sin reiniciar: la anota en instancias.json (la Casa Central queda como "principal", la que atiende a quien no indica
-// sucursal) y la incorpora sin tocar los pools abiertos. Sin archivo, la instancia única actual pasa a ser su primer renglón.
-const agregar = (central, nueva, entrada) => {
-  const crudo = fs.existsSync(archivo()) ? JSON.parse(fs.readFileSync(archivo(), 'utf8')) : [{ codigo: central.codigo, db: central.db }];
-  const lista = [...crudo.map((i) => (i.codigo === central.codigo ? { ...i, principal: true } : i)), entrada];
-  const temporal = `${archivo()}.tmp`;
-  fs.writeFileSync(temporal, `${JSON.stringify(lista, null, 2)}\n`);
-  fs.renameSync(temporal, archivo());
-  central.principal = true;
-  instancias.set(nueva.codigo, nueva);
-};
-
 // Instancia de una request: cabecera X-Instancia, o el host. Una instalación con una sola
 // instancia no necesita ninguna de las dos.
 const resolver = (req) => {
@@ -94,4 +82,4 @@ const cerrarTodas = async () => {
   for (const i of instancias.values()) if (i.pool) { await i.pool.end(); i.pool = null; }
 };
 
-module.exports = { preparar, agregar, listar,resolver, migrarTodas, actual, dentroDe, poolDe, cerrarTodas, recargar: cargar };
+module.exports = { listar, resolver, migrarTodas, actual, dentroDe, poolDe, cerrarTodas, recargar: cargar };

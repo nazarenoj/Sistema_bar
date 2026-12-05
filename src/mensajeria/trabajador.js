@@ -39,13 +39,6 @@ const mantenimiento = async () => {
   await revisarDisco();
   await require('../modulos/desinstalacion').mantenimiento().catch((e) => logger.error(`[desinstalacion] ${e.message}`));
   await require('../servicios/correoService').enviarCola().catch((e) => logger.error(`[correo] ${e.message}`));
-  if (await require('../funciones/servicio').estaActiva('USU-CONSOL')) {
-    const C = require('../servicios/consolidacionService');
-    await C.vigilarClave().catch((e) => logger.error(`[consolidacion] ${e.message}`));
-    await require('../servicios/sucursalesService').automatico().catch((e) => logger.error(`[sucursales] ${e.message}`));
-    await C.enviarPendientes().catch((e) => logger.error(`[consolidacion] ${e.message}`));
-    await C.control({ alertar: true }).catch((e) => logger.error(`[consolidacion] ${e.message}`));
-  }
   await require('../servicios/monedaService').actualizarAutomaticas().catch((e) => logger.error(`[cotizaciones] ${e.message}`));
   await require('../servicios/copiaService').mantenimiento().catch((e) => logger.error(`[copias] ${e.message}`));
   await Mensajeria.escalarVencidos();

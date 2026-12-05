@@ -133,12 +133,6 @@ export const Contable = (p) => (
           descargaCon: (f, v) => ({ ruta: `${B}/exportar/diario${qs({ plantilla: f.id, desde: v.desde, hasta: v.hasta })}`, nombre: `diario-${f.id}.csv` }) },
         { titulo: 'Borrar', estilo: 'rojo', metodo: 'DELETE', permiso: 'contable.plantillas.editar', ruta: (f) => `${B}/plantillas/${f.id}`, confirmar: '¿Borrar la plantilla?' },
       ] },
-    { id: 'consolidado', titulo: 'Balance consolidado', ruta: `${B}/consolidacion/balance`, permiso: 'contable.ver', filtros: [{ k: 'periodo', etiqueta: 'Período (AAAA-MM)', requerido: true }], filas: (d) => d.lineas ?? [],
-      descargas: [{ titulo: 'Excel', ruta: (f) => `${B}/consolidacion/balance${qs({ ...f, formato: 'xlsx' })}`, nombre: 'balance-consolidado.xlsx' }],
-      crear: { titulo: 'Equivalencias de una sucursal', ruta: (v) => `${B}/consolidacion/equivalencias/${v.sucursal}`, metodo: 'PUT', permiso: 'contable.consolidacion.configurar', campos: [
-        { k: 'sucursal', etiqueta: 'Código de sucursal', requerido: true },
-        { k: 'equivalencias', etiqueta: 'Equivalencias', tipo: 'filas', requerido: true, columnas: [{ k: 'suc', etiqueta: 'Cuenta de la sucursal' }, { k: 'central', etiqueta: 'Cuenta de la Casa Central' }] },
-      ], armar: (v) => ({ equivalencias: Object.fromEntries(v.equivalencias.filter(x => x.suc && x.central).map(x => [x.suc, x.central])) }) } },
     { id: 'controles', titulo: 'Controles', ruta: `${B}/controles/historial`, permiso: 'contable.ver',
       ver: { titulo: 'Control', ruta: (f) => `${B}/controles/${f.id}` },
       acciones: [],

@@ -6,7 +6,8 @@ const Cuentas = require('../financiero/cuentaService');
 const Movimientos = require('../financiero/movimientoService');
 const { manejar } = require('../financiero/comun');
 const requiereModulo = require('../middleware/requiereModulo');
-const { requierePermiso, validarAutorizacion } = require('../middleware/requierePermiso');
+const { requierePermiso, validarAutorizacion, conSucursales } = require('../middleware/requierePermiso');
+const Sucursal = require('../sucursales/contexto');
 const { sinAlcanceVentas } = require('../middleware/requiereAlcance');
 const { auditar } = require('../utils/auditar');
 const { enviarReporte, FORMATOS_VALIDOS, FORMATO_POR_DEFECTO } = require('../servicios/reporteService');
@@ -46,9 +47,14 @@ router.get('/informes/turnos', INFORMES, manejar(async (req, res) => {
     { nombre: 'Turnos', columnas: [col('turno_id', 'Turno'), col('caja', 'Caja', 'texto', 22), col('cajero', 'Cajero'), col('estado', 'Estado'), col('reaperturas', 'Reaperturas'), col('diferencia', 'Diferencia', 'moneda')], filas: t.filas },
     { nombre: 'Por cajero', columnas: [col('cajero', 'Cajero'), col('turnos', 'Turnos'), col('faltantes', 'Faltantes', 'moneda'), col('sobrantes', 'Sobrantes', 'moneda'), col('neto', 'Neto', 'moneda')], filas: t.por_cajero }] });
 }));
-router.get('/informes/saldos', requierePermiso('financiero.saldos.ver'), sinAlcanceVentas, manejar(async (req, res) => {
-  const filas = await Cuentas.listar({ conSaldo: true, soloActivas: true });
-  await exportar(req, res, filas, { titulo: 'Saldos por caja y cuenta', hojas: [{ nombre: 'Saldos', columnas: [col('nombre', 'Caja o cuenta', 'texto', 30), col('tipo', 'Tipo'), col('moneda', 'Moneda'), col('saldo', 'Saldo', 'moneda')], filas }] });
+router.get('/informes/saldos', requierePermiso('financiero.saldos.ver'), conSucursales('financiero.saldos.ver'), sinAlcanceVentas, manejar(async (req, res) => {
+  const porId = new Map(); // las cuentas de la empresa se ven desde todas sus sucursales: van una sola vez
+  for (const s of req.sucursales) {
+    for (const c of await Sucursal.dentroDe(s, () => Cuentas.listar({ conSaldo: true, soloActivas: true })))
+      if (!porId.has(c.id)) porId.set(c.id, req.query.sucursal ? { sucursal: c.tipo.startsWith('caja') ? s.nombre : '', ...c } : c);
+  }
+  const filas = [...porId.values()];
+  await exportar(req, res, filas, { titulo: 'Saldos por caja y cuenta', hojas: [{ nombre: 'Saldos', columnas: [...(req.query.sucursal ? [col('sucursal', 'Sucursal')] : []), col('nombre', 'Caja o cuenta', 'texto', 30), col('tipo', 'Tipo'), col('moneda', 'Moneda'), col('saldo', 'Saldo', 'moneda')], filas }] });
 }));
 router.get('/informes/movimientos', requierePermiso('financiero.movimientos.ver'), sinAlcanceVentas, manejar(async (req, res) => {
   const q = req.query;

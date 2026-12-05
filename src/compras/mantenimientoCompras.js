@@ -10,7 +10,7 @@ const vuelta = async () => {
     await registro.dentroDe(inst, async () => {
       try {
         if (!(await require('../modulos/registro').estaInstalado('compras'))) return;
-        // Todo esto es de la empresa (CUIT): una vez por cada una. shortcut: los avisos quedan en la sucursal desde la que corre, Etapa 8.
+        // Todo esto es de la empresa (CUIT): una vez por cada una. shortcut: los avisos quedan en la sucursal desde la que corre; repartirlos si en las demás no se los ve a tiempo.
         for (const sucursal of await Sucursal.unaPorEmpresa()) await Sucursal.dentroDe(sucursal, async () => {
           await Vencimientos.avisos();
           await Ordenes.avisarProgramadas();

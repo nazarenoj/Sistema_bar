@@ -3,7 +3,7 @@
 Paso a un servidor y una base por cliente (ver `CLAUDE.md`). La lista que vale es
 `src/sucursales/tablas.js`; la prueba `test/sucursales_tablas.test.js` falla si aparece una tabla sin
 declarar. Hoy son 289. Están hechas la Etapa 0 (esta clasificación), la 1 (cimientos), la 2 (ventas y
-facturación), la 3 (stock), la 4 (financiero), la 5 (clientes y compras), la 6 (contable) y la 7 (tienda online).
+facturación), la 3 (stock), la 4 (financiero), la 5 (clientes y compras), la 6 (contable), la 7 (tienda online) y la 8 (cierre).
 
 ## Criterios aplicados
 
@@ -86,6 +86,12 @@ Dados por aceptados al empezar la Etapa 1; los de stock, cajas y compras se pued
 - Tienen sucursal: pedidos online, disponibilidad publicada y su sincronización, zonas de delivery, conectores de
   plataformas y sus eventos, reservas de la tienda y los pedidos que recibe Ventas.
 - El comprador elige la sucursal; un pedido, una reserva o un conector se atienden siempre en la suya.
+
+## Qué dejó la Etapa 8
+
+- Empresas y sucursales se cargan desde la aplicación; toda ruta está verificada contra dos sucursales.
+- La consolidación se quitó del código; sus tablas siguen declaradas como compartidas y sin uso.
+- El filtro «sucursal / todas» está en el registro de ventas, el inventario valorizado y los saldos de cajas.
 
 ### Compartidas por todo el cliente
 

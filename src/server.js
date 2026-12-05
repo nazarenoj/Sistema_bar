@@ -81,14 +81,12 @@ const conPendientesRoutes = require('./routes/conPendientesRoutes');
 const conLibrosRoutes = require('./routes/conLibrosRoutes');
 const conControlesRoutes = require('./routes/conControlesRoutes');
 const conCierreRoutes = require('./routes/conCierreRoutes');
-const conConsolidacionRoutes = require('./routes/conConsolidacionRoutes');
 const finPlataformaRoutes = require('./routes/finPlataformaRoutes');
 const mantenimientoCompras = require('./compras/mantenimientoCompras');
 const correoRoutes = require('./routes/correoRoutes');
 const lecturaRoutes = require('./routes/lecturaComprobanteRoutes');
 const comprobanteTerceroRoutes = require('./routes/comprobanteTerceroRoutes');
 const segundoFactorRoutes = require('./routes/segundoFactorRoutes');
-const consolidacionRoutes = require('./routes/consolidacionRoutes');
 const mantenimientoVentas = require('./services/mantenimientoVentas');
 const stockReposicionRoutes = require('./routes/stockReposicionRoutes');
 const mantenimientoStock = require('./stock/mantenimientoStock');
@@ -117,8 +115,6 @@ const instancia        = require('./middleware/instancia');
 const idempotencia     = require('./middleware/idempotencia');
 const horaCliente      = require('./middleware/horaCliente');
 require('./services/indicadoresVentas');
-require('./services/paqueteVentas'); // y publican su paquete de consolidación (F4)
-require('./stock/paqueteStock'); // Ventas registra sus indicadores del tablero (F3)
 require('./stock/indicadoresStock');
 require('./stock/destinoEquivalencia');
 require('./clientes/creditoPuerto');
@@ -137,7 +133,7 @@ require('./compras/informeService'); // indicadores de Compras para el tablero (
 require('./compras/chequeReceptor'); // cheque rechazado que se endosó a un proveedor (H5)
 require('./compras/gastoReceptor'); // gasto con comprobante fiscal de Financiero al Libro IVA (RF03)
 require('./financiero/chequeService'); // cheques que llegan de Clientes y Compras (G8)
-require('./financiero/indicadoresFinanciero'); // tablero y paquete de consolidación (G9)
+require('./financiero/indicadoresFinanciero'); // tablero (G9)
 require('./financiero/proyeccionService'); // vencimientos que publican Clientes y Compras (G9)
 const mantenimientoFinanciero = require('./financiero/mantenimientoFinanciero');
 require('./clientes/cuentaReceptor');
@@ -167,8 +163,6 @@ process.on('uncaughtException', async (err) => {
 const app = express();
 const PORT = process.env.PORT || 3000;
 
-// Un paquete de consolidación (existencias de todo el depósito) pasa el límite común de 100 KB.
-app.use(['/api/consolidacion/importar', '/api/consolidacion/recibir'], express.json({ limit: '300kb' }));
 app.use(express.json());
 app.use(requestLogger);
 
@@ -178,8 +172,6 @@ app.get('/health', (req, res) => {
 });
 // La tienda publica va fuera de /api y sin sesion: su codigo identifica la instancia (Ventas Online RN01).
 app.use('/tienda/:codigo', onlPublicaRoutes);
-// La pantalla de ingreso ofrece las sucursales antes de saber en cuál se entra.
-app.get('/api/sucursales-ingreso', (req, res) => res.json(require('./servicios/sucursalesService').paraIngresar()));
 app.use('/api', instancia);
 
 app.get('/api', (req, res) => {
@@ -233,7 +225,6 @@ app.use('/api/auth', authRoutes);
 // El latido de la pantalla va antes del requireAuth general porque no debe contar como actividad
 // del usuario (si no, una terminal abandonada nunca vencería por inactividad).
 app.post('/api/terminales/ping', requireAuth.pasivo, ping);
-app.post('/api/consolidacion/recibir', consolidacionRoutes.recibir); // firmado por la sucursal, sin sesión
 app.use('/api', requireAuth);
 // Las terminales se enteran de un cambio de funciones por la versión que viaja en cada respuesta (RN46).
 app.use('/api', async (req, res, next) => {
@@ -246,7 +237,7 @@ app.get('/api/solicitudes/:id', idempotencia.estado);
 app.use('/api', horaCliente);
 app.use('/api', idempotencia);
 
-app.use('/api/sucursales',  require('./routes/sucursalRoutes'));
+app.use('/api',             require('./routes/sucursalRoutes')); // empresas y sucursales
 app.use('/api/productos',   productoRoutes);
 app.use('/api/ventas',      ventaRoutes);
 app.use('/api/formas-pago', formaPagoRoutes);
@@ -322,7 +313,6 @@ app.use('/api/contable', conPendientesRoutes);
 app.use('/api/contable', conLibrosRoutes);
 app.use('/api/contable', conControlesRoutes);
 app.use('/api/contable', conCierreRoutes);
-app.use('/api/contable', conConsolidacionRoutes);
 app.use('/api/financiero', finPlataformaRoutes);
 require('./financiero/plataformaService'); // comisiones y liquidaciones de plataformas (I11)
 require('./ventas_online/conectorService'); // estados hacia la plataforma y comision a Financiero (I11)
@@ -330,7 +320,6 @@ require('./contable/receptor'); // eventos hacia Contable (J1)
 require('./contable/automaticos'); // asientos automaticos (J3)
 require('./contable/conceptos'); // conceptos del rubro (J6)
 require('./contable/divisas'); // cuentas y operaciones en moneda extranjera
-require('./contable/consolidacion'); // paquete y balance consolidado (J9)
 for (const f of ['financiero', 'stock', 'clientes', 'compras', 'services']) require(`./${f}/consultasContable`); // consultas hacia Contable (J7, llamada n.º 18)
 require('./ventas_online/gestionService'); // entrega a Ventas y avisos al cliente (I8)
 app.use('/api/correo', correoRoutes);
@@ -338,7 +327,6 @@ app.use('/api/lectura-comprobantes', lecturaRoutes.lectura);
 app.use('/api/equivalencias-terceros', lecturaRoutes.equivalencias);
 app.use('/api/comprobantes-terceros', comprobanteTerceroRoutes);
 app.use('/api/2fa', segundoFactorRoutes);
-app.use('/api/consolidacion', consolidacionRoutes);
 app.use('/api/reposicion-auto', stockReposicionRoutes);
 app.use('/api/categorias',  catalogoRoutes.categorias);
 app.use('/api/sectores',    catalogoRoutes.sectores);

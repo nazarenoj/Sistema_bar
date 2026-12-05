@@ -4,7 +4,6 @@ const pool = require('../config/db');
 const registro = require('../instancias/registro');
 const Auditoria = require('../models/auditoriaModel');
 const { cifrar, descifrar } = require('../utils/secretos');
-const C = require('./consolidacionService');
 
 class RotacionInvalida extends Error {}
 
@@ -34,13 +33,10 @@ const rotarInstancia = async () => {
     }
   }
 
-  const firma = (await C.estado()).sucursal ? 'clave de firma nueva' : 'no es sucursal';
-  if (firma === 'clave de firma nueva') await C.regenerarClave();
-
   // Va al final: sella la cadena con la clave nueva y marca la instancia como hecha.
   await Auditoria.registrar({ modulo: 'seguridad', accion: 'rotar_claves', entidad: 'instancia', entidad_id: '1', actor: { username: 'sistema' },
-    detalle: `PIN y tarjetas borrados: ${usuarios.length}; correo: ${correo}; consolidación: ${firma}` });
-  return { sin_pin: usuarios.map((u) => u.username), correo, firma };
+    detalle: `PIN y tarjetas borrados: ${usuarios.length}; correo: ${correo}` });
+  return { sin_pin: usuarios.map((u) => u.username), correo };
 };
 
 const rotar = async ({ forzar = false } = {}) => {

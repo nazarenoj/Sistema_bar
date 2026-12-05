@@ -12,7 +12,7 @@ const Factura = require('../models/facturaModel');
 const { generarFacturaPDF } = require('../services/facturaPdfService');
 const { generarTicketVenta } = require('../services/ticketService');
 const { recuperarDesdeArca } = require('../services/recuperarComprobanteService');
-const { requierePermiso } = require('../middleware/requierePermiso');
+const { requierePermiso, conSucursales } = require('../middleware/requierePermiso');
 const { alcanceVentas, ventaVisible } = require('../middleware/requiereAlcance');
 
 const router = Router();
@@ -27,9 +27,9 @@ router.get('/clientes/buscar', requierePermiso('ventas.cuenta.cobrar'), async (r
   try { res.json(await (await puertos.obtener('credito')).buscarCliente(req.query.q)); } catch (err) { next(err); }
 });
 
-router.get('/', requierePermiso('ventas.historial.ver'), async (req, res, next) => {
+router.get('/', requierePermiso('ventas.historial.ver'), conSucursales('ventas.historial.ver'), async (req, res, next) => {
   try {
-    res.json(await Registro.listar(await consulta(req)));
+    res.json(await Registro.listar(await consulta(req), req.sucursales));
   } catch (err) {
     if (err instanceof Registro.FiltroInvalido) return res.status(400).json({ error: err.message });
     next(err);
@@ -50,13 +50,13 @@ const COLUMNAS_EXPORTAR = [
 const ETIQUETA_MODALIDAD = { no_fiscal: 'No fiscal' };
 
 // Exporta lo filtrado (csv, xlsx, pdf o json). Si supera el límite configurado se rechaza en vez de truncar (EX17).
-router.get('/exportar', requierePermiso('ventas.historial.exportar'), async (req, res, next) => {
+router.get('/exportar', requierePermiso('ventas.historial.exportar'), conSucursales('ventas.historial.exportar'), async (req, res, next) => {
   const formato = req.query.formato || FORMATO_POR_DEFECTO;
   if (!FORMATOS_VALIDOS.includes(formato)) return res.status(400).json({ error: `"formato" debe ser uno de: ${FORMATOS_VALIDOS.join(', ')}.` });
   try {
-    const { ventas, totales } = await Registro.paraExportar(await consulta(req));
+    const { ventas, totales } = await Registro.paraExportar(await consulta(req), req.sucursales);
     const filas = ventas.map((v) => ({
-      fecha: v.created_at, mesa: `Mesa ${v.numero_mesa}`, estado: v.estado,
+      sucursal: v.sucursal, fecha: v.created_at, mesa: `Mesa ${v.numero_mesa}`, estado: v.estado,
       comprobante: v.condicion_fiscal === 'no_fiscal' ? ETIQUETA_MODALIDAD.no_fiscal : v.factura_id ? etiqueta(TIPO_COMPROBANTE_LABEL, v.tipo_comprobante) : 'Sin comprobante',
       numero: v.numero ? `${String(v.punto_venta).padStart(4, '0')}-${String(v.numero).padStart(8, '0')}` : v.numero_no_fiscal ? `NF ${v.numero_no_fiscal}` : '',
       formas: (v.formas || '').split(',').map((f) => etiqueta(METODO_PAGO_LABEL, f)).join(' + '), usuario: v.usuario || '', total: v.total, devuelto: v.devuelto,
@@ -66,7 +66,7 @@ router.get('/exportar', requierePermiso('ventas.historial.exportar'), async (req
       filtros: Object.entries(req.query).filter(([k, v]) => v !== '' && !['formato'].includes(k)).map(([label, valor]) => ({ label, valor: String(valor) })),
       resumen: [{ label: 'Ventas', valor: totales.cantidad, tipo: 'numero' }, { label: 'Total vendido (neto de devoluciones)', valor: totales.total, tipo: 'moneda' },
         ...totales.por_forma_pago.map((p) => ({ label: `Por forma de pago: ${etiqueta(METODO_PAGO_LABEL, p.forma)}`, valor: p.total, tipo: 'moneda' }))],
-      hojas: [{ nombre: 'Ventas', columnas: COLUMNAS_EXPORTAR, filas }],
+      hojas: [{ nombre: 'Ventas', columnas: req.query.sucursal ? [{ key: 'sucursal', label: 'Sucursal', tipo: 'texto', ancho: 16 }, ...COLUMNAS_EXPORTAR] : COLUMNAS_EXPORTAR, filas }],
     }, formato, `registro-ventas-${req.query.desde || 'inicio'}_a_${req.query.hasta || 'hoy'}`);
   } catch (err) {
     if (err instanceof Registro.FiltroInvalido) return res.status(400).json({ error: err.message, limite: err.limite });

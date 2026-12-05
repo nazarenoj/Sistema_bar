@@ -24,7 +24,7 @@ sin pantallas todavía). **Ventas Online** también (Fase I, v92.0.0): tienda p�
 carrito, cupones y cuentas, checkout con reserva de stock, pagos por Mercado Pago, envíos propios y pedidos programados, gestión de
 pedidos, facturación y pesaje, cancelaciones y arrepentimiento, plataformas, reservas, informes e indicadores (por API, sin pantallas). **Contable** también (Fase J, v100.0.0): plan de cuentas
 por perfil de rubro, inicio de la contabilidad, ejercicios y períodos, reglas de imputación, asientos automáticos (individuales o resumidos), manuales y recurrentes, pendientes de imputar, libros
-y balance, conceptos del rubro, controles cruzados y asiento de apertura, cierre de ejercicio, revaluación, exportación con plantillas y consolidación en Casa Central (por API, sin pantallas).
+y balance, conceptos del rubro, controles cruzados y asiento de apertura, cierre de ejercicio, revaluación, exportación con plantillas (por API, sin pantallas).
 Con esto termina el plan de módulos de `plan-checkpoints-opcionales.md`. Lo que quedó diferido está en `Pendientes.md`.
 
 ## Dirección del producto
@@ -53,7 +53,7 @@ Con esto termina el plan de módulos de `plan-checkpoints-opcionales.md`. Lo que
   (explicada en `docs/clasificacion-tablas.md`): **toda tabla nueva se declara ahí**.
   **Se implementa por etapas; están hechas la Etapa 0** (documentos y clasificación), **la Etapa 1**
   (cimientos, v111.0.0), **la Etapa 2** (ventas y facturación, v112.0.0), **la Etapa 3** (stock,
-  v113.0.0), **la Etapa 4** (financiero, v114.0.0), **la Etapa 5** (clientes y compras, v115.0.0), **la Etapa 6** (contable, v116.0.0) **y la Etapa 7** (tienda online, v117.0.0): la plataforma, el salón, los pedidos, la cocina,
+  v113.0.0), **la Etapa 4** (financiero, v114.0.0), **la Etapa 5** (clientes y compras, v115.0.0), **la Etapa 6** (contable, v116.0.0), **la Etapa 7** (tienda online, v117.0.0) **y la Etapa 8** (cierre, v118.0.0): la plataforma, el salón, los pedidos, la cocina,
   las ventas, las devoluciones, la facturación, las reservas, el stock, el financiero, los clientes, las
   compras, la contabilidad y la tienda online distinguen sucursal o empresa. La tienda es una por empresa (configuración, páginas, catálogo publicado, cuentas, carritos, cupones, cobros y reintegros); el comprador elige la sucursal (cabecera `X-Sucursal`) y los pedidos, la disponibilidad, las zonas, los conectores y las reservas son de ella. La contabilidad es de la
   empresa (plan, ejercicios, períodos, reglas, libros) y cada asiento, pendiente y modelo recurrente lleva
@@ -65,17 +65,19 @@ Con esto termina el plan de módulos de `plan-checkpoints-opcionales.md`. Lo que
   configuración, los cheques, las divisas y las plataformas son de la empresa (`cuentaVisible` en
   `src/financiero/comun.js`). La existencia de una sucursal es la suma de los movimientos de sus depósitos
   (`src/stock/saldoSucursal.js`); `productos.stock` e `insumos.stock` son el total del cliente. ARCA es de la empresa
-  (`empresas.arca`) y el punto de venta de la sucursal (`sucursales.punto_venta`), sin pantalla todavía
-  (la empresa 1 toma lo de la instancia). Lo que una sucursal cambia de la carta compartida va en
+  (`empresas.arca`) y el punto de venta de la sucursal (`sucursales.punto_venta`); empresas y sucursales se
+  cargan en Sistema › Sucursales (`src/models/sucursalModel.js`; la empresa 1 toma lo de la instancia mientras
+  no tenga datos propios, y los certificados se copian a mano en `certs/` del servidor). Lo que una sucursal cambia de la carta compartida va en
   `producto_sucursal` y `sucursal_exclusiones` (`src/models/productoSucursalModel.js`). La sucursal viaja en `src/sucursales/contexto.js` y sin ella en contexto, habiendo más
   de una, la operación falla; los roles por sucursal van en `usuario_roles_sucursal`, y las acciones que
-  puede dar un rol de sucursal son `DE_SUCURSAL` en el catálogo de permisos. Toda ruta nueva se prueba en
-  `test/sucursales_separacion.test.js` o se anota como pendiente. Cada etapa se confirma antes de empezar: 1 cimientos (empresas,
+  puede dar un rol de sucursal son `DE_SUCURSAL` en el catálogo de permisos. Toda ruta nueva se prueba contra dos
+  sucursales en `test/sucursales_separacion.test.js`, y toda alta en una tabla con sucursal o empresa la
+  indica. El filtro «sucursal / todas» (`conSucursales`) está en el registro de ventas, el inventario
+  valorizado y los saldos de cajas. Las etapas fueron: 1 cimientos (empresas,
   sucursales, contexto, rol por sucursal, ID_Global con el código de sucursal, pruebas de que no se
   mezclan datos) · 2 ventas y facturación · 3 stock · 4 financiero · 5 clientes y compras ·
   6 contable · 7 tienda online · 8 cierre (pantallas, informes «sucursal / todas», quitar
-  consolidación y alta de sucursal como base). No se puede crear una segunda sucursal en la base hasta
-  que las pruebas de separación cubran todas las rutas. Quedan fuera las transferencias de stock entre
+  consolidación y alta de sucursal como base). Quedan fuera las transferencias de stock entre
   sucursales, las operaciones entre sociedades y el balance conjunto de varios CUIT.
 - **Motor**: se queda en **MySQL** (Hostinger no ofrece PostgreSQL fuera de un VPS). Mantener el SQL
   simple y concentrado en `src/models` para poder migrar a PostgreSQL más adelante. Dinero siempre
@@ -108,13 +110,12 @@ Con esto termina el plan de módulos de `plan-checkpoints-opcionales.md`. Lo que
 - **Pruebas**: `npm test` (node:test) corre contra un MySQL/MariaDB local descartable, con las
   variables `DB_HOST`, `DB_USER`, `DB_PASSWORD` y `DB_PORT`; crea y borra su propia base y se niega a
   correr contra un servidor remoto salvo `TEST_PERMITIR_REMOTO=1`.
-- **Instancias** (así funciona el código hasta que avancen las etapas): cada cliente o sucursal es una instancia (su propia base). `instancias.json` (no se
+- **Instancias**: cada cliente es una instancia (su propia base); las sucursales son filas dentro de ella. `instancias.json` (no se
   versiona; ejemplo en `instancias.example.json`) las lista con su código, base, direcciones web y datos de
   ARCA; sin archivo hay una sola instancia `DEFAULT` con el `.env`. La app resuelve la instancia de cada
   request (cabecera `X-Instancia` o dirección web) y los modelos usan `pool` sin saber de instancias
-  (`src/instancias/registro.js`). Alta: `npm run alta -- ... --registrar`. Hoy el cliente también da de
-  alta sucursales desde la Casa Central (Sistema › Sucursales), que crea la base y consolida sola (el
-  usuario de MySQL tiene que poder crear bases). La app nunca borra bases.
+  (`src/instancias/registro.js`). Alta: `npm run alta -- ... --registrar`. La consolidación en Casa Central
+  y el alta de sucursales como bases se quitaron (sus tablas quedan, sin uso). La app nunca borra bases.
 - **Plataforma (Fase A)**: permisos por rol con `requierePermiso(accion)` (catálogo en
   `src/permisos/catalogo.js`; las acciones nuevas de cada módulo se suman ahí y en una migración con
   los niveles de cada rol), auditoría encadenada con `auditar(req, ...)`, funciones activables

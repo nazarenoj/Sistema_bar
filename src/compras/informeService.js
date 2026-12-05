@@ -124,7 +124,7 @@ const f = (d) => new Date(d).toLocaleDateString('en-CA');
 const comprasDe = async (desde, hasta, groupBy) => {
   const campo = groupBy === 'rubro' ? "COALESCE(r.nombre, 'Sin rubro')" : 'pr.razon_social';
   return (await pool.query(`SELECT ${campo} AS clave, SUM(${SIGNO} * c.total) AS total FROM cmp_comprobantes c JOIN cmp_proveedores pr ON pr.id = c.proveedor_id LEFT JOIN cmp_rubros r ON r.id = pr.rubro_id
-    WHERE c.empresa_id = ? AND ${VIGENTE} AND ${COMPRA} AND c.fecha BETWEEN ? AND ? GROUP BY clave ORDER BY total DESC`, [await Sucursal.empresaId(), f(desde), f(hasta)]))[0].map((x) => ({ clave: x.clave, valor: num(x.total) }));
+    WHERE c.empresa_id = ? AND ${VIGENTE} AND ${COMPRA} AND c.fecha BETWEEN ? AND ? GROUP BY ${campo} ORDER BY total DESC`, [await Sucursal.empresaId(), f(desde), f(hasta)]))[0].map((x) => ({ clave: x.clave, valor: num(x.total) }));
 };
 
 Tablero.registrar([

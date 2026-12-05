@@ -7,7 +7,8 @@ const Costos = require('../stock/costoService');
 const Compromiso = require('../stock/compromisoService');
 const Parametro = require('../models/parametroModel');
 const soloAdministrador = require('../middleware/soloAdministrador');
-const { requierePermiso, validarAutorizacion, permisosDe } = require('../middleware/requierePermiso');
+const { requierePermiso, validarAutorizacion, permisosDe, conSucursales } = require('../middleware/requierePermiso');
+const Sucursal = require('../sucursales/contexto');
 const { delRequest, exigirDepositos } = require('../middleware/requiereAlcance');
 const Deposito = require('../models/depositoModel');
 const { auditar } = require('../utils/auditar');
@@ -56,7 +57,12 @@ router.get('/kardex', VER, manejar(async (req, res) => {
 }));
 
 // Inventario valorizado a una fecha (RF18): cantidad y valor con el costo congelado de cada movimiento.
-router.get('/valorizado', VER, manejar(async (req, res) => res.json(await Costos.valorizado({ fecha: req.query.fecha, deposito_id: req.query.deposito_id }, await depositosDe(req)))));
+router.get('/valorizado', VER, conSucursales('stock.movimientos.ver'), manejar(async (req, res) => {
+  const partes = [];
+  for (const s of req.sucursales) partes.push(await Sucursal.dentroDe(s, async () => ({ s, v: await Costos.valorizado({ fecha: req.query.fecha, deposito_id: req.query.deposito_id }, await depositosDe(req)) })));
+  if (!req.query.sucursal) return res.json(partes[0].v);
+  res.json({ ...partes[0].v, total: Costos.redondear(partes.reduce((a, p) => a + p.v.total, 0)), items: partes.flatMap((p) => p.v.items.map((i) => ({ sucursal: p.s.nombre, ...i }))) });
+}));
 
 // Costo vigente de un ítem (insumo o producto) con su origen; para un artículo, CI o CP según cómo se descuenta (RN62).
 router.get('/costos/:tipo/:id', VER, manejar(async (req, res) => {

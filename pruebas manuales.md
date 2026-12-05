@@ -50,7 +50,6 @@ Las cuatro que se habían detectado leyendo el código se corrigieron en las pan
 - [x] **RF18 · Funciones y perfiles de rubro:** prender y apagar; sin su requisito no activa; con datos vigentes no se apaga; cada perfil precarga las suyas.
 - [x] **RF19 · Tablero de indicadores** (USU-TABLERO): abrirlo → muestra indicadores según el rol. Falta probar: personalizarlo. ⚠ Sin pantalla para personalizar el tablero (solo se elige el período). 🆕 Pantalla creada: Inicio › «Personalizar».
 - [ ] **Claves comprometidas:** con la app detenida, mover la clave vieja a `CODIGO_PEPPER_ANTERIORES`, poner `CODIGO_PEPPER` y `JWT_SECRET` nuevos y correr `npm run rotar-claves` → hay que volver a ingresar, los PIN se asignan de nuevo, el correo sigue enviando y Auditoría dice «Cadena íntegra».
-- [ ] **RF20 · Consolidación Casa Central** (USU-CONSOL): Sistema › Sucursales › «Nueva sucursal» → anotar la contraseña; salir, elegir la sucursal en el ingreso, entrar como `admin` y vender. Al día siguiente (o con «Actualizar ahora») la Casa Central muestra «al día» y la venta aparece en Ventas consolidadas filtrando por la sucursal; actualizar de nuevo no duplica. Requiere que el usuario de MySQL pueda crear bases. El balance está en Contable. ⚠ Paquete por archivo y sucursales en otro servidor no tienen pantalla (todas corren en el mismo servidor): solo por API.
 - [x] **RF21 · Segundo factor** (USU-2FA): alta, login con código y con código erróneo.
 - [ ] **RF22 · Cotizaciones automáticas** (USU-COTIZ-AUTO): con la función activa, Monedas y equivalencias › Monedas › «Activar automática» en USD → «Cotización automática» queda en sí y en Cotizaciones aparece la del Banco Central, con comprador igual a vendedor. En una moneda que el Banco Central no publica (por ejemplo CUP) se niega. «Actualizar cotizaciones» vuelve a consultar; sin internet, avisa cuando la última supera las 24 h.
 - [x] **RF23 · Copia en destino externo** (USU-NUBE): crear una copia → llega al destino. Falta probar: reintento sin conexión. ⚠ La pantalla solo muestra el destino: configurarlo y reenviar es solo por API. 🆕 Pantalla creada: Copias de seguridad › Destino externo.
@@ -106,7 +105,6 @@ Las cuatro que se habían detectado leyendo el código se corrigieron en las pan
 - [ ] **RF43 · Reservas de mesa** (VEN-RESERVAS): crear, provocar un choque de horario, confirmar, no-show, lista de espera y asignar mesa. ⚠ El plano no marca la mesa reservada. 🆕 Pantalla creada: El plano de mesas marca «Reservada hh:mm» (próximas 3 horas).
 - [ ] **RF44 · Turnos y pedidos especiales:** cargar un pedido especial con fecha de entrega → aparece en su día y cambia de estado.
 - [ ] **RF45 · Indicadores:** abrir el tablero → total, ticket promedio, hora, turno, más vendidos y mozo cuadran con el registro. ⚠ Sin participación por modalidad ni plataformas.
-- [ ] **RF46 · Consolidación** (USU-CONSOL): generar el paquete del período → la casa central muestra los mismos totales. ⚠ Generación diaria automática no encontrada. Sin pantalla para publicar el paquete. 🆕 Pantalla creada: Sucursales › Publicar (sucursal). La generación diaria automática sigue sin estar.
 - [ ] **RF47 · Emisión concurrente:** facturar a la vez desde dos terminales → números correlativos sin repetir; una emisión dudosa se resuelve sin duplicar. ⚠ Necesita dos terminales y ARCA homologación.
 - [ ] **RF48 · Lote en la venta** (STK-LOTES, por API): vender indicando lote → descuenta de ese lote. ⚠ Sin pantalla. 🆕 Pantalla creada: Al agregar un artículo con lotes aparece el campo «Lote».
 - [ ] **RF49 · Forma de reintegro:** devolver en la forma original, en otra y repartido → otra forma pide supervisor y la suma debe igualar lo devuelto.
@@ -148,7 +146,6 @@ Las cuatro que se habían detectado leyendo el código se corrigieron en las pan
 - [ ] **RF31 · Modificadores e insumos** (VEN-MODIF): elegir leche vegetal → descuenta el sustituto. ⚠ El formulario de modificadores no deja elegir el insumo sustituto. 🆕 Pantalla creada: Configuración de stock › Sustitutos.
 - [ ] **RF32 · Agotados automáticos** (VEN-KDS): agotar un insumo → se marca agotado y al ingresar se quita; nunca bloquea la venta.
 - [ ] **RF33 · Indicadores** (USU-TABLERO): revisar mermas, rendimiento y vencimientos en el tablero.
-- [ ] **RF34 · Consolidación** (USU-CONSOL): generar el paquete → existencias valorizadas y mermas en la casa central. ⚠ Sin pantalla para publicar el paquete. 🆕 Pantalla creada: Sucursales › Publicar (sucursal).
 - [ ] **RF35 · Vendido contra descontado:** forzar un descuento pendiente → el informe muestra la diferencia.
 - [ ] **RF36 · Última unidad:** con bloqueo, vender la última desde dos terminales → solo una lo logra. ⚠ Sin pantalla para activar el bloqueo: se configura por API. 🆕 Pantalla creada: Configuración de stock › Artículos › Control («última unidad»).
 - [ ] **RF37 · Baja y conversión de series:** dar de baja series y convertir el artículo → conserva costo e historial. ⚠ La baja tiene pantalla; la conversión del artículo es por API. 🆕 Pantalla creada: Configuración de stock › Artículos › series.
@@ -215,7 +212,6 @@ Las cuatro que se habían detectado leyendo el código se corrigieron en las pan
 - [ ] **RF23 · Pago de comisiones** (VEN-COMISIONES): pagar una liquidación → egreso vinculado; anularla lo revierte. ⚠ Según el código, «Marcar pagada» no pide la caja y Financiero rechaza el pago (ver Fallas probables). 🆕 Pantalla creada: Comisiones › «Marcar pagada» pide la caja.
 - [ ] **RF24 · Pasarelas y plataformas:** cargar una liquidación online → comisión y neto correctos. ⚠ La pantalla lista y resuelve; la liquidación de la plataforma se carga por API. 🆕 Pantalla creada: Plataformas (Ventas Online) › Liquidación de plataforma.
 - [ ] **RF25 · Indicadores** (USU-TABLERO): saldos, flujo, diferencias y acreditaciones pendientes.
-- [ ] **RF26 · Consolidación** (USU-CONSOL): generar el paquete → totales por día y caja. ⚠ Sin pantalla para publicar el paquete. 🆕 Pantalla creada: Sucursales › Publicar (sucursal).
 - [ ] **RF27 · Cobros idempotentes:** reenviar un cobro → no se duplica. ⚠ La prueba completa es por API (reenviar la misma solicitud).
 - [ ] **RF28 · Cierre con cobros pendientes:** cerrar con una integración sin completar → los lista antes de calcular la diferencia. ⚠ La pantalla no muestra la lista de pendientes antes del cierre. 🆕 Pantalla creada: Turnos de caja › «Pendientes», antes de cerrar.
 
@@ -300,8 +296,6 @@ Las cuatro que se habían detectado leyendo el código se corrigieron en las pan
 - [ ] **RF19 · Comisiones de plataformas** (ONL-MARKETPLACES): contabiliza pedido y liquidación. ⚠ No hay cliente real de plataforma: por API. 🆕 Pantalla creada: Ventas Online › Plataformas › Liquidación.
 - [ ] **RF20 · Producción y mermas:** producir y mermar → asientos valorizados.
 - [ ] **RF21 · Reapertura de turno:** reabrir y recerrar → ajustes sin tocar lo anterior.
-- [ ] **RF22 · Paquete de consolidación** (CON-CONSOL): publicarlo desde la sucursal. ⚠ Sin pantalla para publicar; el paquete es mensual. 🆕 Pantalla creada: Sucursales › Publicar (sucursal).
-- [ ] **RF23 · Balance consolidado:** importar paquetes → total y columna por sucursal; reimportar no duplica. ⚠ Sin pantalla: por API. 🆕 Pantalla creada: Sucursales (importar) y Contable › Balance consolidado.
 - [ ] **RF24 · Remitos a facturar** (VEN-CC): remito y factura → la venta se reconoce con la factura.
 - [ ] **RF25 · Emisión de gift card:** vender una → deuda, nunca venta. ⚠ La gift card se vende por API. 🆕 Pantalla creada: Productos › tipo «Gift card».
 - [ ] **RF26 · Ventas sin comprobante fiscal:** vender no fiscal → no genera asiento.
@@ -381,3 +375,16 @@ Con una sola sucursal la tienda se tiene que ver y comportar igual que antes: si
 - [ ] **Panel:** los pedidos anteriores siguen listados; aceptar uno, pasarlo a listo y facturarlo.
 - [ ] **Zonas, cupones, conectores y reservas** anteriores siguen ahí.
 - [ ] **Sin selector:** con una sola sucursal no aparece la elección de sucursal.
+
+## 16. Base única: Etapa 8, empresas y sucursales (v118.0.0)
+
+Reemplaza a las pruebas de consolidación (Ventas RF46, Stock RF34, Financiero RF26, Usuarios RF20, Contable RF22 y RF23).
+
+- [ ] **Una sola sucursal:** el ingreso no pide sucursal y no aparece el filtro «Sucursal» en los informes.
+- [ ] **Alta:** Sistema › Sucursales › Nueva sucursal (código y punto de venta propios) → al ingresar pide cuál; la nueva entra vacía, con la misma carta y clientes.
+- [ ] **Vender en la nueva:** salón, mesa, pedido y cierre → la venta figura solo ahí.
+- [ ] **Todas:** en Ventas, Existencias › Valorizado y Saldos elegir «Todas» → suma las dos, con la columna Sucursal; el total coincide con la suma por forma de pago.
+- [ ] **Cambiar de sucursal** desde el menú de usuario.
+- [ ] **Roles por sucursal:** quitar el rol general a un usuario y darle uno en la nueva → solo entra ahí.
+- [ ] **Segunda empresa:** cargar CUIT y datos de ARCA, copiar el certificado a `certs/`, crear su sucursal y facturar en homologación.
+- [ ] **Baja:** dar de baja una sucursal → no se puede ingresar; reactivarla recupera sus datos.

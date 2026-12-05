@@ -18,7 +18,7 @@ const vuelta = async () => {
         const hoy = new Date().toDateString();
         if (hecho.get(inst.codigo) === hoy) return;
         hecho.set(inst.codigo, hoy);
-        // shortcut: los avisos de la empresa aparecen en su primera sucursal; repetirlos en todas cuando haya pantalla por sucursal (Etapa 8).
+        // shortcut: los avisos de la empresa aparecen en su primera sucursal; repetirlos en todas si en las demás no se los ve a tiempo.
         for (const sucursal of await Sucursal.unaPorEmpresa()) await Sucursal.dentroDe(sucursal, async () => {
           if (await Funciones.estaActiva('VEN-CC')) await Credito.revisarDiario();
           if (await Funciones.estaActiva('CLI-FIDEL')) await Fidelizacion.vencer(); // vencimientos y avisos de saldos (RN27)

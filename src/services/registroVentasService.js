@@ -20,8 +20,8 @@ class FiltroInvalido extends Error {}
 // WHERE y parámetros del filtro, compartidos por la lista, los totales y la exportación (si se armaran dos
 // veces, el archivo podría no coincidir con la pantalla).
 const construir = (q = {}) => {
-  const donde = ['v.sucursal_id = ?'];
-  const params = [q.sucursal_propia];
+  const donde = ['v.sucursal_id IN (?)'];
+  const params = [q.sucursales_ids];
   const falla = (m) => { throw new FiltroInvalido(m); };
   for (const c of ['desde', 'hasta']) if (q[c] !== undefined && q[c] !== '' && !esFechaISO(q[c])) falla(`"${c}" debe tener formato YYYY-MM-DD.`);
   if (q.desde) { donde.push('v.created_at >= ?'); params.push(`${q.desde} 00:00:00`); }
@@ -106,14 +106,15 @@ const construir = (q = {}) => {
   return { where: `WHERE ${donde.join(' AND ')}`, params, orden };
 };
 
-const COLUMNAS = `v.modalidad AS canal, v.id_global, v.mesa_id, m.numero_mesa, v.total, v.created_at, v.condicion_fiscal, v.tipo_no_fiscal, v.numero_no_fiscal,
+const COLUMNAS = `v.sucursal_id, v.modalidad AS canal, v.id_global, v.mesa_id, m.numero_mesa, v.total, v.created_at, v.condicion_fiscal, v.tipo_no_fiscal, v.numero_no_fiscal,
   u.username AS usuario, COALESCE(dv.devuelto, 0) AS devuelto, ${ESTADO_SQL} AS estado,
   f.id AS factura_id, f.tipo_comprobante, f.punto_venta, f.numero, f.estado AS estado_arca, f.modalidad, f.cae,
   (SELECT GROUP_CONCAT(pv.metodo_pago ORDER BY pv.id) FROM pago_venta pv WHERE pv.venta_id = v.id) AS formas,
   (SELECT COUNT(*) FROM reimpresiones r WHERE r.venta_id = v.id) AS reimpresiones`;
 
-// Los filtros del usuario, siempre dentro de la sucursal (va al final para que la consulta no pueda pisarla).
-const armar = async (q) => construir({ ...q, sucursal_propia: await Sucursal.id() });
+// Los filtros del usuario, siempre dentro de las sucursales que fija la ruta (va al final para que la consulta no pueda pisarlas).
+const armar = async (q, sucursales) => construir({ ...q, sucursales_ids: sucursales?.map((s) => s.id) ?? [await Sucursal.id()] });
+const conNombre = (ventas, sucursales) => (sucursales ? ventas.map((v) => ({ ...v, sucursal: sucursales.find((s) => s.id === v.sucursal_id)?.nombre })) : ventas);
 
 // Cantidad, total vendido (neto de devoluciones: las notas de crédito restan, RN24) y desglose por forma de pago (RF21).
 const totales = async ({ where, params }) => {
@@ -128,22 +129,22 @@ const totales = async ({ where, params }) => {
   return { cantidad: Number(t.cantidad), total: Number(t.total), por_forma_pago: [...porForma].map(([forma, total]) => ({ forma, total })).sort((a, b) => b.total - a.total) };
 };
 
-const listar = async (q = {}) => {
+const listar = async (q = {}, sucursales = null) => {
   const page = Math.max(1, parseInt(q.page, 10) || 1);
   const limit = Math.min(200, Math.max(1, parseInt(q.limit, 10) || 50)); // 50 filas por página (RN26)
-  const f = await armar(q);
+  const f = await armar(q, sucursales);
   const [ventas] = await pool.query(`SELECT ${COLUMNAS} ${DESDE_SQL} ${f.where} ${f.orden} LIMIT ? OFFSET ?`, [...f.params, limit, (page - 1) * limit]);
   const tot = await totales(f);
-  return { ventas, totales: tot, page, limit, total_paginas: Math.max(1, Math.ceil(tot.cantidad / limit)) };
+  return { ventas: conNombre(ventas, sucursales), totales: tot, page, limit, total_paginas: Math.max(1, Math.ceil(tot.cantidad / limit)) };
 };
 
 // Todas las filas del filtro para exportar; si superan el límite no se trunca en silencio (EX17).
-const paraExportar = async (q = {}) => {
-  const f = await armar(q);
+const paraExportar = async (q = {}, sucursales = null) => {
+  const f = await armar(q, sucursales);
   const max = (await Parametro.todos()).exportar_max_filas ?? 10000;
   const [ventas] = await pool.query(`SELECT ${COLUMNAS} ${DESDE_SQL} ${f.where} ${f.orden} LIMIT ?`, [...f.params, max + 1]);
   if (ventas.length > max) throw Object.assign(new FiltroInvalido(`El resultado supera el límite de ${max} filas: acotá el filtro o dividí por períodos.`), { limite: max });
-  return { ventas, totales: await totales(f) };
+  return { ventas: conNombre(ventas, sucursales), totales: await totales(f) };
 };
 
 module.exports = { listar, paraExportar, FiltroInvalido };

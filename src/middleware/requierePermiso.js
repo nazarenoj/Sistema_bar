@@ -2,6 +2,7 @@ const bcrypt = require('bcryptjs');
 const Permiso = require('../models/permisoModel');
 const User = require('../models/userModel');
 const Parametro = require('../models/parametroModel');
+const Sucursal = require('../sucursales/contexto');
 const { hashCodigo } = require('../utils/credenciales');
 const throttle = require('../utils/throttle');
 const { auditar } = require('../utils/auditar');
@@ -92,4 +93,17 @@ const requiereEnTodas = (permiso) => async (req, res, next) => {
   } catch (err) { next(err); }
 };
 
-module.exports = { requierePermiso, requiereEnTodas, faltaEnTodas, permisosDe, permisosEnTodas, validarAutorizacion };
+// Informes «sucursal / todas»: deja en `req.sucursales` las pedidas en `?sucursal=` (sin indicar, la de la sesión) en las que el usuario tiene la acción.
+const conSucursales = (permiso) => async (req, res, next) => {
+  try {
+    const q = req.query.sucursal;
+    if (!q) { req.sucursales = [req.sucursal]; return next(); }
+    req.sucursales = [];
+    for (const s of await Sucursal.activas())
+      if ((q === 'todas' || s.id === Number(q)) && (await Permiso.efectivos(req.usuario.sub, req.usuario.rol, s.id)).niveles[permiso] === 'permitido') req.sucursales.push(s);
+    if (!req.sucursales.length) return res.status(403).json({ error: 'No tenés permiso para ver esa sucursal.', codigo: 'SIN_PERMISO', permiso });
+    next();
+  } catch (err) { next(err); }
+};
+
+module.exports = { conSucursales, requierePermiso, requiereEnTodas, faltaEnTodas, permisosDe, permisosEnTodas, validarAutorizacion };

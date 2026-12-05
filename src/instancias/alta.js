@@ -6,7 +6,7 @@ const Funciones = require('../funciones/servicio');
 const PERFILES = ['cafeteria', 'produccion_alimentos', 'cafeteria_produccion_propia', 'personalizado'];
 
 // Crea la base (si no existe), la migra, guarda los datos de la instancia y su primer Administrador, y carga las funciones del perfil.
-// Repetirlo completa un alta cortada sin pisar nada. Lo usan `npm run alta` y el alta de sucursales.
+// Repetirlo completa un alta cortada sin pisar nada. La usa `npm run alta` (un cliente nuevo).
 const crearInstancia = async (conexion, { codigo, razonSocial, cuit = null, sucursal, perfil, adminUsuario, adminPassword }) => {
   const nuevas = await migrar(conexion);
   const conn = await mysql.createConnection({ ...conexion, port: Number(conexion.port) || 3306 });

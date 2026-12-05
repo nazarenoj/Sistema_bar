@@ -1,14 +1,7 @@
-import { useState, useEffect } from 'react'
 import * as api from '../../api'
-import Spinner from '../Spinner'
 import Modulo from '../layout/Modulo'
 import SegundoFactor from './SegundoFactor'
 import CorreoConfig from './CorreoConfig'
-
-// Mes en curso, para los informes que piden un rango de fechas.
-const hoy = new Date()
-const iso = (d) => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10)
-const MES = [{ k: 'desde', etiqueta: 'Desde', tipo: 'date', defecto: iso(new Date(hoy.getFullYear(), hoy.getMonth(), 1)) }, { k: 'hasta', etiqueta: 'Hasta', tipo: 'date', defecto: iso(hoy) }]
 
 export const Copias = (p) => (
   <Modulo {...p} tabs={[
@@ -89,49 +82,46 @@ export const Integraciones = (p) => (
   ]} />
 )
 
-// Sin pedir el formato el servidor entrega un CSV. Los períodos faltantes llegan como lista y se muestran en una línea.
-const SUCURSAL = { k: 'sucursal', etiqueta: 'Sucursal (vacío = todas)', tipo: 'select', fuente: { ruta: '/sucursales', valor: 'codigo', texto: 'nombre' } }
-const informeConsolidado = (informe, titulo) => {
-  const ruta = (f, formato) => `/consolidacion/informes/${informe}${api.qs({ ...f, formato })}`
-  return { id: informe, titulo, ruta: (f) => ruta(f, 'json'), permiso: 'usuarios.consolidacion.ver', filtros: [...MES, SUCURSAL],
-    completo: (d) => ({ ...d, incompleto: d.incompleto?.map(i => ({ ...i, periodos: [].concat(i.periodos).join(', ') })) }),
-    descargas: [{ titulo: 'Excel', ruta: (f) => ruta(f, 'xlsx'), nombre: `${informe}-consolidado.xlsx` }] }
-}
-
-// Una sucursal solo consulta la red. En la Casa Central, hasta que no hay sucursales (USU-CONSOL apagada) solo se ve el alta: los informes darían error.
-// Todas las sucursales corren en el mismo servidor: publicar, importar y las claves se resuelven solos y no tienen pantalla.
-export function Consolidacion(p) {
-  const [vista, setVista] = useState(null)
-  useEffect(() => {
-    Promise.all([
-      api.llamar('/sucursales').then(l => l.find(s => s.esta)).catch(() => null),
-      api.getFunciones().then(r => r.funciones.some(f => f.id === 'USU-CONSOL' && f.activa)).catch(() => false),
-    ]).then(([esta, activa]) => setVista({ esta, activa }))
-  }, [])
-  if (!vista) return <Spinner />
-  const { esta, activa } = vista
-  const tabs = esta && !esta.central
-    ? [{ ...TABS_SUCURSALES[0], crear: undefined, acciones: [], ayuda: `Estás en la sucursal ${esta.nombre}. Las sucursales y los informes consolidados se manejan desde la Casa Central.` }]
-    : TABS_SUCURSALES.filter(t => activa || t.id === 'sucursales')
-  return <Modulo {...p} tabs={tabs} />
-}
-
-const TABS_SUCURSALES = [
-  { id: 'sucursales', titulo: 'Sucursales', ruta: '/sucursales', permiso: ['usuarios.gestionar', 'usuarios.consolidacion.ver'], ocultar: ['central', 'activa', 'en_este_servidor', 'esta'],
-    ayuda: 'Cada sucursal tiene sus propios usuarios, cajas y carta. Sus totales de los días ya terminados llegan solos a la Casa Central. Después de crear la primera, volvé a entrar a esta pantalla para ver los informes.',
-    crear: [
-      { titulo: 'Nueva sucursal', ruta: '/sucursales', permiso: 'usuarios.gestionar', resultado: true, mensaje: 'Sucursal creada. Anotá la contraseña.', campos: [
-        { k: 'nombre', etiqueta: 'Nombre de la sucursal', requerido: true }, { k: 'admin_usuario', etiqueta: 'Usuario administrador', defecto: 'admin', requerido: true },
-        { k: 'codigo', etiqueta: 'Código (vacío = automático)' }] },
-      { titulo: 'Actualizar ahora', ruta: '/sucursales/actualizar', permiso: 'usuarios.consolidacion.gestionar', resultado: true, campos: [], mensaje: 'Actualización terminada.' },
-    ],
-    acciones: [
-      { titulo: 'Dar de baja / reactivar', ruta: (f) => `/consolidacion/sucursales/${f.codigo}/activa`, metodo: 'PUT', body: (f) => ({ activa: !f.activa }), mostrar: (f) => !f.central, permiso: 'usuarios.consolidacion.gestionar', mensaje: 'Sucursal actualizada.' },
-    ] },
-  informeConsolidado('ventas', 'Ventas consolidadas'),
-  informeConsolidado('stock', 'Stock consolidado'),
-  informeConsolidado('financiero', 'Fondos consolidados'),
+// Empresas (CUIT) y sucursales del cliente. Una sucursal nueva no necesita nada más para empezar: se entra en ella y se arman sus salones, cajas y depósitos.
+const DATOS_EMPRESA = [{ k: 'razon_social', etiqueta: 'Razón social', requerido: true }, { k: 'cuit', etiqueta: 'CUIT', requerido: true }]
+const DATOS_ARCA = [
+  { k: 'entorno', etiqueta: 'Entorno de ARCA', tipo: 'select', opciones: [['homologacion', 'Pruebas'], ['produccion', 'Producción']] },
+  { k: 'condicion_iva', etiqueta: 'Condición frente al IVA', tipo: 'select', opciones: [['monotributista', 'Monotributista'], ['responsable_inscripto', 'Responsable inscripto']] },
+  { k: 'cert_path', etiqueta: 'Certificado (archivo en el servidor)', ayuda: 'Ej.: ./certs/empresa2/cert.pem' },
+  { k: 'key_path', etiqueta: 'Clave privada (archivo en el servidor)', ayuda: 'Ej.: ./certs/empresa2/private.key' },
+  { k: 'domicilio_comercial', etiqueta: 'Domicilio comercial' }, { k: 'inicio_actividades', etiqueta: 'Inicio de actividades' }, { k: 'ingresos_brutos', etiqueta: 'Ingresos brutos' },
 ]
+const PUNTO_VENTA = { k: 'punto_venta', etiqueta: 'Punto de venta de ARCA', tipo: 'entero', ayuda: 'Dos sucursales del mismo CUIT no pueden compartirlo.' }
+// Se manda todo lo que muestra el formulario: dejar un campo vacío lo borra.
+const completo = (campos) => (f, v) => Object.fromEntries(campos.map(c => [c.k, v[c.k] ?? '']))
+
+export const Sucursales = (p) => (
+  <Modulo {...p} tabs={[
+    { id: 'sucursales', titulo: 'Sucursales', ruta: '/sucursales', permiso: 'usuarios.gestionar', ocultar: ['empresa_id', 'esta'],
+      ayuda: 'Todas comparten usuarios, carta, clientes y proveedores. Salones, ventas, stock y cajas son de cada una. Se cambia de sucursal desde el menú de usuario.',
+      crear: { titulo: 'Nueva sucursal', ruta: '/sucursales', mensaje: 'Sucursal creada.', campos: [
+        { k: 'empresa_id', etiqueta: 'Empresa (CUIT)', tipo: 'select', requerido: true, fuente: { ruta: '/empresas', valor: 'id', texto: 'razon_social' } },
+        { k: 'nombre', etiqueta: 'Nombre', requerido: true }, { k: 'codigo', etiqueta: 'Código', requerido: true, ayuda: '2 a 10 letras o números. No se puede cambiar después.' }, PUNTO_VENTA] },
+      acciones: [
+        { titulo: 'Editar', metodo: 'PUT', ruta: (f) => `/sucursales/${f.id}`, campos: [{ k: 'nombre', etiqueta: 'Nombre', requerido: true }, PUNTO_VENTA],
+          inicial: (f) => ({ nombre: f.nombre, punto_venta: f.punto_venta ?? '' }), body: completo([{ k: 'nombre' }, { k: 'punto_venta' }]) },
+        { titulo: 'Dar de baja / reactivar', metodo: 'PUT', ruta: (f) => `/sucursales/${f.id}`, body: (f) => ({ activa: !f.activa }), mostrar: (f) => !f.esta, confirmar: (f) => (f.activa ? `¿Dar de baja ${f.nombre}? Sus datos quedan guardados.` : `¿Reactivar ${f.nombre}?`), mensaje: 'Sucursal actualizada.' },
+      ] },
+    { id: 'empresas', titulo: 'Empresas', ruta: '/empresas', permiso: 'usuarios.gestionar', ocultar: DATOS_ARCA.map(c => c.k),
+      ayuda: 'Cada CUIT lleva sus cuentas corrientes, bancos, compras, contabilidad, facturación y tienda online.',
+      crear: { titulo: 'Nueva empresa', ruta: '/empresas', mensaje: 'Empresa creada.', campos: [...DATOS_EMPRESA, ...DATOS_ARCA] },
+      acciones: [{ titulo: 'Datos y ARCA', metodo: 'PUT', ruta: (f) => `/empresas/${f.id}`, campos: [...DATOS_EMPRESA, ...DATOS_ARCA],
+        inicial: (f) => completo([...DATOS_EMPRESA, ...DATOS_ARCA])(f, f), body: completo([...DATOS_EMPRESA, ...DATOS_ARCA]) }] },
+    { id: 'roles-sucursal', titulo: 'Roles por sucursal', ruta: '/usuarios', permiso: 'usuarios.roles.gestionar', ocultar: ['password_hash'],
+      ayuda: 'Los roles que se asignan en Usuarios valen en todas las sucursales. Acá se dan roles que valen en una sola: para limitar a alguien, quitale el rol general.',
+      acciones: [{ titulo: 'Roles por sucursal', metodo: 'PUT', ruta: (f) => `/roles/usuarios/${f.id}`, detalle: (f) => `/roles/usuarios/${f.id}`,
+        campos: [{ k: 'filas', etiqueta: 'Roles', tipo: 'filas', columnas: [
+          { k: 'sucursal_id', etiqueta: 'Sucursal', tipo: 'select', fuente: { ruta: '/sucursales', valor: 'id', texto: 'nombre' } },
+          { k: 'rol_id', etiqueta: 'Rol', tipo: 'select', fuente: { ruta: '/roles', valor: 'id', texto: 'nombre' } }] }],
+        inicial: (f, d) => ({ filas: d.rolesSucursal.map(x => ({ sucursal_id: String(x.sucursal_id), rol_id: String(x.rol_id) })) }),
+        body: (f, v) => ({ rolesSucursal: (v.filas ?? []).filter(x => x.sucursal_id && x.rol_id).map(x => ({ sucursal_id: Number(x.sucursal_id), rol_id: Number(x.rol_id) })) }) }] },
+  ]} />
+)
 
 export const Seguridad = (p) => (
   <div className="space-y-8">
