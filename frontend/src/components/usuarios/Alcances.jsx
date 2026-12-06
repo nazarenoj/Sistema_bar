@@ -7,7 +7,7 @@ export default function Alcances(p) {
   return (
     <Modulo {...p} tabs={[{
       id: 'alcances', titulo: 'Alcances', ruta: '/usuarios', ocultar: ['password_hash'],
-      ayuda: 'Sin nada marcado, el usuario ve todo lo que su rol permite. Si marcás varias limitaciones, se aplican juntas. Al Administrador no se le aplican.',
+      ayuda: 'Por omisión, salvo el Administrador, cada usuario ve solo las ventas que registró; para que vea las de todos hay que darle «Ver las ventas de todos» en su rol. Marcar turno o caja le muestra en cambio lo cobrado ahí. Si marcás varias limitaciones, se aplican juntas. Al Administrador no se le aplican.',
       acciones: [{
         titulo: 'Alcances', metodo: 'PUT', permiso: 'usuarios.roles.gestionar', ruta: (f) => `/roles/usuarios/${f.id}`, detalle: (f) => `/roles/usuarios/${f.id}`,
         campos: [

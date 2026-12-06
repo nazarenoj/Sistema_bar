@@ -1,7 +1,7 @@
 process.env.AFIP_CONDICION_IVA_EMISOR = 'responsable_inscripto';
 const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
-const { iniciarApp, esperarMensajes } = require('./ayudas');
+const { iniciarApp, esperarMensajes, verVentasDeTodos } = require('./ayudas');
 const { usuario } = require('./ayudas_financiero');
 const Vencimientos = require('../src/compras/vencimientoService');
 
@@ -128,7 +128,13 @@ test('Compras→Financiero RF13: los vencimientos a pagar viajan como evento a l
   assert.ok(filas.every((f) => f.sentido === 'pagar'));
   const pendiente = (await pool.query("SELECT SUM(v.saldo) AS n FROM cmp_vencimientos v JOIN cmp_comprobantes c ON c.id = v.comprobante_id WHERE v.estado = 'pendiente' AND c.moneda = 'ARS'"))[0][0].n;
   assert.equal(Number(filas.reduce((s, f) => s + Number(f.importe), 0)), Number(pendiente)); // la foto trae todo lo pendiente en pesos
-  const flujo = (await api('GET', '/api/financiero/informes/flujo?periodo=dia&dias=60', { token: gerente.token })).json;
+  const pedirFlujo = () => api('GET', '/api/financiero/informes/flujo?periodo=dia&dias=60', { token: gerente.token });
+  // Los informes totalizan las ventas de todos: sin ese permiso se niegan y dicen cuál falta (Ventas RN23).
+  const negado = await pedirFlujo();
+  assert.equal(negado.status, 403);
+  assert.match(negado.json.error, /Ver las ventas de todos/);
+  await verVentasDeTodos(pool, 'gerente');
+  const flujo = (await pedirFlujo()).json;
   assert.ok(flujo.componentes.includes('vencimientos_compras'));
   assert.ok(flujo.filas.some((f) => f.egresos > 0));
   // Un pago que baja el saldo cambia la foto siguiente.

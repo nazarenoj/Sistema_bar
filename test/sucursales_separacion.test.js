@@ -2930,6 +2930,7 @@ test('empresas y sucursales: se dan de alta desde la aplicación y una sucursal 
 
 test('informes «sucursal / todas»: suman lo que el usuario puede ver, sin repetir las cuentas de la empresa', async () => {
   const pedir = async (ruta, token) => { const r = await api('GET', ruta, { token }); assert.equal(r.status, 200, `${ruta}: ${JSON.stringify(r.json)}`); return r.json; };
+  await require('./ayudas').verVentasDeTodos(pool, 'encargado');
   const jefe = (await login('jefe2')).json.token;
   const [[n]] = await pool.query('SELECT COUNT(*) AS todas, SUM(sucursal_id = 2) AS dos FROM ventas');
 

@@ -91,7 +91,8 @@ Solo lo que falta de verdad. Lo resuelto está en el historial de commits y en `
 
 ## Alcances de datos (Usuarios RF03, Ventas RN23)
 
-- **Cajero y devoluciones:** sin «ver las ventas de todos» no encuentra en pantalla la venta de un compañero; la busca quien tenga el permiso, o se le asigna alcance de turno o caja.
+- **Ventas de cada uno:** por omisión solo el Administrador ve las de todos. Sin ese permiso un usuario no encuentra en pantalla la venta de un compañero (para devolverla o reimprimirla) ni recibe los informes que totalizan (Libro IVA, financieros, comisiones, cobranzas); al Gerente o al Contador se les da en su rol si hace falta.
+- El permiso «Ver las ventas de todos» solo tiene efecto como Permitido: «Requiere autorización» equivale a Denegado.
 - Los indicadores que no son de importes (promociones, reservas, preparación) muestran lo de todos.
 - **Depósito** no filtra: fotos de ingreso y devoluciones a proveedor (Stock), trazabilidad, porciones, diferencias de integración ni los indicadores de Stock; tampoco limita de qué depósito descuenta una venta.
 - **Caja y turno** no filtran: gastos, cheques, transferencias, acreditaciones y conciliación (Financiero). Un remito no pasa por caja: con esos alcances cada uno ve los suyos.

@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from 'react'
+import AvisoVentas from './AvisoVentas'
 import * as api from '../../api'
 import DataTable from '../layout/DataTable'
 import { Campo, Tarjeta } from '../layout/Modal'
@@ -37,6 +38,7 @@ function Comprobantes({ addToast, puedeReintentar }) {
   ]
   return (
     <>
+      <AvisoVentas />
       <DataTable
         filas={datos.facturas} columnas={columnas} vacio="Todavía no se emitió ningún comprobante."
         acciones={f => (

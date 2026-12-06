@@ -4,6 +4,7 @@ import DataTable from '../layout/DataTable'
 import FiltroSucursal from '../layout/FiltroSucursal'
 import Modal, { Campo, Tarjeta } from '../layout/Modal'
 import Spinner from '../Spinner'
+import AvisoVentas, { veTodasLasVentas } from './AvisoVentas'
 import FiltrosVentas from './FiltrosVentas'
 import RemitosPendientes from './RemitosPendientes'
 import FormaReintegro, { reintegroDe } from './FormaReintegro'
@@ -99,8 +100,9 @@ export default function RegistroVentas({ addToast, usuario }) {
 
   return (
     <div>
+      <AvisoVentas />
       <form onSubmit={buscar} className="grid grid-cols-2 md:grid-cols-6 gap-3 items-end mb-4">
-        <FiltroSucursal usuario={usuario} value={filtros.sucursal} onChange={v => setFiltros(f => ({ ...f, sucursal: v }))} />
+        {veTodasLasVentas(usuario) && <FiltroSucursal usuario={usuario} value={filtros.sucursal} onChange={v => setFiltros(f => ({ ...f, sucursal: v }))} />}
         <Campo etiqueta="Desde"><input type="date" value={filtros.desde} onChange={set('desde')} className="campo w-full" /></Campo>
         <Campo etiqueta="Hasta"><input type="date" value={filtros.hasta} onChange={set('hasta')} className="campo w-full" /></Campo>
         <Campo etiqueta="Estado">

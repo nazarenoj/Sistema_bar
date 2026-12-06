@@ -23,7 +23,7 @@ const PERMISOS = [
   { id: 'ventas.comisiones.gestionar', modulo: 'ventas', funcion: 'VEN-COMISIONES', descripcion: 'Definir reglas de comisión, liquidarlas y marcarlas como pagadas' },
   { id: 'ventas.precios.actualizar', modulo: 'ventas', descripcion: 'Actualizar precios del catálogo (por porcentaje, monto o lista), programarlos y revertirlos' },
   { id: 'ventas.historial.ver', modulo: 'ventas', descripcion: 'Ver el historial y los gráficos de ventas', admiteAlcance: true },
-  { id: 'ventas.historial.ver_todas', modulo: 'ventas', descripcion: 'Ver las ventas de todos (sin esto, solo las propias o las del turno o caja asignados)' },
+  { id: 'ventas.historial.ver_todas', modulo: 'ventas', descripcion: 'Ver las ventas de todos (por omisión solo el Administrador; sin esto se ven las propias o las del turno o caja asignados)' },
   { id: 'ventas.historial.exportar', modulo: 'ventas', descripcion: 'Exportar reportes de ventas' },
   { id: 'facturacion.ver', modulo: 'ventas', descripcion: 'Ver comprobantes electrónicos' },
   { id: 'facturacion.claves.ver', modulo: 'ventas', descripcion: 'Ver las claves del secuenciador de comprobantes y sus intentos pendientes' },

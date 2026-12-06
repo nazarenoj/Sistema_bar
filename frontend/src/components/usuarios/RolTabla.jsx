@@ -37,7 +37,7 @@ export default function RolTabla({ addToast, confirm }) {
   return (
     <div>
       <div className="flex items-center justify-between mb-4">
-        <p className="text-sm text-stone-500">Cada permiso se asigna como Permitido, Requiere autorización de un supervisor o Denegado. El Administrador puede todo.</p>
+        <p className="text-sm text-stone-500">Cada permiso se asigna como Permitido, Requiere autorización de un supervisor o Denegado. El Administrador puede todo y es el único que, por omisión, ve las ventas de todos: los demás ven las propias hasta que su rol tenga «Ver las ventas de todos» como Permitido.</p>
         <button onClick={() => setEdit(null)} className="bg-cafe-800 text-white px-4 py-2 rounded-lg text-sm font-semibold hover:bg-cafe-700 shrink-0">+ Nuevo rol</button>
       </div>
       <div className="bg-white rounded-2xl shadow-sm border overflow-hidden">

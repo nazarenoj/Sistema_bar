@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback } from 'react'
 import * as api from '../../api'
 import Spinner from '../Spinner'
+import AvisoVentas from '../ventas/AvisoVentas'
 import DetallePedidoModal from './DetallePedidoModal'
 import ReporteVentasModal from './ReporteVentasModal'
 import ReporteHistorialModal from './ReporteHistorialModal'
@@ -107,6 +108,7 @@ export default function HistorialPedidos({ addToast }) {
 
   return (
     <div>
+      <AvisoVentas />
       <div className="flex items-center justify-between mb-6">
         <h1 className="sr-only">Historial de Pedidos</h1>
         <div className="flex gap-2">

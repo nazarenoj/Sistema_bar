@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react'
 import * as api from '../api'
 import Spinner from './Spinner'
+import AvisoVentas from './ventas/AvisoVentas'
 import { Formulario } from './layout/Modulo'
 import { dinero } from '../utils/formato'
 
@@ -53,6 +54,7 @@ export default function Inicio({ addToast }) {
         <button onClick={abrir} className="ml-auto btn bg-marca-600 hover:bg-marca-700 btn-chico">Personalizar</button>
       </div>
       {personalizar && <Formulario titulo="Personalizar el inicio" campos={personalizar.campos} inicial={personalizar.inicial} onClose={() => setPersonalizar(null)} onEnviar={guardar} />}
+      {datos?.indicadores.some(i => i.modulo === 'ventas') && <AvisoVentas />}
       {!datos ? <div className="flex justify-center py-12"><Spinner size="lg" /></div> : datos.indicadores.length === 0 ? (
         <p className="text-stone-500 text-sm">No hay indicadores para mostrar con tus permisos.</p>
       ) : (

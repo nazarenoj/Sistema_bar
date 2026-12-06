@@ -79,7 +79,10 @@ const iniciarApp = async ({ alta = true } = {}) => {
   return { api, pool, cerrar };
 };
 
-module.exports = { DB_NAME, conexion, conectar, borrarBase, migrarBase, iniciarApp };
+// Ventas RN23: por omisión solo el Administrador ve las ventas de todos; la prueba que necesita otro rol viéndolas se lo da.
+const verVentasDeTodos = (pool, rol) => pool.query("INSERT IGNORE INTO rol_permisos (rol_id, permiso, nivel) SELECT id, 'ventas.historial.ver_todas', 'permitido' FROM roles WHERE codigo = ?", [rol]);
+
+module.exports = { DB_NAME, conexion, conectar, borrarBase, migrarBase, iniciarApp, verVentasDeTodos };
 
 // Las integraciones entre módulos viajan como mensajes de la bandeja de salida (el descuento de stock, por ejemplo):
 // esto procesa lo pendiente hasta que no quede nada, para poder afirmar sobre el resultado.
