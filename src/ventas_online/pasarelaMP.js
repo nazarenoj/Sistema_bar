@@ -1,10 +1,17 @@
 const crypto = require('crypto');
 const Tienda = require('./tiendaService');
+const { abrir } = require('../utils/secretos');
 
 // Mercado Pago detrás de una interfaz interna (Ventas Online RF10): Checkout Pro para abrir el cobro, webhooks firmados con HMAC, consulta de pagos y reintegros por API. La tienda no
 // toca tarjetas (RN08): el cliente paga en la página de la pasarela. Cualquier otro proveedor implementa las mismas cinco operaciones; las pruebas usan uno simulado (`usarProveedor`).
 const API = 'https://api.mercadopago.com';
-const credenciales = () => Tienda.fila();
+// Cifradas en la base; si cambió la clave del servidor (o la copia vino de otro) hay que volver a cargarlas.
+const credenciales = async () => {
+  const t = await Tienda.fila();
+  try { return { mp_access_token: abrir(t.mp_access_token), mp_webhook_secret: abrir(t.mp_webhook_secret) }; } catch {
+    throw Object.assign(new Error('No se pudieron leer las credenciales guardadas de Mercado Pago: volvé a cargarlas.'), { status: 409, codigo: 'PASARELA_SIN_CREDENCIALES' });
+  }
+};
 
 const llamar = async (metodo, ruta, { token, cuerpo, idem } = {}) => {
   const r = await fetch(`${API}${ruta}`, { method: metodo, headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}`, ...(idem && { 'X-Idempotency-Key': idem }) }, ...(cuerpo && { body: JSON.stringify(cuerpo) }), signal: AbortSignal.timeout(15000) });
@@ -32,7 +39,7 @@ const mercadoPago = {
   },
   // La notificación llega con `x-signature: ts=...,v1=...` y `x-request-id`; la firma es el HMAC-SHA256 de «id:<data.id>;request-id:<x-request-id>;ts:<ts>;» con el secreto del webhook.
   verificarFirma: async ({ headers, dataId }) => {
-    const secreto = (await credenciales()).mp_webhook_secret;
+    const secreto = (await credenciales().catch(() => ({}))).mp_webhook_secret; // ilegible: ninguna firma vale
     if (!secreto) return false;
     const firma = String(headers['x-signature'] ?? '');
     const ts = firma.match(/ts=([^,]+)/)?.[1], v1 = firma.match(/v1=([a-f0-9]+)/i)?.[1];

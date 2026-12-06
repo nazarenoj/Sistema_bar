@@ -3,6 +3,7 @@ const Sucursal = require('../sucursales/contexto');
 const puertos = require('../modulos/puertos');
 const Funciones = require('../funciones/servicio');
 const Pasarela = require('./pasarelaMP');
+const { sellar } = require('../utils/secretos');
 const Reserva = require('./reservaPedidoService');
 const Reintegros = require('./reintegroService');
 const Eventos = require('./eventos');
@@ -192,8 +193,8 @@ const pagosDe = async (pedidoId) => (await pedido(pedidoId), await pool.query('S
 
 // Configuración de la pasarela (las credenciales no se devuelven).
 const configurar = async ({ access_token: token, webhook_secret: secreto }) => {
-  if (token !== undefined) await Tienda.guardar({ mp_access_token: token ? String(token).slice(0, 255) : null });
-  if (secreto !== undefined) await Tienda.guardar({ mp_webhook_secret: secreto ? String(secreto).slice(0, 120) : null });
+  if (token !== undefined) await Tienda.guardar({ mp_access_token: token ? sellar(String(token).slice(0, 255)) : null });
+  if (secreto !== undefined) await Tienda.guardar({ mp_webhook_secret: secreto ? sellar(String(secreto).slice(0, 120)) : null });
   return estadoConfig();
 };
 const estadoConfig = async () => { const t = await Tienda.fila(); return { access_token: !!t.mp_access_token, webhook_secret: !!t.mp_webhook_secret }; };

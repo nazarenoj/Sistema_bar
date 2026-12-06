@@ -123,6 +123,12 @@ const aplicar = async (copia, migracion) => {
     const QUITADOS = ['usuarios.consolidacion.gestionar', 'usuarios.consolidacion.ver', 'contable.consolidacion.configurar'];
     for (const t of ['rol_permisos', 'usuario_permisos']) await c.query(`DELETE FROM ${t} WHERE permiso IN (?)`, [QUITADOS]);
     await c.query("DELETE FROM estado_funcionalidades WHERE funcion_id IN ('USU-CONSOL', 'CON-CONSOL')");
+    // Ni la 131 (sin ella nadie salvo el Administrador vería las ventas de todos) ni el cifrado de credenciales que venían en claro.
+    if (migracion !== undefined && Number(migracion) < 131) {
+      const sql = fs.readFileSync(path.join(__dirname, '../../database/migraciones/131_ventas_ver_todas.sql'), 'utf8');
+      for (const s of sql.replace(/^--.*$/gm, '').split(';').filter((x) => x.trim())) await c.query(s);
+    }
+    await require('./rotacionClaves').cifrarEnClaro(c);
     await c.query('SET FOREIGN_KEY_CHECKS = 1');
   } finally { await c.end(); Sucursal.invalidar(); }
 };

@@ -16,6 +16,8 @@ before(async () => {
   ({ hashCodigo } = require('../src/utils/credenciales'));
   await pool.query("INSERT INTO users (username, password_hash, rol, pin_hash) VALUES ('jefe', ?, 'admin', ?)", [await bcrypt.hash('clave-larga-1', 4), hashCodigo('4321')]);
   await pool.query('UPDATE correo_config SET password_cifrada = ? WHERE id = 1', [secretos.cifrar('correo-secreto')]);
+  // Una credencial en claro (instalación anterior) y otra ya cifrada con la clave vieja.
+  await pool.query('UPDATE onl_tienda SET mp_access_token = ?, mp_webhook_secret = ? WHERE id = 1', ['APP_USR-en-claro', secretos.sellar('firma-secreta')]);
   await api('POST', '/api/auth/login', { body: { username: 'jefe', password: 'clave-larga-1' } });
 });
 after(async () => { await cerrar(); });
@@ -38,6 +40,10 @@ test('rotar sella la auditoría, borra los PIN, conserva el correo y no repite',
   assert.equal(await pin(), null);
   const [[c]] = await pool.query('SELECT password_cifrada FROM correo_config WHERE id = 1');
   assert.equal(secretos.descifrar(c.password_cifrada), 'correo-secreto');
+  const [[t]] = await pool.query('SELECT mp_access_token AS t, mp_webhook_secret AS s FROM onl_tienda WHERE id = 1');
+  assert.equal(r.instancias[0].pasarela, 'cifradas con la clave nueva');
+  assert.ok(t.t.startsWith(secretos.MARCA) && t.s.startsWith(secretos.MARCA));
+  assert.deepEqual([secretos.abrir(t.t), secretos.abrir(t.s)], ['APP_USR-en-claro', 'firma-secreta']);
   await pool.query("UPDATE users SET pin_hash = ? WHERE username = 'jefe'", [hashCodigo('8765')]);
   assert.equal((await R.rotar()).instancias[0].ya_rotada, true);
   assert.ok(await pin());

@@ -97,6 +97,26 @@ test('Ventas RN23: con el alcance «propias» el registro de ventas solo muestra
     assert.equal((await api('GET', url, { token: tokenPropias })).status, 200, url);
 });
 
+test('Ventas RN23: sin «ver las ventas de todos» el Cajero ve solo las propias, sin asignarle ningún alcance', async () => {
+  const [r] = await pool.query("INSERT INTO users (username, password_hash, rol) VALUES ('caja', ?, 'empleado')", [await bcrypt.hash('clave-larga-1', 4)]);
+  await pool.query("INSERT INTO usuario_roles (user_id, rol_id) SELECT ?, id FROM roles WHERE codigo = 'cajero'", [r.insertId]);
+  const caja = (await api('POST', '/api/auth/login', { body: { username: 'caja', password: 'clave-larga-1' } })).json.token;
+  const ajenas = (await api('GET', '/api/ventas', { token })).json.ventas;
+  assert.equal((await api('GET', '/api/ventas', { token: caja })).json.ventas.length, 0);
+  assert.equal((await api('GET', `/api/ventas/${ajenas[0].id_global}`, { token: caja })).status, 404);
+  const { mesa, pedido } = await mesaConPedido(caja);
+  await cargar(pedido, caja);
+  const propia = (await cerrarMesa(mesa, caja)).json.venta_id_global;
+  assert.deepEqual((await api('GET', '/api/ventas', { token: caja })).json.ventas.map((v) => v.id_global), [propia]);
+  const tablero = (await api('GET', '/api/tablero', { token: caja })).json;
+  for (const i of tablero.indicadores?.filter((x) => x.id === 'ventas.total') ?? []) assert.deepEqual([i.alcance_propias, i.valor], [true, 1000]);
+  // El permiso lo abre; los demás roles que consultaban ventas lo recibieron al actualizar.
+  await pool.query("INSERT INTO usuario_permisos (user_id, permiso, nivel) VALUES (?, 'ventas.historial.ver_todas', 'permitido')", [r.insertId]);
+  assert.equal((await api('GET', '/api/ventas', { token: caja })).json.ventas.length, ajenas.length + 1);
+  const [con] = await pool.query("SELECT r.codigo FROM rol_permisos p JOIN roles r ON r.id = p.rol_id WHERE p.permiso = 'ventas.historial.ver_todas' ORDER BY r.codigo");
+  assert.deepEqual(con.map((x) => x.codigo), ['administrativo', 'contador', 'encargado', 'gerente']);
+});
+
 test('Ventas B2/B3: quitar un ítem ya enviado pide un permiso propio y anular la comanda devuelve los ítems a «sin enviar»', async () => {
   await pool.query("UPDATE rol_permisos SET nivel = 'denegado' WHERE permiso = 'ventas.pedidos.quitar_enviado' AND rol_id = (SELECT id FROM roles WHERE codigo = 'encargado')");
   const { mesa, pedido } = await mesaConPedido();

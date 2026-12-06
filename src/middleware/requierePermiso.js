@@ -94,13 +94,17 @@ const requiereEnTodas = (permiso) => async (req, res, next) => {
 };
 
 // Informes «sucursal / todas»: deja en `req.sucursales` las pedidas en `?sucursal=` (sin indicar, la de la sesión) en las que el usuario tiene la acción.
-const conSucursales = (permiso) => async (req, res, next) => {
+// `enOtras`: además hace falta en las que no son la de la sesión, porque el alcance se calculó con los permisos de esta.
+const conSucursales = (permiso, enOtras) => async (req, res, next) => {
   try {
     const q = req.query.sucursal;
     if (!q) { req.sucursales = [req.sucursal]; return next(); }
     req.sucursales = [];
-    for (const s of await Sucursal.activas())
-      if ((q === 'todas' || s.id === Number(q)) && (await Permiso.efectivos(req.usuario.sub, req.usuario.rol, s.id)).niveles[permiso] === 'permitido') req.sucursales.push(s);
+    for (const s of await Sucursal.activas()) {
+      if (q !== 'todas' && s.id !== Number(q)) continue;
+      const { niveles } = await Permiso.efectivos(req.usuario.sub, req.usuario.rol, s.id);
+      if (niveles[permiso] === 'permitido' && (!enOtras || s.id === req.sucursal.id || niveles[enOtras] === 'permitido')) req.sucursales.push(s);
+    }
     if (!req.sucursales.length) return res.status(403).json({ error: 'No tenés permiso para ver esa sucursal.', codigo: 'SIN_PERMISO', permiso });
     next();
   } catch (err) { next(err); }

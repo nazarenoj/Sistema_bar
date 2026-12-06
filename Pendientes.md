@@ -7,7 +7,7 @@ Solo lo que falta de verdad. Lo resuelto está en el historial de commits y en `
 - **Servicio de lectura de comprobantes** (Usuarios RF15): se hará más adelante con un paquete ya generado con Claude en otro proyecto. La pantalla para configurarlo se quitó; la API (`/api/lectura-comprobantes`) sigue.
 - **Pantallas (React)**: Financiero, Compras, Ventas Online (panel de administración) y Contable tienen pantallas armadas con la configuración de `Modulo`; no hay pantallas propias para la tienda pública `/tienda/<código>` (la usan los clientes finales), ni cargas guiadas de líneas (asientos manuales, apertura) ni de documentos con foto/archivo. Falta probarlas con datos reales en el navegador.
 - **Cliente de ARCA para constatar comprobantes recibidos** (Compras): el servicio es enchufable (`src/services/constatacionService.js`, `usarTransporte`) pero no hay cliente real; hace falta el certificado y las credenciales de producción. Mientras, todo comprobante queda «pendiente de constatar» (se reintenta solo cada hora cuando haya cliente).
-- **Mercado Pago** (Ventas Online): está implementado detrás de una interfaz y probado con una pasarela simulada; falta probarlo con las credenciales de prueba reales. Las credenciales se guardan en la base de la instancia sin cifrar.
+- **Mercado Pago** (Ventas Online): está implementado detrás de una interfaz y probado con una pasarela simulada; falta probarlo con las credenciales de prueba reales.
 - **Clientes de las plataformas de delivery** (Ventas Online): no existe el cliente que habla con cada plataforma (menú, precios, disponibilidad y estados). Sin él el conector figura desconectado y los envíos quedan en cola; el error lo dice: «Falta la conexión con la plataforma de delivery: no hay un cliente de integración (API y credenciales de la plataforma)». Hace falta la API, las credenciales y un comercio dado de alta en cada plataforma.
 - **Prueba de periféricos con el equipo real** (checkpoint B0) y **versión exacta de MySQL/MariaDB** del plan de Hostinger.
 
@@ -76,7 +76,6 @@ Solo lo que falta de verdad. Lo resuelto está en el historial de commits y en `
 
 - **Filtro «sucursal / todas»:** solo en el registro de ventas (y su exportación), el inventario valorizado y los saldos de cajas. El resto de los informes se mira entrando a cada sucursal.
 - **Detalle de una venta de otra sucursal:** desde «Todas» no se abre; hay que entrar a esa sucursal.
-- **Dar de baja una sucursal:** no revisa turnos de caja ni pedidos abiertos; quedan guardados y vuelven al reactivarla.
 - **Certificados de ARCA de otra empresa:** se copian a mano en `certs/` del servidor; la pantalla solo guarda la ruta.
 - **Sucursales creadas antes como bases aparte:** no se migran a la base única; siguen como instancias separadas (se entra escribiendo su código en «Configurar terminal») y ya no mandan totales a la Casa Central.
 - **Tablas de la consolidación** (`consolidacion_*`, `paquetes_*`, `con_equivalencias_consol`): quedan sin uso; borrarlas es una migración aparte.
@@ -92,7 +91,8 @@ Solo lo que falta de verdad. Lo resuelto está en el historial de commits y en `
 
 ## Alcances de datos (Usuarios RF03, Ventas RN23)
 
-- RN23 pide que quien no tiene permiso para ver todas las ventas vea solo las propias o las de su turno o caja; hoy es al revés: se ve todo hasta que se asigna el alcance.
+- **Cajero y devoluciones:** sin «ver las ventas de todos» no encuentra en pantalla la venta de un compañero; la busca quien tenga el permiso, o se le asigna alcance de turno o caja.
+- Los indicadores que no son de importes (promociones, reservas, preparación) muestran lo de todos.
 - **Depósito** no filtra: fotos de ingreso y devoluciones a proveedor (Stock), trazabilidad, porciones, diferencias de integración ni los indicadores de Stock; tampoco limita de qué depósito descuenta una venta.
 - **Caja y turno** no filtran: gastos, cheques, transferencias, acreditaciones y conciliación (Financiero). Un remito no pasa por caja: con esos alcances cada uno ve los suyos.
 - El alcance limita consultas; devolver o regularizar una venta ajena sigue dependiendo solo del permiso.

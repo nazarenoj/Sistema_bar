@@ -23,6 +23,7 @@ const PERMISOS = [
   { id: 'ventas.comisiones.gestionar', modulo: 'ventas', funcion: 'VEN-COMISIONES', descripcion: 'Definir reglas de comisión, liquidarlas y marcarlas como pagadas' },
   { id: 'ventas.precios.actualizar', modulo: 'ventas', descripcion: 'Actualizar precios del catálogo (por porcentaje, monto o lista), programarlos y revertirlos' },
   { id: 'ventas.historial.ver', modulo: 'ventas', descripcion: 'Ver el historial y los gráficos de ventas', admiteAlcance: true },
+  { id: 'ventas.historial.ver_todas', modulo: 'ventas', descripcion: 'Ver las ventas de todos (sin esto, solo las propias o las del turno o caja asignados)' },
   { id: 'ventas.historial.exportar', modulo: 'ventas', descripcion: 'Exportar reportes de ventas' },
   { id: 'facturacion.ver', modulo: 'ventas', descripcion: 'Ver comprobantes electrónicos' },
   { id: 'facturacion.claves.ver', modulo: 'ventas', descripcion: 'Ver las claves del secuenciador de comprobantes y sus intentos pendientes' },
@@ -181,7 +182,7 @@ const existe = (id) => ids.has(id);
 const DE_SUCURSAL = new Set(`
   ventas.pedidos.operar ventas.cuenta.cobrar ventas.pedidos.quitar_enviado ventas.pedidos.anular ventas.descuentos.aplicar
   ventas.salon.configurar ventas.catalogo.ver ventas.devoluciones.crear ventas.reimprimir ventas.cocina.retroceder
-  ventas.agotados.marcar ventas.agotados.vender ventas.movil.supervisar ventas.historial.ver ventas.historial.exportar
+  ventas.agotados.marcar ventas.agotados.vender ventas.movil.supervisar ventas.historial.ver ventas.historial.ver_todas ventas.historial.exportar
   ventas.remitos.emitir ventas.remitos.facturar ventas.credito.autorizar facturacion.ver facturacion.reintentar
   stock.movimientos.ver stock.movimientos.registrar stock.inventario.aprobar stock.produccion.gestionar stock.trazabilidad.ver
   stock.trazabilidad.retirar stock.temperaturas.registrar stock.temperaturas.configurar stock.series.gestionar stock.series.baja

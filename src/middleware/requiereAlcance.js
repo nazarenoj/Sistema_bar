@@ -19,16 +19,24 @@ const delRequest = async (req) => {
   return req.alcances;
 };
 
-// Condición sobre la tabla `ventas`: null si ve todas; si no, (alias) => ({ sql, params }). Turno y caja los resuelve Financiero por el puerto de cobros.
-const condicionVentas = async (userId, esAdmin, { propias = true } = {}) => {
+const VER_TODAS = 'ventas.historial.ver_todas';
+
+// Alcance sobre las ventas (Ventas RN23): sin «ver las ventas de todos» son las propias, salvo que el usuario tenga asignado turno o caja.
+const alcancesDeVentas = async (userId, { esAdmin, niveles }) => {
   const a = await alcancesDe(userId, esAdmin);
+  return niveles[VER_TODAS] === 'permitido' || a.turno || a.cajas ? a : { ...a, propias: true };
+};
+
+// Condición sobre la tabla `ventas`: null si ve todas; si no, (alias) => ({ sql, params }). Turno y caja los resuelve Financiero por el puerto de cobros.
+const condicionVentas = async (userId, permisos, { propias = true } = {}) => {
+  const a = await alcancesDeVentas(userId, permisos);
   const partes = [];
   if (propias && a.propias) partes.push((v) => ({ sql: `${v}.creado_por = ?`, params: [userId] }));
   if (a.turno || a.cajas) partes.push((await puertos.obtener('cobros')).condicionAlcance({ userId, turno: a.turno, cajas: a.cajas }));
   if (!partes.length) return null;
   return (v) => { const r = partes.map((p) => p(v)); return { sql: r.map((x) => `(${x.sql})`).join(' AND '), params: r.flatMap((x) => x.params) }; };
 };
-const alcanceVentas = async (req) => condicionVentas(req.usuario.sub, (await permisosDe(req)).esAdmin);
+const alcanceVentas = async (req) => condicionVentas(req.usuario.sub, await permisosDe(req));
 
 const ventaVisible = async (req, idGlobal) => {
   const cond = await alcanceVentas(req);
@@ -41,7 +49,10 @@ const ventaVisible = async (req, idGlobal) => {
 const sinAlcanceVentas = async (req, res, next) => {
   try {
     const a = await delRequest(req);
-    if (a.propias || a.turno || a.cajas) return res.status(403).json({ error: 'Este informe incluye datos de todos: con tu alcance no está disponible.', codigo: 'FUERA_DE_ALCANCE' });
+    const { niveles } = await permisosDe(req);
+    // Quien consulta ventas pero no las de todos tampoco recibe estos totales.
+    const soloSuyas = niveles['ventas.historial.ver'] === 'permitido' && niveles[VER_TODAS] !== 'permitido';
+    if (soloSuyas || a.propias || a.turno || a.cajas) return res.status(403).json({ error: 'Este informe incluye datos de todos: con tu alcance no está disponible.', codigo: 'FUERA_DE_ALCANCE' });
     next();
   } catch (err) { next(err); }
 };
@@ -58,4 +69,4 @@ const exigirDepositos = (campos) => async (req, res, next) => {
   } catch (err) { next(err); }
 };
 
-module.exports = { alcancesDe, delRequest, condicionVentas, alcanceVentas, ventaVisible, sinAlcanceVentas, fueraDeAlcance, exigirDepositos };
+module.exports = { alcancesDe, alcancesDeVentas, delRequest, condicionVentas, alcanceVentas, ventaVisible, sinAlcanceVentas, fueraDeAlcance, exigirDepositos };

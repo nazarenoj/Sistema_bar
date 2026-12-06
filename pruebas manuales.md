@@ -388,4 +388,6 @@ Reemplaza a las pruebas de consolidación (Ventas RF46, Stock RF34, Financiero R
 - [ ] **Tienda en la sucursal nueva:** entrar en ella y apretar Ventas Online › Catálogo › «Sincronizar con la carta» → la tienda muestra agotado lo que ahí no hay.
 - [ ] **Roles por sucursal:** quitar el rol general a un usuario y darle uno en la nueva → solo entra ahí.
 - [ ] **Segunda empresa:** cargar CUIT y datos de ARCA, copiar el certificado a `certs/`, crear su sucursal y facturar en homologación.
-- [ ] **Baja:** dar de baja una sucursal → no se puede ingresar; reactivarla recupera sus datos.
+- [ ] **Baja:** con un turno de caja o un pedido abierto en la sucursal, la baja se rechaza diciendo qué queda; cerrado todo, se da de baja, no se puede ingresar y reactivarla recupera sus datos.
+- [ ] **Ventas del Cajero (RN23, v119):** un Cajero ve en Registro de ventas y en Inicio solo lo que cobró; el Encargado ve todo. Con alcance de turno o caja, el Cajero ve las de ese turno o caja.
+- [ ] **Mercado Pago (v119):** después de actualizar, la pasarela sigue figurando configurada y cobra; en la base las credenciales empiezan con `cif:`.

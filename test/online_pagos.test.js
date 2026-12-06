@@ -70,6 +70,8 @@ test('Ventas Online.RF10: las credenciales de la pasarela se configuran con perm
   const r = await api('PUT', '/api/ventas-online/pasarela', { token: gerente.token, body: { access_token: 'APP_USR-prueba', webhook_secret: SECRETO } });
   assert.equal(r.status, 200); assert.deepEqual(r.json, { access_token: true, webhook_secret: true });
   assert.ok(!JSON.stringify((await api('GET', '/api/ventas-online/tienda', { token: gerente.token })).json).includes('APP_USR'));
+  const [[g]] = await pool.query('SELECT mp_access_token AS t, mp_webhook_secret AS s FROM onl_tienda WHERE codigo = ?', ['cafe-pago']);
+  assert.ok(g.t.startsWith('cif:') && g.s.startsWith('cif:') && !`${g.t}${g.s}`.includes(SECRETO) && !g.t.includes('APP_USR'), 'se guardan cifradas');
 });
 
 test('Ventas Online.RF10: el cobro se abre despues de la reserva, solo para pedidos por pasarela, y repetir la clave devuelve el mismo', async () => {

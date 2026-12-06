@@ -366,6 +366,7 @@ app.use(errorHandler);
 // escucha en un puerto libre.
 if (process.env.NODE_ENV !== 'test') {
   pool.ensureDatabase()
+    .then(() => require('./servicios/rotacionClaves').cifrarEnClaroTodas())
     .then(() => {
       app.listen(PORT, () => {
         logger.info(`Servidor corriendo en http://localhost:${PORT}`);

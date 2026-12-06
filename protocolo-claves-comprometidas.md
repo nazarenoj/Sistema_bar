@@ -1,14 +1,14 @@
 # Protocolo: claves comprometidas
 
 Qué hacer si se filtran `JWT_SECRET`, `CODIGO_PEPPER`, el archivo `.env`, la base de datos o el servidor de un cliente.
-Lo ejecuta quien administra el servidor. Requiere el sistema en la versión 110.14.0 o posterior.
+Lo ejecuta quien administra el servidor. Requiere el sistema en la versión 119.0.0 o posterior.
 
 ## 1. Qué protege cada clave
 
 | Clave | Para qué sirve | Si se filtra |
 |---|---|---|
 | `JWT_SECRET` | Firma las sesiones del sistema y de las cuentas de la tienda online | Se pueden fabricar ingresos de clientes de la tienda y tomar sesiones abiertas del sistema |
-| `CODIGO_PEPPER` | PIN y tarjetas, contraseña del correo, cadena de auditoría | Con la base: se adivinan los PIN, se lee la contraseña del correo y, con permiso de escritura, reescribir la auditoría |
+| `CODIGO_PEPPER` | PIN y tarjetas, contraseña del correo, credenciales de Mercado Pago, cadena de auditoría | Con la base: se adivinan los PIN, se leen la contraseña del correo y las credenciales de Mercado Pago y, con permiso de escritura, reescribir la auditoría |
 
 Si `CODIGO_PEPPER` no está definido, `JWT_SECRET` cumple las dos funciones.
 
@@ -71,7 +71,7 @@ Esa foto contiene secretos: guardarla cifrada.
 En todas las instancias de `instancias.json`:
 
 - borra todos los PIN y códigos de tarjeta;
-- vuelve a cifrar la contraseña del correo con la clave nueva;
+- vuelve a cifrar la contraseña del correo y las credenciales de Mercado Pago con la clave nueva;
 - agrega a la auditoría el evento `rotar_claves`, que sella el historial con la clave nueva.
 
 ### Si el comando falla
@@ -94,7 +94,7 @@ Aplicar lo que corresponda según lo filtrado.
 | Contraseñas de clientes de la tienda | No hay cambio masivo: avisarles que usen «Recuperar contraseña» |
 | Segundo factor (si se filtró la base: se guarda sin cifrar) | Solo por API, ver abajo. Cada usuario lo vuelve a enlazar en **Administración › Verificación en dos pasos** |
 | Correo | Cambiar la contraseña en el proveedor y cargarla en **Sistema › Correo**; enviar una prueba |
-| Mercado Pago (se guarda sin cifrar) | Renovar el access token y la clave de los avisos en el panel de Mercado Pago y cargarlos en **Ventas Online › Pasarela (Mercado Pago)** |
+| Mercado Pago (si se filtraron la base y `CODIGO_PEPPER`, o el servidor) | Renovar el access token y la clave de los avisos en el panel de Mercado Pago y cargarlos en **Ventas Online › Pasarela (Mercado Pago)** |
 | ARCA (si se filtró el servidor o la carpeta de certificados) | Revocar el certificado en ARCA, generar clave y certificado nuevos y reemplazar los archivos de `AFIP_CERT_PATH` / `AFIP_KEY_PATH` (o `afip` en `instancias.json`) |
 | Clave de las copias (`COPIAS_CLAVE`, `COPIAS_CLAVE_<CODIGO>`) | Cambiarla en `.env`, registrarla en cada sucursal (por API, ver abajo) y generar una copia nueva |
 | Token del destino externo de copias (`COPIAS_NUBE_TOKEN`) | Renovarlo en el destino y en `.env` |
@@ -119,13 +119,12 @@ Con una sola instancia, omitir `X-Instancia`. Estos ejemplos son para Git Bash o
 
 ## 7. Comprobar
 
-En la Casa Central y en cada sucursal:
+En cada instancia:
 
 - [ ] Se ingresa con usuario y contraseña.
 - [ ] **Usuarios y accesos › Auditoría › Verificar integridad** dice «Cadena íntegra».
 - [ ] Asignados los PIN y tarjetas nuevos; probar una autorización de supervisor.
 - [ ] **Sistema › Correo**: la prueba llega.
-- [ ] **Sistema › Sucursales › Actualizar ahora**: todas quedan «al día».
 - [ ] Una copia de seguridad nueva se genera y se verifica.
 - [ ] Facturación y cobros online funcionan, si se usan.
 

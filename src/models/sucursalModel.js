@@ -98,6 +98,15 @@ const crear = async (d) => {
   return (await sucursales()).find((s) => s.id === r.insertId);
 };
 
+// De baja no se puede entrar: lo que quede abierto no se podría cerrar.
+const abiertoEn = async (id) => {
+  const [[f]] = await pool.query(
+    `SELECT (SELECT COUNT(*) FROM fin_turnos t JOIN fin_cuentas c ON c.id = t.cuenta_id WHERE t.estado = 'abierto' AND c.sucursal_id = ?) AS turnos,
+            (SELECT COUNT(*) FROM pedidos WHERE estado = 'activo' AND sucursal_id = ?) AS mesas,
+            (SELECT COUNT(*) FROM onl_pedidos WHERE estado NOT IN ('entregado', 'cancelado', 'devuelto') AND sucursal_id = ?) AS online`, [id, id, id]);
+  return [[f.turnos, 'turnos de caja'], [f.mesas, 'pedidos de salón'], [f.online, 'pedidos online']].filter(([n]) => Number(n)).map(([n, que]) => `${que}: ${n}`);
+};
+
 const editar = async (id, d) => {
   const s = (await sucursales()).find((x) => x.id === id);
   if (!s) throw invalida('Sucursal no encontrada.', 404);
@@ -106,8 +115,9 @@ const editar = async (id, d) => {
   if (d.punto_venta !== undefined) { campos.punto_venta = numeroDe(d.punto_venta); await revisarPuntoVenta(campos.punto_venta, s.empresa_id, id); }
   if (d.activa !== undefined) {
     // Como no se puede dar de baja la sucursal desde la que se está, siempre queda al menos una activa.
-    // shortcut: no mira turnos de caja ni pedidos abiertos; quedan guardados y vuelven al reactivarla.
     if (!d.activa && s.esta) throw invalida('No se puede dar de baja la sucursal en la que estás.', 409);
+    const abierto = d.activa ? [] : await abiertoEn(id);
+    if (abierto.length) throw invalida(`No se puede dar de baja con cosas abiertas (${abierto.join(', ')}). Entrá en esa sucursal y cerralas.`, 409);
     campos.activa = d.activa ? 1 : 0;
   }
   const claves = Object.keys(campos);

@@ -76,9 +76,9 @@ const disponibles = async (ctx) => {
   return todos;
 };
 const contexto = async (userId, permisos) => {
-  const alcances = await Alcance.alcancesDe(userId, permisos.esAdmin);
+  const alcances = await Alcance.alcancesDeVentas(userId, permisos);
   // «propias» llega al indicador como usuarioId; turno y caja, como condición sobre las ventas.
-  return { esAdmin: permisos.esAdmin, niveles: permisos.niveles, soloPropias: alcances.propias, alcance: await Alcance.condicionVentas(userId, permisos.esAdmin, { propias: false }) };
+  return { esAdmin: permisos.esAdmin, niveles: permisos.niveles, soloPropias: alcances.propias, alcance: await Alcance.condicionVentas(userId, permisos, { propias: false }) };
 };
 
 const tablero = async (userId, permisos, { periodo } = {}) => {

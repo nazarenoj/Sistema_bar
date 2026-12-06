@@ -2913,6 +2913,15 @@ test('empresas y sucursales: se dan de alta desde la aplicación y una sucursal 
   assert.equal(venta.sucursal_id, s.json.id);
   assert.match(venta.id_global, /^NORTE-/);
 
+  // Con algo abierto no se da de baja: nadie podría entrar a cerrarlo.
+  const otraMesa = await api('POST', '/api/mesas', { token: tres, body: { salon_id: salon.json.id, numero_mesa: 2 } }); // la primera quedó con el ticket sin imprimir
+  const abierto = await api('POST', '/api/pedidos', { token: tres, body: { mesa_id: otraMesa.json.id } });
+  assert.equal(abierto.status, 201, JSON.stringify(abierto.json));
+  const negada = await api('PUT', `/api/sucursales/${s.json.id}`, { token: uno, body: { activa: false } });
+  assert.equal(negada.status, 409, JSON.stringify(negada.json));
+  assert.match(negada.json.error, /pedidos de salón: 1/);
+  assert.equal((await api('DELETE', `/api/pedidos/${abierto.json.id}`, { token: tres, body: {} })).status, 200);
+
   // De baja, no se puede entrar.
   assert.equal((await api('PUT', `/api/sucursales/${s.json.id}`, { token: uno, body: { activa: false } })).json.activa, false);
   assert.equal((await api('GET', '/api/auth/sesion', { token: tres })).status, 401);
@@ -2933,6 +2942,12 @@ test('informes «sucursal / todas»: suman lo que el usuario puede ver, sin repe
   assert.equal((await api('GET', '/api/ventas/exportar?formato=csv&sucursal=todas', { token: uno })).status, 200);
   // Con el rol en una sola sucursal, «todas» es esa y pedir otra se rechaza.
   assert.equal((await pedir('/api/ventas?incluir_anuladas=1&sucursal=todas', jefe)).totales.cantidad, Number(n.dos));
+  // Quien ve todas en una sucursal y en otra es cajero no ve por eso las de la otra (Ventas RN23).
+  const doble = await crearUsuario('doble', { sucursal: [2, 'encargado'] });
+  await pool.query('INSERT INTO usuario_roles_sucursal (user_id, rol_id, sucursal_id) VALUES (?, ?, 1)', [doble, roles.cajero]);
+  const enDos = (await login('doble', { sucursal_id: 2 })).json.token;
+  assert.equal((await pedir('/api/ventas?incluir_anuladas=1&sucursal=todas', enDos)).totales.cantidad, Number(n.dos));
+  assert.equal((await api('GET', '/api/ventas?sucursal=1', { token: enDos })).status, 403);
   for (const ruta of ['/api/ventas?sucursal=1', '/api/ventas?sucursal=99', '/api/stock/valorizado?sucursal=1', '/api/financiero/informes/saldos?sucursal=todas'])
     assert.equal((await api('GET', ruta, { token: jefe })).status, 403, ruta);
   assert.doesNotMatch(JSON.stringify(await pedir('/api/stock/valorizado?sucursal=todas', jefe)), /"sucursal":"(?!MARCA2 Centro)/);

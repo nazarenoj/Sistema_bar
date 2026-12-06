@@ -27,7 +27,7 @@ router.get('/clientes/buscar', requierePermiso('ventas.cuenta.cobrar'), async (r
   try { res.json(await (await puertos.obtener('credito')).buscarCliente(req.query.q)); } catch (err) { next(err); }
 });
 
-router.get('/', requierePermiso('ventas.historial.ver'), conSucursales('ventas.historial.ver'), async (req, res, next) => {
+router.get('/', requierePermiso('ventas.historial.ver'), conSucursales('ventas.historial.ver', 'ventas.historial.ver_todas'), async (req, res, next) => {
   try {
     res.json(await Registro.listar(await consulta(req), req.sucursales));
   } catch (err) {
@@ -50,7 +50,7 @@ const COLUMNAS_EXPORTAR = [
 const ETIQUETA_MODALIDAD = { no_fiscal: 'No fiscal' };
 
 // Exporta lo filtrado (csv, xlsx, pdf o json). Si supera el límite configurado se rechaza en vez de truncar (EX17).
-router.get('/exportar', requierePermiso('ventas.historial.exportar'), conSucursales('ventas.historial.exportar'), async (req, res, next) => {
+router.get('/exportar', requierePermiso('ventas.historial.exportar'), conSucursales('ventas.historial.exportar', 'ventas.historial.ver_todas'), async (req, res, next) => {
   const formato = req.query.formato || FORMATO_POR_DEFECTO;
   if (!FORMATOS_VALIDOS.includes(formato)) return res.status(400).json({ error: `"formato" debe ser uno de: ${FORMATOS_VALIDOS.join(', ')}.` });
   try {
