@@ -14,6 +14,8 @@ const IVA = [0, 2.5, 5, 10.5, 21, 27]; // alícuotas vigentes de ARCA
 const CAMPOS_TEXTO = ['sku', 'codigo_barras'];
 const CAMPOS_ENTEROS = ['categoria_id', 'sector_id', 'producto_base_id', 'plazo_garantia_dias'];
 const CAMPOS_PESO = ['tara', 'peso_minimo', 'peso_maximo'];
+const UNIDADES_MEDIDA = ['kg', 'l']; // el precio de un pesable es siempre por kilo o por litro
+const hasta3Decimales = (n) => Math.abs(n * 1000 - Math.round(n * 1000)) < 1e-6;
 
 // Valida los campos del catálogo (B1) que vengan en el cuerpo; los que faltan no se tocan.
 const validarCatalogo = (b) => {
@@ -26,7 +28,44 @@ const validarCatalogo = (b) => {
   for (const c of CAMPOS_PESO) if (hay(c) && !(Number(b[c]) >= 0)) e.push(`El campo "${c}" debe ser un número mayor o igual a cero.`);
   if (hay('peso_minimo') && hay('peso_maximo') && Number(b.peso_minimo) > Number(b.peso_maximo))
     e.push('"peso_minimo" no puede ser mayor que "peso_maximo".');
+  if (hay('unidad_medida') && !UNIDADES_MEDIDA.includes(b.unidad_medida)) e.push(`El campo "unidad_medida" debe ser una de: ${UNIDADES_MEDIDA.join(', ')}.`);
+  if (hay('porciones_por_unidad') && !(Number(b.porciones_por_unidad) > 0 && hasta3Decimales(Number(b.porciones_por_unidad)))) e.push('El campo "porciones_por_unidad" debe ser un número mayor a cero, con hasta 3 decimales.');
   return e;
+};
+
+// Lista de componentes de un combo: al menos uno, sin repetir.
+const errorDeComponentes = (componentes) => {
+  if (!Array.isArray(componentes) || componentes.some((c) => !Number.isInteger(c?.componente_id) || !(c.cantidad > 0)))
+    return 'El campo "componentes" debe ser una lista de { componente_id, cantidad > 0 }.';
+  if (!componentes.length) return 'Un combo necesita al menos un producto.';
+  if (new Set(componentes.map((c) => c.componente_id)).size !== componentes.length) return 'Hay componentes repetidos.';
+  return null;
+};
+
+// Reglas por tipo de artículo (Ventas RF01). Devuelve el motivo del rechazo ({ status, body }) o null.
+// - gift card: solo con CLI-FIDEL activa (es la función que emite el vale). - fraccionable: cuántas porciones tiene cada unidad. - variante: de qué artículo deriva.
+const reglasDeTipo = async (b, { id = null, componentesActuales = 0 } = {}) => {
+  if (b.tipo === 'gift_card' && !(await Funciones.estaActiva('CLI-FIDEL')))
+    return { status: 409, body: { error: 'Una gift card necesita la función CLI-FIDEL (Fidelización y vales) activa.', codigo: 'FUNCION_DESACTIVADA', funcion: 'CLI-FIDEL' } };
+  if (b.tipo === 'fraccionable' && !(Number(b.porciones_por_unidad) > 0))
+    return { status: 400, body: { errores: ['Un fraccionable necesita "porciones_por_unidad": cuántas porciones tiene cada unidad. El precio es por porción.'] } };
+  if (b.tipo === 'variante') {
+    const base = b.producto_base_id ? await Producto.getById(b.producto_base_id) : null;
+    if (!base || base.id === id) return { status: 400, body: { errores: ['Una variante necesita el artículo del que deriva ("producto_base_id").'] } };
+    if (base.tipo === 'variante') return { status: 400, body: { errores: ['El artículo base no puede ser a su vez una variante.'] } };
+  }
+  if (b.tipo === 'combo') {
+    const e = b.componentes === undefined ? (componentesActuales ? null : 'Un combo necesita al menos un producto.') : errorDeComponentes(b.componentes);
+    if (e) return { status: 400, body: { errores: [e] } };
+  }
+  return null;
+};
+
+// Una variante hereda por omisión las características del artículo base (categoría, sector, IVA y descripción); lo que se indique se respeta.
+const heredarDeLaBase = async (b) => {
+  if (b.tipo !== 'variante') return;
+  const base = await Producto.getById(b.producto_base_id);
+  for (const c of ['categoria_id', 'sector_id', 'alicuota_iva', 'descripcion']) if (b[c] === undefined || b[c] === null || b[c] === '') b[c] = base[c];
 };
 
 // Ventas RN04/EX55: el peso de un pesable debe ser una lectura estable, mayor que cero y dentro de [mínimo, máximo].
@@ -42,7 +81,7 @@ const validarPeso = (producto, bruto, estable) => {
 
 // Campos de catálogo del cuerpo; el texto se recorta y vacío = sin valor.
 const catalogo = (b) => ({
-  ...Object.fromEntries(['tipo', 'alicuota_iva', ...CAMPOS_TEXTO, ...CAMPOS_ENTEROS, ...CAMPOS_PESO]
+  ...Object.fromEntries(['tipo', 'alicuota_iva', 'unidad_medida', 'porciones_por_unidad', ...CAMPOS_TEXTO, ...CAMPOS_ENTEROS, ...CAMPOS_PESO]
     .filter((c) => b[c] !== undefined).map((c) => [c, typeof b[c] === 'string' ? b[c].trim() || null : b[c]])),
   ...(b.agotado !== undefined && { agotado: b.agotado ? 1 : 0 }),
 });
@@ -79,10 +118,23 @@ const validarCampos = ({ nombre, precio }) => {
   return errores;
 };
 
+// Un elaborado que se produce al vender y un combo no tienen stock propio: con ?estimado=1 su `stock` es cuántas unidades alcanzan a prepararse con las existencias de sus
+// insumos (null si ninguno controla stock) y la fila lleva `stock_estimado`. Es opcional porque varias pantallas piden la lista solo para elegir un producto.
+// shortcut: una consulta por elaborado; si la carta crece mucho, calcularlo en bloque.
+const conStockEstimado = async (productos) => {
+  const stock = await puertos.obtener('stock');
+  for (const p of productos) {
+    if (!(p.tipo === 'combo' || (p.tipo === 'elaborado' && p.modo_produccion !== 'previa'))) continue; // un combo rinde lo que rinde su componente más escaso
+    p.stock = (await stock.disponibleUnidades(p.id)).cantidad;
+    p.stock_estimado = true;
+  }
+  return productos;
+};
+
 const getAll = async (req, res) => {
   try {
     const productos = await Producto.getAll();
-    res.json(productos);
+    res.json(req.query.estimado === '1' ? await conStockEstimado(productos) : productos);
   } catch (err) {
     logger.error(`${req.method} ${req.originalUrl} - ${err.message}`, { stack: err.stack });
     res.status(500).json({ error: 'Error interno del servidor', detail: err.message });
@@ -138,18 +190,29 @@ const create = async (req, res) => {
   if (req.body.tipo === 'serializado' && !(await Funciones.estaActiva('VEN-SERIE')))
     return res.status(409).json({ error: 'El tipo "serializado" necesita la función VEN-SERIE.', codigo: 'FUNCION_DESACTIVADA', funcion: 'VEN-SERIE' });
 
-  if (stock !== undefined && (!Number.isInteger(stock) || stock < 0)) {
-    return res.status(400).json({ errores: ['El campo "stock" debe ser un entero mayor o igual a cero.'] });
+  const rechazo = await reglasDeTipo(req.body);
+  if (rechazo) return res.status(rechazo.status).json(rechazo.body);
+
+  // Un pesable se vende por peso: pide su unidad de medida (el precio es por esa unidad). Pesable y fraccionable llevan stock con hasta 3 decimales.
+  const pesable = ['pesable', 'fraccionable'].includes(req.body.tipo);
+  if (req.body.tipo === 'pesable' && !req.body.unidad_medida) return res.status(400).json({ errores: [`Un pesable necesita su "unidad_medida" (${UNIDADES_MEDIDA.join(', ')}): el precio y el stock son por esa unidad.`] });
+  if (stock !== undefined && (pesable ? !(Number.isFinite(stock) && stock >= 0 && hasta3Decimales(stock)) : (!Number.isInteger(stock) || stock < 0))) {
+    return res.status(400).json({ errores: [pesable ? 'El campo "stock" debe ser un número mayor o igual a cero, con hasta 3 decimales.' : 'El campo "stock" debe ser un entero mayor o igual a cero.'] });
   }
 
   try {
+    await heredarDeLaBase(req.body);
     const nuevo = await Producto.create({
       nombre: nombre.trim(),
       precio,
-      descripcion: descripcion?.trim() ?? null,
+      descripcion: req.body.descripcion?.trim() ?? null,
       stock: stock ?? 0,
       ...catalogo(req.body),
     });
+    if (req.body.tipo === 'combo') { // un combo no existe sin componentes: si no se pueden guardar, el artículo no se crea
+      const motivo = await Producto.setComponentes(nuevo.id, req.body.componentes).catch(async (err) => { await Producto.remove(nuevo.id).catch(() => {}); throw err; });
+      if (motivo) { await Producto.remove(nuevo.id); return res.status(400).json({ errores: [motivo] }); }
+    }
     res.status(201).json(nuevo);
   } catch (err) {
     if (errorDeClave(err, res)) return;
@@ -170,6 +233,8 @@ const update = async (req, res) => {
   if (errores.length) return res.status(400).json({ errores });
   if (req.body.tipo === 'serializado' && !(await Funciones.estaActiva('VEN-SERIE')))
     return res.status(409).json({ error: 'El tipo "serializado" necesita la función VEN-SERIE.', codigo: 'FUNCION_DESACTIVADA', funcion: 'VEN-SERIE' });
+  const rechazo = await reglasDeTipo(req.body, { id, componentesActuales: (await Producto.getComponentes(id)).length });
+  if (rechazo) return res.status(rechazo.status).json(rechazo.body);
 
   try {
     const afectados = await Producto.update(id, {
@@ -180,6 +245,10 @@ const update = async (req, res) => {
     });
 
     if (!afectados) return res.status(404).json({ error: `Producto con id ${id} no encontrado.` });
+    if (req.body.tipo === 'combo' && req.body.componentes !== undefined) {
+      const motivo = await Producto.setComponentes(id, req.body.componentes);
+      if (motivo) return res.status(400).json({ errores: [motivo] });
+    }
 
     const actualizado = await Producto.getById(id);
     res.json(actualizado);
@@ -228,10 +297,8 @@ const setComponentes = async (req, res) => {
   const id = parseInt(req.params.id, 10);
   if (isNaN(id)) return res.status(400).json({ error: 'El parámetro "id" debe ser un número entero válido.' });
   const { componentes } = req.body;
-  if (!Array.isArray(componentes) || componentes.some((c) => !Number.isInteger(c.componente_id) || !(c.cantidad > 0)))
-    return res.status(400).json({ error: 'El campo "componentes" debe ser una lista de { componente_id, cantidad > 0 }.' });
-  if (new Set(componentes.map((c) => c.componente_id)).size !== componentes.length)
-    return res.status(400).json({ error: 'Hay componentes repetidos.' });
+  const mal = errorDeComponentes(componentes);
+  if (mal) return res.status(400).json({ error: mal });
 
   try {
     const combo = await Producto.getById(id);

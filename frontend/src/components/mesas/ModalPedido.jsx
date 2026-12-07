@@ -99,10 +99,10 @@ export default function ModalPedido({ mesa, productos, onClose, onMesaUpdate, ad
     }
   }
 
-  const handleAddProducto = async (pedido_id, producto_id, cantidad, serie, opciones, lote) => {
+  const handleAddProducto = async (pedido_id, producto_id, cantidad, serie, opciones, lote, peso) => {
     setSubmitting(true)
     try {
-      const r = await api.addProductosPedido(pedido_id, [{ producto_id, cantidad, ...(serie && { serie }), ...(opciones?.length && { opciones }), ...(lote && { lote_indicado: lote }) }])
+      const r = await api.addProductosPedido(pedido_id, [{ producto_id, cantidad, ...(peso && { peso }), ...(serie && { serie }), ...(opciones?.length && { opciones }), ...(lote && { lote_indicado: lote }) }])
       await fetchPedidosActivos()
       addToast(r.advertencias?.length ? r.advertencias.join(' ') : 'Producto añadido.')
     } catch (err) {
@@ -431,9 +431,9 @@ export default function ModalPedido({ mesa, productos, onClose, onMesaUpdate, ad
                                         : <button type="button" disabled={submitting} onClick={() => handleObservacion(pedido.id, item)} className="block text-xs underline text-cafe-800">{item.observaciones ? 'Editar nota' : '+ Nota'}</button>}
                                     </td>
                                     <td className="text-center px-3 py-2 text-stone-500 whitespace-nowrap">
-                                      {!item.enviado_at && !item.serie && <button type="button" aria-label="Una unidad menos" disabled={submitting || item.cantidad <= 1} onClick={() => modificarItem(pedido.id, item, { cantidad: item.cantidad - 1 })} className="px-2 rounded border border-stone-300 mr-1 disabled:opacity-30">−</button>}
-                                      ×{item.cantidad}
-                                      {!item.enviado_at && !item.serie && <button type="button" aria-label="Una unidad más" disabled={submitting} onClick={() => modificarItem(pedido.id, item, { cantidad: item.cantidad + 1 })} className="px-2 rounded border border-stone-300 ml-1">+</button>}
+                                      {!item.enviado_at && !item.serie && !item.peso && <button type="button" aria-label="Una unidad menos" disabled={submitting || item.cantidad <= 1} onClick={() => modificarItem(pedido.id, item, { cantidad: item.cantidad - 1 })} className="px-2 rounded border border-stone-300 mr-1 disabled:opacity-30">−</button>}
+                                      {item.peso ? `${Number(item.peso)} ${item.unidad ?? 'kg'}` : `×${item.cantidad}`}
+                                      {!item.enviado_at && !item.serie && !item.peso && <button type="button" aria-label="Una unidad más" disabled={submitting} onClick={() => modificarItem(pedido.id, item, { cantidad: item.cantidad + 1 })} className="px-2 rounded border border-stone-300 ml-1">+</button>}
                                     </td>
                                     <td className="text-right px-4 py-2 font-semibold">
                                       ${Number(item.subtotal).toFixed(2)}
@@ -471,7 +471,7 @@ export default function ModalPedido({ mesa, productos, onClose, onMesaUpdate, ad
                           <BuscadorProducto
                             productos={productos}
                             disabled={submitting}
-                            onAdd={(producto_id, cantidad, serie, opciones, lote) => handleAddProducto(pedido.id, producto_id, cantidad, serie, opciones, lote)}
+                            onAdd={(producto_id, cantidad, serie, opciones, lote, peso) => handleAddProducto(pedido.id, producto_id, cantidad, serie, opciones, lote, peso)}
                           />
                         </div>
 

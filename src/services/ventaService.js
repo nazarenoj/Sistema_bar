@@ -8,6 +8,7 @@ const llamar = require('../modulos/llamar');
 const puertos = require('../modulos/puertos');
 const Funciones = require('../funciones/servicio');
 const { idGlobal } = require('../utils/idGlobal');
+const { aStock } = require('../utils/cantidadStock');
 const Caea = require('./caeaService');
 const Factura = require('../models/facturaModel');
 const afipService = require('./afipService');
@@ -117,7 +118,7 @@ const publicarDescuento = async (conn, { docTipo, docIdGlobal, items, userId, so
   if (!seriesRegistradas) items = await SerieVenta.registrarVenta(conn, items, docIdGlobal); // cada serie vendida con su garantía (RN79)
   return Mensajeria.publicar(conn, {
   origen: 'ventas', destino: 'stock', tipo: 'descuento_stock', docTipo, docIdGlobal, userId, solicitud,
-  contenido: { doc_tipo: docTipo, cliente_id: clienteId, items: items.map((i, linea) => ({ linea, producto_id: i.producto_id, cantidad: i.cantidad, lote_indicado: i.lote_indicado ?? null, ...(i.opciones?.length && { opciones: i.opciones }), ...(i.serie && { serie: i.serie, fecha_fin_garantia: i.fecha_fin_garantia ?? null }) })), modalidad, no_fiscal: noFiscal, user_id: userId ?? null, id_compromiso: idCompromiso },
+  contenido: { doc_tipo: docTipo, cliente_id: clienteId, items: items.map((i, linea) => ({ linea, producto_id: i.producto_id, cantidad: aStock(i), lote_indicado: i.lote_indicado ?? null, ...(i.opciones?.length && { opciones: i.opciones }), ...(i.serie && { serie: i.serie, fecha_fin_garantia: i.fecha_fin_garantia ?? null }) })), modalidad, no_fiscal: noFiscal, user_id: userId ?? null, id_compromiso: idCompromiso },
   });
 };
 
@@ -253,7 +254,7 @@ const registrar = async (conn, { mesa_id, sesion_apertura, items, total, pagos, 
   const snap = await Funciones.instantanea('pedido');
   const [promos] = items.length ? await conn.query('SELECT item_id, nombre, importe FROM promociones_aplicadas WHERE item_id IN (?)', [items.map((i) => i.id)]) : [[]];
   items = await SerieVenta.registrarVenta(conn, items, id_global);
-  const detalle = items.map((i) => ({ producto_id: i.producto_id, nombre: i.nombre, cantidad: i.cantidad, precio_unitario: Number(i.precio_unitario), ...(i.silla && { silla: i.silla }), ...(i.serie && { serie: i.serie, fecha_fin_garantia: i.fecha_fin_garantia }), ...(i.modificadores && { modificadores: i.modificadores }), ...(i.alergenos && { alergenos: i.alergenos }), ...(i.lista && { lista: i.lista }),
+  const detalle = items.map((i) => ({ producto_id: i.producto_id, nombre: i.nombre, cantidad: i.cantidad, precio_unitario: Number(i.precio_unitario), ...(i.peso && { peso: Number(i.peso), unidad: i.unidad, precio_medida: Number(i.precio_medida), ...(i.porciones_por_unidad && { porciones_por_unidad: Number(i.porciones_por_unidad) }) }), ...(i.silla && { silla: i.silla }), ...(i.serie && { serie: i.serie, fecha_fin_garantia: i.fecha_fin_garantia }), ...(i.modificadores && { modificadores: i.modificadores }), ...(i.alergenos && { alergenos: i.alergenos }), ...(i.lista && { lista: i.lista }),
     ...(Number(i.importe_descuento) > 0 && { importe_descuento: Number(i.importe_descuento), promociones: promos.filter((p) => p.item_id === i.id).map((p) => ({ nombre: p.nombre, importe: Number(p.importe) })) }) }));
   const [r] = await conn.query(
     'INSERT INTO ventas (id_global, mesa_id, sesion_apertura, total, detalle, id_solicitud, config_version, creado_por, condicion_fiscal, tipo_no_fiscal, numero_no_fiscal, modalidad, mozo_id, cliente_id, sucursal_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
@@ -278,6 +279,7 @@ const registrar = async (conn, { mesa_id, sesion_apertura, items, total, pagos, 
   const [tiposProd] = items.length ? await conn.query('SELECT id, tipo, categoria_id FROM productos WHERE id IN (?)', [[...new Set(items.map((i) => i.producto_id))]]) : [[]];
   const prod = new Map(tiposProd.map((t) => [t.id, t]));
   const giftCards = items.filter((i) => prod.get(i.producto_id)?.tipo === 'gift_card');
+  if (giftCards.length && !fidActiva) throw falla(409, 'FUNCION_DESACTIVADA', 'Una gift card se vende solo con la función CLI-FIDEL (Fidelización y vales) activa: sin ella no se emite el vale.');
   if (fidActiva) {
     for (const [i, p] of pagos.filter((x) => x.retencion_id).entries())
       await Mensajeria.publicar(conn, { origen: 'ventas', destino: 'clientes', tipo: 'canje_instrumento', docTipo: 'venta', docIdGlobal: id_global, docVersion: i + 1, userId, solicitud: idSolicitud, contenido: { id_retencion: p.retencion_id, venta_id_global: id_global } });

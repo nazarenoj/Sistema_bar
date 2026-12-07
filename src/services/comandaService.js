@@ -38,7 +38,7 @@ const enviar = async (mesaId, { userId } = {}) => {
     const [[mesa]] = await conn.query('SELECT id FROM mesas WHERE id = ? AND salon_id IN (SELECT id FROM salones WHERE sucursal_id = ?) FOR UPDATE', [mesaId, sucursal]);
     if (!mesa) throw Object.assign(new ComandaInvalida('Mesa no encontrada.'), { status: 404 });
     const [items] = await conn.query(
-      `SELECT pp.id, pp.pedido_id, pp.producto_id, pp.nombre, pp.cantidad, pp.observaciones, p.sesion_apertura, p.modalidad, p.referencia, p.mozo_id
+      `SELECT pp.id, pp.pedido_id, pp.producto_id, pp.nombre, pp.cantidad, pp.peso, pp.observaciones, p.sesion_apertura, p.modalidad, p.referencia, p.mozo_id
        FROM pedido_productos pp JOIN pedidos p ON p.id = pp.pedido_id
        WHERE p.mesa_id = ? AND p.estado = 'activo' AND pp.enviado_at IS NULL ORDER BY pp.id`, [mesaId]);
     if (!items.length) throw new ComandaInvalida('No hay ítems nuevos para enviar a producción.');
@@ -54,7 +54,7 @@ const enviar = async (mesaId, { userId } = {}) => {
 
     const porSector = new Map(); // sector_id (o null) -> líneas
     for (const it of items)
-      for (const l of await expandir(conn, it.producto_id, it.nombre, it.cantidad)) {
+      for (const l of await expandir(conn, it.producto_id, it.nombre, it.peso ? Number(it.peso) : it.cantidad)) {
         const k = l.sector_id ?? 'sin';
         if (!porSector.has(k)) porSector.set(k, []);
         porSector.get(k).push({ ...l, pedido_producto_id: it.id, pedido_id: it.pedido_id, observaciones: it.observaciones });

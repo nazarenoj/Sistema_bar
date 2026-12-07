@@ -236,10 +236,11 @@ La **carta**: todo lo que se vende.
    - *Estándar:* se vende tal cual, con su stock.
    - *Elaborado:* se prepara con insumos (receta); al venderlo descuenta los insumos.
    - *Servicio:* sin stock.
-   - *Pesable / Fraccionable:* se vende por peso o por fracción.
-   - *Combo:* conjunto de productos.
-   - *Variante:* versión de otro producto (tamaño, sabor).
-   - *Gift card:* al venderla emite un código (no cuenta como venta).
+   - *Pesable:* se vende por peso. Elegí su **unidad de medida** (kilo o litro): el **precio** es por esa unidad (por ejemplo, $20.000 el kg; siempre por kilo o por litro) y el **stock inicial** también va en esa unidad, con hasta 3 decimales. Al venderlo, el pedido pide el **peso** y calcula el importe (0,350 kg × $20.000 = $7.000); el stock descuenta esos 0,350 kg y el ticket muestra el peso.
+   - *Fraccionable:* se vende por porciones de una unidad (una torta de 8 porciones). Al crearlo indicá las **porciones por unidad**; el **precio** es por porción y el **stock** va en unidades. Al venderlo, el pedido pide cuántas **porciones** (admite decimales, por ejemplo 2,5) y el stock descuenta esa fracción de la unidad (2,5 de 8 porciones = 0,313 de unidad).
+   - *Combo:* conjunto de productos a un precio cerrado. No se crea sin al menos un producto (los elegís en el mismo formulario). No tiene stock propio: la lista muestra un estimado (≈) según el stock de sus productos, y al venderlo se descuentan los de cada uno.
+   - *Variante:* versión de otro producto (tamaño, sabor). Hay que elegir el artículo del que deriva; por omisión hereda su categoría, sector, IVA y descripción (podés desmarcarlo y cargarlos a mano). En el menú de ventas aparece agrupada debajo de su artículo base.
+   - *Gift card:* al venderla emite un código (no cuenta como venta). Solo se puede crear y vender con la función **Fidelización y vales** (CLI-FIDEL) activa, y esa función no se puede desactivar mientras haya gift cards con saldo por cobrar.
    - *Con número de serie:* cada unidad lleva su serie.
 4. Elegí **categoría** y **sector de comanda** (a dónde va el pedido: cocina, barra…). Completá la alícuota de IVA, el SKU o el código de barras si lo usás.
 5. **Guardar.**
@@ -420,8 +421,13 @@ Cada caja (efectivo del local) y cuenta (banco, billetera) se registra acá. Tod
 
 **Tutorial: registrar un gasto**
 1. **Gastos › Gasto**, elegí la **categoría** y la **caja** de la que sale el dinero.
-2. Escribí el importe y, si tenés comprobante, **Adjuntar** la foto.
-3. Guardá. Se descuenta de la caja. **Anular** lo revierte.
+2. Escribí el importe y la fecha.
+3. Si el gasto tiene factura o ticket, completá **Proveedor**, **CUIT del emisor**, **Clase**, **Letra**, **Punto de venta** y **Número** (y el **CAE** si lo trae). Si no tiene comprobante, dejá esos campos vacíos.
+4. Guardá. Se descuenta de la caja. Después podés **Adjuntar** la foto del comprobante. **Anular** lo revierte.
+
+**Si el sistema avisa «duplicado exacto»:** esa factura ya está cargada (en Gastos o en Compras). No se registra de nuevo ni se mueve dinero; revisá el comprobante.
+**Si avisa que se parece a otro** (mismo número con otro punto de venta o letra, o mismo proveedor, fecha e importe): si realmente es otro comprobante, escribí el **Motivo** en el último campo y guardá de nuevo. Hace falta el permiso para confirmar parecidos y queda auditado.
+**Si avisa «CAE repetido»:** el CAE pertenece a otro comprobante; corregí los datos.
 
 - **Gastos recurrentes:** alquiler, servicios… definilos una vez; el sistema **Genera recordatorios** y vos los **Pagás**.
 - **Transferencias:** mover plata entre cajas y bancos.

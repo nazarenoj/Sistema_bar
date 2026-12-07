@@ -1,4 +1,4 @@
-import Modulo from '../layout/Modulo'
+import Modulo, { limpiar } from '../layout/Modulo'
 import * as api from '../../api'
 
 // Financiero (Fase G): cajas y cuentas, turnos, gastos, transferencias, liquidaciones, cheques, divisas e informes.
@@ -11,6 +11,25 @@ const efectivo = (v) => ({ conteo: { efectivo: Number(v.efectivo) } })
 const terminal = { k: 'terminal_id', etiqueta: 'Terminal (solo cajas de efectivo)', tipo: 'select', numerico: true, fuente: { ruta: '/terminales', valor: 'id', texto: 'nombre' } }
 const ciego = { k: 'cierre_ciego', etiqueta: 'Cierre ciego', tipo: 'checkbox' }
 const categorias = { ruta: `${B}/categorias`, valor: 'id', texto: 'nombre' }
+
+// Gasto con factura o ticket: el comprobante forma una clave única (CUIT, clase, letra, punto de venta y número) y el sistema rechaza el que ya está cargado.
+// Sin punto de venta, número ni CUIT el gasto va sin comprobante.
+const CLASES = [['FACTURA', 'Factura'], ['NOTA_CREDITO', 'Nota de crédito'], ['NOTA_DEBITO', 'Nota de débito'], ['REMITO', 'Remito'], ['TICKET', 'Ticket'], ['RECIBO', 'Recibo'], ['OTRO', 'Otro']]
+const CAMPOS_GASTO = [
+  { k: 'categoria_id', etiqueta: 'Categoría', tipo: 'select', requerido: true, fuente: categorias },
+  cuenta('cuenta_id', 'Pagado desde'), importe(), { k: 'fecha', etiqueta: 'Fecha', tipo: 'date', defecto: hoy },
+  { k: 'proveedor', etiqueta: 'Proveedor', ayuda: 'Quién emitió el comprobante.' },
+  { k: 'cuit', etiqueta: 'CUIT del emisor (con comprobante)', ayuda: 'Sin CUIT, se usa el nombre del proveedor y el sistema siempre pide confirmar.' },
+  { k: 'clase', etiqueta: 'Clase', tipo: 'select', defecto: 'FACTURA', opciones: CLASES },
+  { k: 'tipo', etiqueta: 'Letra', tipo: 'select', defecto: 'A', opciones: ['A', 'B', 'C', 'M', 'X'].map(x => [x, x]) },
+  { k: 'punto_venta', etiqueta: 'Punto de venta', tipo: 'entero' }, { k: 'numero', etiqueta: 'Número' }, { k: 'cae', etiqueta: 'CAE (14 dígitos, si lo trae)' },
+  { k: 'motivo_parecido', etiqueta: 'Motivo, solo si el sistema avisa que se parece a otro comprobante', ayuda: 'Se completa después del aviso. Confirmar requiere permiso y queda auditado.' },
+]
+const armarGasto = (v) => {
+  const { cuit, clase, tipo, punto_venta: puntoVenta, numero, cae, motivo_parecido: motivo, ...gasto } = limpiar(v, CAMPOS_GASTO)
+  if (!cuit && !puntoVenta && !numero) return gasto
+  return { ...gasto, comprobante: { cuit, clase, tipo, punto_venta: puntoVenta, numero, cae, fecha: gasto.fecha ?? hoy, importe: gasto.importe }, ...(motivo && { confirmar_casi_duplicado: { motivo } }) }
+}
 
 const TABS = [
     { id: 'cuentas', titulo: 'Cajas y cuentas', ruta: `${B}/cuentas`, permiso: 'financiero.cajas.ver',
@@ -66,10 +85,7 @@ const TABS = [
       descargas: ['xlsx', 'csv', 'pdf'].map((x) => ({ titulo: x.toUpperCase(), ruta: (f) => `${B}/informes/movimientos${api.qs({ ...f, formato: x })}`, nombre: `movimientos.${x}` })) },
     { id: 'gastos', titulo: 'Gastos', ruta: `${B}/gastos`, permiso: 'financiero.gastos.ver', filtros: rango,
       ver: { titulo: 'Gasto', ruta: (f) => `${B}/gastos/${f.id}` },
-      crear: { titulo: 'Gasto', ruta: `${B}/gastos`, permiso: 'financiero.gastos.registrar', campos: [
-        { k: 'categoria_id', etiqueta: 'Categoría', tipo: 'select', requerido: true, fuente: { ruta: `${B}/categorias`, valor: 'id', texto: 'nombre' } },
-        cuenta('cuenta_id', 'Pagado desde'), importe(), { k: 'fecha', etiqueta: 'Fecha', tipo: 'date', defecto: hoy }, { k: 'comprobante', etiqueta: 'Comprobante' },
-      ] },
+      crear: { titulo: 'Gasto', ruta: `${B}/gastos`, permiso: 'financiero.gastos.registrar', campos: CAMPOS_GASTO, armar: armarGasto },
       acciones: [
         { titulo: 'Adjuntar', permiso: 'financiero.gastos.registrar', campos: [{ k: 'archivo', etiqueta: 'Foto o PDF del comprobante', tipo: 'archivo', requerido: true }],
           ruta: (f, v) => `${B}/gastos/${f.id}/adjunto?nombre=${encodeURIComponent(v.archivo.name)}`, mensaje: 'Comprobante adjuntado.' },

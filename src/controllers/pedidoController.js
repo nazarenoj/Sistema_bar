@@ -111,6 +111,7 @@ const modificarItem = async (req, res) => {
     if (item.enviado_at) return await falla(409, 'El ítem ya se envió a producción: solo puede anularse.', 'ITEM_ENVIADO');
     const delta = (cantidad ?? item.cantidad) - item.cantidad;
     if (delta && item.serie) return await falla(400, 'Un artículo con número de serie va de a una unidad.');
+    if (delta && item.peso) return await falla(400, 'Un pesable va por su peso: quitá el ítem y agregalo con el peso nuevo.');
     if (delta > 0) {
       const [p] = await PorSucursal.aplicar((await conn.query('SELECT id, agotado FROM productos WHERE id = ?', [item.producto_id]))[0], conn);
       if (p?.agotado) return await falla(409, `"${item.nombre}" está agotado.`, 'PRODUCTO_AGOTADO');
@@ -280,7 +281,9 @@ const addProductos = async (req, res) => {
     return res.status(400).json({ error: 'El campo "productos" debe ser un array no vacío.' });
 
   for (let i = 0; i < productos.length; i++) {
-    const { producto_id, cantidad, observaciones, lote_indicado, opciones, serie } = productos[i];
+    const { producto_id, cantidad, observaciones, lote_indicado, opciones, serie, peso } = productos[i];
+    if (peso !== undefined && !(typeof peso === 'number' && peso > 0 && Math.abs(peso * 1000 - Math.round(peso * 1000)) < 1e-6))
+      return res.status(400).json({ error: `productos[${i}]: "peso" debe ser un número mayor a cero, con hasta 3 decimales.` });
     if (serie !== undefined && serie !== null && (typeof serie !== 'string' || serie.length > 80))
       return res.status(400).json({ error: `productos[${i}]: "serie" debe ser un texto de hasta 80 caracteres.` });
     if (opciones !== undefined && (!Array.isArray(opciones) || opciones.some((o) => !Number.isInteger(o) || o <= 0)))
@@ -291,7 +294,7 @@ const addProductos = async (req, res) => {
       return res.status(400).json({ error: `productos[${i}]: "observaciones" debe ser un texto de hasta 255 caracteres.` });
     if (!producto_id || !Number.isInteger(producto_id) || producto_id <= 0)
       return res.status(400).json({ error: `productos[${i}]: "producto_id" debe ser un entero positivo.` });
-    if (!cantidad || !Number.isInteger(cantidad) || cantidad <= 0)
+    if (peso === undefined && (!cantidad || !Number.isInteger(cantidad) || cantidad <= 0)) // un pesable se pide por su peso: el ítem es una unidad
       return res.status(400).json({ error: `productos[${i}]: "cantidad" debe ser un entero mayor a cero.` });
   }
 
@@ -312,15 +315,26 @@ const addProductos = async (req, res) => {
     const puedeAgotado = conKds && modoAgotado === 'advertir' && (await permisosDe(req)).niveles['ventas.agotados.vender'] === 'permitido';
     advertencias = [];
     const seriesDelPedido = new Set();
-    for (const { producto_id, cantidad, observaciones, lote_indicado, opciones, serie } of productos) {
+    for (const { producto_id, cantidad, observaciones, lote_indicado, opciones, serie, peso } of productos) {
       const [rows] = await conn.query(
-        'SELECT id, nombre, descripcion, precio, agotado, agotado_auto, tipo FROM productos WHERE id = ?',
+        'SELECT id, nombre, descripcion, precio, agotado, agotado_auto, tipo, unidad_medida, porciones_por_unidad, peso_minimo, peso_maximo FROM productos WHERE id = ?',
         [producto_id]
       );
       await PorSucursal.aplicar(rows, conn);
       if (!rows.length) {
         conn.release();
         return res.status(404).json({ error: `Producto con id ${producto_id} no encontrado.` });
+      }
+      // Un pesable se vende por peso (Ventas RN04): el precio del artículo es por unidad de medida y el ítem guarda el peso y su importe.
+      // Un fraccionable se vende por porciones (decimal): el ítem guarda cuántas porciones tiene cada unidad para descontar el stock.
+      const esFraccionable = rows[0].tipo === 'fraccionable';
+      const esPesable = rows[0].tipo === 'pesable' || esFraccionable;
+      const unidad = esFraccionable ? 'porciones' : rows[0].unidad_medida ?? 'kg';
+      if (esPesable && peso === undefined) { conn.release(); return res.status(400).json({ error: `"${rows[0].nombre}" se vende por ${esFraccionable ? 'porción' : 'peso'}: indicá cuántos ${unidad} se venden.`, codigo: 'PESO_REQUERIDO', unidad }); }
+      if (!esPesable && peso !== undefined) { conn.release(); return res.status(400).json({ error: `"${rows[0].nombre}" no se vende por peso ni por porción: no lleva "peso".` }); }
+      if (esPesable && ((rows[0].peso_minimo !== null && peso < Number(rows[0].peso_minimo)) || (rows[0].peso_maximo !== null && peso > Number(rows[0].peso_maximo)))) {
+        conn.release();
+        return res.status(400).json({ error: `El peso de "${rows[0].nombre}" va de ${rows[0].peso_minimo ?? 0} a ${rows[0].peso_maximo ?? 'sin tope'} ${unidad}.`, codigo: 'PESO_FUERA_DE_RANGO' });
       }
       // Fuera de su franja un ítem no se ofrece (Ventas RN45); lo ya agregado conserva su precio y puede enviarse.
       if (conFranja) {
@@ -374,14 +388,15 @@ const addProductos = async (req, res) => {
       }
       productosConDatos.push({
         producto_id,
-        cantidad,
+        cantidad: esPesable ? 1 : cantidad,
+        ...(esPesable && { peso, unidad, precio_medida: Math.round(precioBase * 100) / 100, ...(esFraccionable && { porciones_por_unidad: Number(rows[0].porciones_por_unidad) }) }),
         nombre: rows[0].nombre,
         descripcion: rows[0].descripcion,
         modificadores,
         serie: serieLinea,
         alergenos: conAlergenos ? await AlergenosVenta.calcularLinea(conn, producto_id, modificadores.map((m) => m.opcion_id)) : null,
         lista_precio_id: listaId,
-        precio_unitario: Math.round((precioBase + ajuste) * 100) / 100,
+        precio_unitario: Math.round(((esPesable ? precioBase * peso : precioBase) + ajuste) * 100) / 100,
         observaciones: observaciones?.trim() || null,
         lote_indicado: conLotes ? lote_indicado?.trim() || null : null,
       });
@@ -423,13 +438,17 @@ const addProductosPorNombre = async (req, res) => {
     productosConDatos = [];
     for (const { nombre, cantidad, observaciones } of productos) {
       const [rows] = await conn.query(
-        'SELECT id, nombre, descripcion, precio, agotado FROM productos WHERE nombre = ?',
+        'SELECT id, nombre, descripcion, precio, agotado, tipo FROM productos WHERE nombre = ?',
         [nombre.trim()]
       );
       await PorSucursal.aplicar(rows, conn);
       if (!rows.length) {
         conn.release();
         return res.status(404).json({ error: `Producto con nombre "${nombre}" no encontrado.` });
+      }
+      if (rows[0].tipo === 'pesable') {
+        conn.release();
+        return res.status(400).json({ error: `"${rows[0].nombre}" se vende por peso: agregalo por su id indicando el "peso".`, codigo: 'PESO_REQUERIDO' });
       }
       if (rows[0].agotado) {
         conn.release();

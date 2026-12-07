@@ -1749,16 +1749,15 @@ test('carta y definiciones de stock: lo que carga una sucursal lo ve la otra, co
   await bien(en2('POST', `/api/presentaciones/${bolsa.id}/baja`));
 
   // Productos: la ficha es una; la existencia y el precio, de cada sucursal.
-  const jugo = await bien(en1('POST', '/api/productos', { nombre: 'Jugo compartido', precio: 300, stock: 6, tipo: 'combo' }), 201);
+  const vaso = await bien(en1('POST', '/api/productos', { nombre: 'Vaso compartido', precio: 10, tipo: 'elaborado' }), 201);
+  const jugo = await bien(en1('POST', '/api/productos', { nombre: 'Jugo compartido', precio: 300, stock: 6, tipo: 'combo', componentes: [{ componente_id: vaso.id, cantidad: 1 }] }), 201);
   await bien(en2('PUT', `/api/productos/${jugo.id}/sucursal`, { precio: 350 }));
   const ficha = async (en) => { const p = (await bien(en('GET', '/api/productos'))).find((x) => x.id === jugo.id); return [Number(p.stock), Number(p.precio)]; };
   assert.deepEqual([await ficha(en1), await ficha(en2)], [[6, 300], [0, 350]]);
   await bien(en2('PUT', `/api/productos/${jugo.id}`, { nombre: 'Jugo de todos', precio: 300 }));
   assert.deepEqual([await ficha(en1), await ficha(en2)], [[6, 300], [0, 350]]);
-  const vaso = await bien(en1('POST', '/api/productos', { nombre: 'Vaso compartido', precio: 10, tipo: 'elaborado' }), 201);
-  await bien(en1('PUT', `/api/productos/${jugo.id}/componentes`, { componentes: [{ componente_id: vaso.id, cantidad: 1 }] }));
+  await bien(en1('PUT', `/api/productos/${jugo.id}/componentes`, { componentes: [{ componente_id: vaso.id, cantidad: 2 }] }));
   assert.equal((await bien(en2('GET', `/api/productos/${jugo.id}/componentes`))).length, 1);
-  await bien(en1('PUT', `/api/productos/${jugo.id}/componentes`, { componentes: [] }));
   const linea = await bien(en1('POST', `/api/productos/${vaso.id}/insumos`, { insumo_id: azucar.id, cantidad_consumida: 0.02 }), 201);
   const [usado] = await bien(en2('GET', `/api/productos/${vaso.id}/insumos`));
   await bien(en2('PUT', `/api/productos/${vaso.id}/insumos/${usado.id}`, { cantidad_consumida: 0.03 }));

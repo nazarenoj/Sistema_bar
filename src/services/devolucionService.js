@@ -17,6 +17,8 @@ const { idGlobal } = require('../utils/idGlobal');
 // la venta original no se modifica. Anular es devolver todo lo que quede. Si la venta tenía factura aprobada
 // se emite la nota de crédito por el servicio de emisión; si ARCA falla la devolución no se revierte y la
 // nota queda pendiente de reintento (/api/facturas/:id/reintentar).
+const { aStock } = require('../utils/cantidadStock'); // un pesable o fraccionable vuelve al stock por su peso o sus porciones
+
 class DevolucionInvalida extends Error {}
 
 const NC_DE = { 1: 3, 6: 8, 11: 13 }; // Factura A/B/C -> Nota de Crédito A/B/C
@@ -144,7 +146,7 @@ const devolver = async (idGlobalVenta, { items, todo, motivo, reingreso = 'reing
     if (conDescuento) {
       await Mensajeria.publicar(conn, {
         origen: 'ventas', destino: 'stock', tipo: 'reingreso_stock', docTipo: 'venta', docIdGlobal: idGlobalVenta, docVersion: r.insertId, secuencia: 2, userId, solicitud: idSolicitud,
-        contenido: { modo: reingreso, items: itemsDev.map((i) => ({ linea: i.linea, producto_id: i.producto_id, cantidad: i.cantidad, cantidad_original: venta.detalle[i.linea].cantidad, ...(i.serie && { serie: i.serie, condicion: i.condicion, motivo: i.motivo_falla }) })), user_id: userId ?? null },
+        contenido: { modo: reingreso, items: itemsDev.map((i) => ({ linea: i.linea, producto_id: i.producto_id, cantidad: aStock(venta.detalle[i.linea], i.cantidad), cantidad_original: aStock(venta.detalle[i.linea], venta.detalle[i.linea].cantidad), ...(i.serie && { serie: i.serie, condicion: i.condicion, motivo: i.motivo_falla }) })), user_id: userId ?? null },
       });
     }
 

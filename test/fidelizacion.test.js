@@ -246,6 +246,10 @@ test('Ventas RF24/Clientes RN30: las promociones para socios solo rigen para soc
 
 test('Clientes.EX18: desactivar CLI-FIDEL con saldos vigentes pide confirmar, no borra datos y los saldos vuelven al reactivar', async () => {
   const pedido = (confirmar) => api('POST', '/api/funciones/cambiar', { token, body: { desactivar: ['CLI-FIDEL'], motivo: 'prueba', ...(confirmar && { confirmar: { pendientes: true, cascada: true } }) } });
+  // Una gift card con saldo por cobrar impide apagar la función: primero se cobran todas.
+  const bloqueada = await pedido(true);
+  assert.equal([bloqueada.status, bloqueada.json.codigo].join(), '409,DATOS_VIGENTES');
+  await pool.query("INSERT INTO fid_instrumento_movs (instrumento_id, movimiento, importe) SELECT i.id, 'canje', -s.saldo FROM fid_instrumentos i JOIN (SELECT instrumento_id, SUM(importe) AS saldo FROM fid_instrumento_movs GROUP BY instrumento_id) s ON s.instrumento_id = i.id WHERE i.tipo = 'gift_card' AND i.estado = 'vigente' AND s.saldo > 0");
   const a = await pedido(false);
   assert.equal(a.status, 409);
   assert.match(JSON.stringify(a.json.pendientes), /instrumento\(s\) vigente\(s\)/);

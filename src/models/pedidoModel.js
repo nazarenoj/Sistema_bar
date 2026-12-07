@@ -77,7 +77,7 @@ const getItemsByPedidoIds = async (pedidoIds, conn = pool) => {
   if (!pedidoIds.length) return [];
   const placeholders = pedidoIds.map(() => '?').join(',');
   const [rows] = await conn.query(
-    `SELECT id, pedido_id, producto_id, nombre, descripcion, cantidad, precio_unitario, entregado, enviado_at, observaciones, lote_indicado, alergenos_linea, alergenos_pendientes, importe_descuento, serie,
+    `SELECT id, pedido_id, producto_id, nombre, descripcion, cantidad, precio_unitario, entregado, enviado_at, observaciones, lote_indicado, alergenos_linea, alergenos_pendientes, importe_descuento, serie, peso, unidad, precio_medida, porciones_por_unidad,
             (SELECT l.nombre FROM listas_precio l WHERE l.id = pedido_productos.lista_precio_id) AS lista,
             (cantidad * precio_unitario - importe_descuento) AS subtotal
      FROM pedido_productos
@@ -102,10 +102,10 @@ const getTotalAcumulado = async (pedidoIds, conn) => {
 
 // `modificadores`: lo elegido en el ítem (VEN-MODIF), con su ajuste ya sumado a `precio_unitario` (Ventas RN41).
 const addProductos = async (pedido_id, productos, conn) => {
-  for (const { producto_id, cantidad, nombre, descripcion, precio_unitario, observaciones, lote_indicado, modificadores, alergenos, lista_precio_id, serie } of productos) {
+  for (const { producto_id, cantidad, nombre, descripcion, precio_unitario, observaciones, lote_indicado, modificadores, alergenos, lista_precio_id, serie, peso, unidad, precio_medida, porciones_por_unidad } of productos) {
     const [r] = await conn.query(
-      'INSERT INTO pedido_productos (pedido_id, producto_id, cantidad, nombre, descripcion, precio_unitario, observaciones, lote_indicado, alergenos_linea, alergenos_pendientes, lista_precio_id, serie) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-      [pedido_id, producto_id, cantidad, nombre, descripcion ?? null, precio_unitario, observaciones ?? null, lote_indicado ?? null, alergenos ? JSON.stringify(alergenos.alergenos) : null, alergenos?.pendientes ? 1 : 0, lista_precio_id ?? null, serie ?? null]
+      'INSERT INTO pedido_productos (pedido_id, producto_id, cantidad, nombre, descripcion, precio_unitario, observaciones, lote_indicado, alergenos_linea, alergenos_pendientes, lista_precio_id, serie, peso, unidad, precio_medida, porciones_por_unidad) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      [pedido_id, producto_id, cantidad, nombre, descripcion ?? null, precio_unitario, observaciones ?? null, lote_indicado ?? null, alergenos ? JSON.stringify(alergenos.alergenos) : null, alergenos?.pendientes ? 1 : 0, lista_precio_id ?? null, serie ?? null, peso ?? null, unidad ?? null, precio_medida ?? null, porciones_por_unidad ?? null]
     );
     for (const m of modificadores ?? [])
       await conn.query('INSERT INTO pedido_item_modificadores (item_id, opcion_id, grupo_id, nombre, ajuste_precio_aplicado) VALUES (?, ?, ?, ?, ?)', [r.insertId, m.opcion_id, m.grupo_id, m.nombre, m.ajuste_precio_aplicado]);
@@ -256,7 +256,7 @@ const getEstadisticas = async (tipo, fecha, alcance = null) => {
 
 const getItems = async (pedido_id, conn = pool) => {
   const [rows] = await conn.query(
-    `SELECT id, pedido_id, producto_id, nombre, descripcion, cantidad, precio_unitario, entregado, enviado_at, observaciones, lote_indicado, alergenos_linea, alergenos_pendientes, importe_descuento, serie,
+    `SELECT id, pedido_id, producto_id, nombre, descripcion, cantidad, precio_unitario, entregado, enviado_at, observaciones, lote_indicado, alergenos_linea, alergenos_pendientes, importe_descuento, serie, peso, unidad, precio_medida, porciones_por_unidad,
             (SELECT l.nombre FROM listas_precio l WHERE l.id = pedido_productos.lista_precio_id) AS lista,
             (cantidad * precio_unitario - importe_descuento) AS subtotal
      FROM pedido_productos

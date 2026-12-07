@@ -118,8 +118,7 @@ test('Stock.RN63/Ventas.RN62: la venta guarda el costo con que salió cada líne
   await api('PUT', `/api/recetas/${espresso.id}`, { token, body: { lineas: [{ insumo_id: cafe.id, cantidad_consumida: 0.02 }] } });
   const tostado = await producto('Tostado', { stock: 0 });
   await ingreso({ tipo: 'producto', id: tostado.id }, 20, 500);
-  const combo = await producto('Desayuno', { tipo: 'combo' });
-  await api('PUT', `/api/productos/${combo.id}/componentes`, { token, body: { componentes: [{ componente_id: espresso.id, cantidad: 1 }, { componente_id: tostado.id, cantidad: 2 }] } });
+  const combo = await producto('Desayuno', { tipo: 'combo', componentes: [{ componente_id: espresso.id, cantidad: 1 }, { componente_id: tostado.id, cantidad: 2 }] });
 
   const vEsp = await vender(espresso, 2);
   const d = (await venta(vEsp.venta_id_global)).detalle[0];

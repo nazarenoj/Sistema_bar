@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react'
 import * as api from '../../api'
 import { Campo } from '../layout/Modal'
 import Modulo from '../layout/Modulo'
+import { sePesa, unidadDeVenta, ordenMenu } from '../../utils/menu'
 
 const idOperacion = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`
 
@@ -13,6 +14,7 @@ function Tomar({ addToast }) {
   const [pedidos, setPedidos] = useState([])
   const [pedido, setPedido] = useState('')
   const [f, setF] = useState({ producto: '', cantidad: 1 })
+  const pesable = productos.find(p => String(p.id) === f.producto && sePesa(p)) // se vende por peso o por porciones
   const [enviando, setEnviando] = useState(false)
   const [enLinea, setEnLinea] = useState(navigator.onLine)
   useEffect(() => {
@@ -48,13 +50,15 @@ function Tomar({ addToast }) {
         <>
           <ul className="border border-stone-200 rounded-xl divide-y text-sm">
             {actual.items.length === 0 && <li className="p-3 text-stone-400">Sin productos.</li>}
-            {actual.items.map(i => <li key={i.id} className="p-3 flex justify-between"><span>{i.cantidad} × {i.nombre}</span><span className="text-stone-400">{i.enviado_at ? 'En cocina' : 'Sin enviar'}</span></li>)}
+            {actual.items.map(i => <li key={i.id} className="p-3 flex justify-between"><span>{i.peso ? `${Number(i.peso)} ${i.unidad ?? 'kg'}` : `${i.cantidad} ×`} {i.nombre}</span><span className="text-stone-400">{i.enviado_at ? 'En cocina' : 'Sin enviar'}</span></li>)}
           </ul>
           <div className="flex gap-2">
-            <select aria-label="Producto" value={f.producto} onChange={e => setF({ ...f, producto: e.target.value })} className="campo flex-1"><option value="">Producto…</option>{productos.map(p => <option key={p.id} value={p.id}>{p.nombre}</option>)}</select>
-            <input aria-label="Cantidad" type="number" inputMode="numeric" min="1" value={f.cantidad} onChange={e => setF({ ...f, cantidad: e.target.value })} className="campo w-16" />
+            <select aria-label="Producto" value={f.producto} onChange={e => setF({ ...f, producto: e.target.value })} className="campo flex-1"><option value="">Producto…</option>{ordenMenu(productos).map(p => <option key={p.id} value={p.id}>{p.tipo === 'variante' ? '↳ ' : ''}{p.nombre}</option>)}</select>
+            {pesable
+              ? <input aria-label={`Cantidad en ${unidadDeVenta(pesable)}`} placeholder={unidadDeVenta(pesable)} type="number" inputMode="decimal" min="0.001" step="0.001" value={f.peso ?? ''} onChange={e => setF({ ...f, peso: e.target.value })} className="campo w-24" />
+              : <input aria-label="Cantidad" type="number" inputMode="numeric" min="1" value={f.cantidad} onChange={e => setF({ ...f, cantidad: e.target.value })} className="campo w-16" />}
           </div>
-          <button disabled={!listo || !f.producto} onClick={() => operar({ tipo: 'agregar_item', pedido_id: actual.id, datos: { productos: [{ producto_id: Number(f.producto), cantidad: parseInt(f.cantidad, 10) }] } }, 'Producto agregado.')} className="btn btn-azul w-full">Agregar</button>
+          <button disabled={!listo || !f.producto || (pesable && !(parseFloat(f.peso) > 0))} onClick={() => operar({ tipo: 'agregar_item', pedido_id: actual.id, datos: { productos: [{ producto_id: Number(f.producto), ...(pesable ? { cantidad: 1, peso: parseFloat(f.peso) } : { cantidad: parseInt(f.cantidad, 10) }) }] } }, 'Producto agregado.')} className="btn btn-azul w-full">Agregar</button>
           <button disabled={!listo} onClick={() => operar({ tipo: 'enviar_comanda', pedido_id: actual.id }, 'Enviado a cocina.')} className="btn bg-marca-600 hover:bg-marca-700 w-full">Enviar a cocina</button>
         </>
       )}

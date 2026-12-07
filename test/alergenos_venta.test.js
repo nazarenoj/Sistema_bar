@@ -53,8 +53,7 @@ test('Ventas.RN42: la línea guarda la unión del artículo, las opciones elegid
   assert.equal((await agregar(pedido, [{ producto_id: cafe.id, cantidad: 1, opciones: [g.opciones[1].id] }])).status, 201);
   assert.deepEqual(codigos(JSON.parse((await linea(pedido)).alergenos_linea)), ['soja']);
   // Un combo suma los de sus componentes.
-  const combo = await producto('Combo', { tipo: 'combo' });
-  assert.equal((await api('PUT', `/api/productos/${combo.id}/componentes`, { token, body: { componentes: [{ componente_id: pan.id, cantidad: 1 }, { componente_id: cafe.id, cantidad: 1 }] } })).status, 200);
+  const combo = await producto('Combo', { tipo: 'combo', componentes: [{ componente_id: pan.id, cantidad: 1 }, { componente_id: cafe.id, cantidad: 1 }] });
   assert.equal((await agregar(pedido, [{ producto_id: combo.id, cantidad: 1 }])).status, 201);
   assert.deepEqual(codigos(JSON.parse((await linea(pedido)).alergenos_linea)), ['gluten']); // el pan del combo; el café no declara
   // Salen en la comanda y en el detalle de la venta.

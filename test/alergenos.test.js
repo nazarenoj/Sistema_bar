@@ -87,8 +87,7 @@ test('Stock.RF39/RN77: una línea suma las opciones elegidas y los componentes d
   assert.deepEqual(tipos(l.json), { lacteos: 'contiene', soja: 'contiene', gluten: 'trazas' }); // el lácteo del base se conserva
   assert.deepEqual(l.json.alergenos.find((a) => a.codigo === 'soja').origenes, ['opcion']);
   // Combo: los de sus componentes, recursivamente.
-  const combo = await producto('Combo D', 'combo');
-  assert.equal((await api('PUT', `/api/productos/${combo.id}/componentes`, { token, body: { componentes: [{ componente_id: cafe.id, cantidad: 1 }] } })).status, 200);
+  const combo = (await api('POST', '/api/productos', { token, body: { nombre: 'Combo D', precio: 100, tipo: 'combo', componentes: [{ componente_id: cafe.id, cantidad: 1 }] } })).json;
   assert.deepEqual(tipos(await articulo(combo.id)), { lacteos: 'contiene' });
 });
 

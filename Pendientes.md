@@ -15,6 +15,9 @@ Solo lo que falta de verdad. Lo resuelto está en el historial de commits y en `
 
 - **Límites por IP de la tienda**: los contadores viven en la memoria del proceso y se pierden al reiniciar; alcanza con una sola app y llevarlos a la base sumaría una escritura por visita pública. Habría que cambiarlo si algún día corren varias instancias de la app.
 - **Cupón no acumulable con una promoción**: el ítem conserva su promoción y queda fuera del cupón, en vez de elegir el menor precio final entre ambos.
+- **Peso de un pesable en el salón y el mostrador**: se escribe a mano al agregar el ítem; no hay lectura de balanza y no se pide permiso ni motivo para el ingreso manual (Ventas RN04 y EX55 lo piden). El ítem es una unidad con su peso y su importe: para cambiar el peso se quita y se vuelve a agregar.
+- **Fraccionables**: se venden por porciones con decimales en el salón, el mostrador y el celular (el stock descuenta la fracción de la unidad, con 3 decimales); la tienda online todavía los trata como un artículo común. La API de «Porciones» y «Fraccionar» de Stock (`/api/venta-stock/porciones`) sigue, pero ya no tiene pantalla.
+- **Combos**: el stock de un combo es un estimado de sus productos; la API sigue aceptando un stock inicial para combos, elaborados y servicios (la pantalla lo bloquea).
 - **Pesables**: el ajuste de Stock al peso real parte de que el pesable se descuenta en kilos en la unidad de Stock (la venta lo descuenta como 1 y el pesaje corrige la diferencia).
 - **Transportistas** (ONL-ENVIOS-TRANSPORTISTA): apagada y sin implementación por decisión de proyecto; solo retiro y delivery propio.
 - **Devolución sin efecto** (Compras EX24): un egreso anulado en Stock antes del vínculo no existe porque Stock no anula egresos.

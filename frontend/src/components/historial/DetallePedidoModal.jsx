@@ -112,7 +112,7 @@ export default function DetallePedidoModal({ pedidoId, onClose, addToast }) {
                       {data.items.map(item => (
                         <tr key={item.id}>
                           <td className="px-4 py-2.5 font-medium text-stone-800">{item.nombre}</td>
-                          <td className="px-4 py-2.5 text-right text-stone-600">{item.cantidad}</td>
+                          <td className="px-4 py-2.5 text-right text-stone-600">{item.peso ? `${Number(item.peso)} ${item.unidad ?? 'kg'}` : item.cantidad}</td>
                           <td className="px-4 py-2.5 text-right text-stone-600">${Number(item.precio_unitario).toFixed(2)}</td>
                           <td className="px-4 py-2.5 text-right font-semibold text-stone-800">${Number(item.subtotal).toFixed(2)}</td>
                           <td className="px-4 py-2.5 text-center">{item.entregado ? '✅' : '—'}</td>

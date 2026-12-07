@@ -135,3 +135,15 @@ test('Stock.RF02: una receta en gramos de un ítem que se controla en kg descuen
   assert.equal(await stockDe(harina.id), 10); // el reingreso usa el mismo factor
   assert.ok(Producto);
 });
+
+test('Stock: un elaborado no tiene stock propio; el listado pedido con ?estimado=1 muestra cuántas unidades alcanzan con sus insumos', async () => {
+  const leche = await insumo('Leche estimada', 'l', 10);
+  const cafe = await insumo('Café estimado', 'kg', 1);
+  const capuchino = (await api('POST', '/api/productos', { token, body: { nombre: 'Capuchino estimado', tipo: 'elaborado', precio: 100 } })).json;
+  const agregar = (insumo_id, cantidad_consumida) => api('POST', `/api/productos/${capuchino.id}/insumos`, { token, body: { insumo_id, cantidad_consumida } });
+  assert.equal((await agregar(leche.id, 0.3)).status, 201); // 10 l alcanzan para 33
+  assert.equal((await agregar(cafe.id, 0.1)).status, 201); // 1 kg alcanza para 10: el insumo que más limita manda
+  const fila = async (q = '') => (await api('GET', `/api/productos${q}`, { token })).json.find((p) => p.id === capuchino.id);
+  assert.equal([(await fila('?estimado=1')).stock, (await fila('?estimado=1')).stock_estimado].join(), '10,true');
+  assert.equal((await fila()).stock_estimado, undefined); // sin el parámetro la lista no cambia (la piden varias pantallas para elegir)
+});

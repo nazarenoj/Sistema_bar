@@ -475,7 +475,12 @@ const saldosVigentes = async () => {
   if (Number(socios)) out.push(`${socios} socio(s) con sellos y puntos`);
   return out;
 };
-Funciones.registrarComprobacion('CLI-FIDEL', { pendientes: saldosVigentes });
+// Una gift card vendida es plata a favor de quien la tiene hasta que se canje: con saldo por cobrar la función no se apaga (no se pueden canjear sin ella).
+const giftCardsPorCobrar = async () => {
+  const [[{ n, imp }]] = await pool.query("SELECT COUNT(*) AS n, COALESCE(SUM(s.saldo), 0) AS imp FROM fid_instrumentos i JOIN (SELECT instrumento_id, SUM(importe) AS saldo FROM fid_instrumento_movs GROUP BY instrumento_id) s ON s.instrumento_id = i.id WHERE i.tipo = 'gift_card' AND i.estado = 'vigente' AND s.saldo > 0");
+  return Number(n) ? [`${n} gift card(s) con saldo por cobrar (${num(imp)})`] : [];
+};
+Funciones.registrarComprobacion('CLI-FIDEL', { pendientes: saldosVigentes, datosVigentes: giftCardsPorCobrar });
 
 module.exports = {
   FidelizacionInvalida, programa, configurarPrograma, vigente, crearRegla, reglas, activarRegla, esSocio, adherir, baja, altaRapida, socio, identificar,

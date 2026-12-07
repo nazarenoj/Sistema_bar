@@ -139,6 +139,12 @@ test('Financiero.RN13/EX26: un gasto con comprobante fiscal calcula su clave; el
   assert.equal(conf.status, 201, JSON.stringify(conf.json));
   assert.ok((await auditoria('gasto_casi_duplicado_confirmado')).some((a) => /dos sucursales/.test(a.detalle)));
 
+  // Confirmar un casi duplicado necesita el permiso (RN65): sin él, el aviso no se puede saltear.
+  await pool.query("UPDATE rol_permisos SET nivel = 'denegado' WHERE permiso = 'usuarios.comprobantes.confirmar_casi_duplicado' AND rol_id = (SELECT id FROM roles WHERE codigo = 'administrativo')");
+  const sinPermiso = await gasto({ importe: 1000, categoria_id: catServicios, comprobante: comp(100, { punto_venta: 3 }), confirmar_casi_duplicado: { motivo: 'sin permiso' } });
+  assert.equal([sinPermiso.status, sinPermiso.json.codigo].join(), '403,SIN_PERMISO');
+  await pool.query("UPDATE rol_permisos SET nivel = 'permitido' WHERE permiso = 'usuarios.comprobantes.confirmar_casi_duplicado' AND rol_id = (SELECT id FROM roles WHERE codigo = 'administrativo')");
+
   // Emisor sin CUIT: la clave usa la razón social y siempre advierte.
   const sin = await gasto({ importe: 80, categoria_id: catServicios, comprobante: { razon_social: 'Ferretería Don Juan', clase: 'TICKET', tipo: 'B', punto_venta: 3, numero: 9, fecha: '2026-11-02' } });
   assert.equal(sin.json.codigo, 'CASI_DUPLICADO');

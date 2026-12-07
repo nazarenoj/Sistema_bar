@@ -56,7 +56,7 @@ Las cuatro que se habían detectado leyendo el código se corrigieron en las pan
 - [ ] **RF24 · Notificaciones por correo** (USU-CORREO): Sistema › Correo: elegir el proveedor, cargar cuenta y contraseña, guardar, encender el interruptor de arriba y «Enviar prueba»; en «Remitente y destinatarios» marcar los puestos y generar una alerta → llega el correo. ⚠ Necesita una cuenta de correo real.
 - [ ] **RF25 · Mensajería entre módulos:** apagar el receptor o forzar un error → queda en la bandeja de pendientes y al reintentar no duplica.
 - [ ] **RF26 · Puertos y capas:** desinstalar o apagar un módulo → el resto sigue vendiendo sin errores. ⚠ Instalar y desinstalar módulos lo hace el proveedor desde el servidor (`npm run modulo`).
-- [ ] **RF27 · Comprobantes de terceros:** cargar dos veces la misma factura de proveedor (por Compras y por gasto) → se detecta el duplicado.
+- [ ] **RF27 · Comprobantes de terceros:** cargar dos veces la misma factura de proveedor (por Compras y por gasto) → se detecta el duplicado. En Financiero › Gastos › Gasto: CUIT, clase, letra, punto de venta y número; con un parecido, escribir el motivo y guardar de nuevo (pide el permiso).
 - [x] **RF28 · Acceso web:** usar desde PC, tablet y celular; cortar la conexión → avisa y se recupera; `/health` muestra la versión; dos instancias no mezclan datos; doble clic al guardar no duplica; ventanas y avisos cierran rápido.
 
 ## 2. Ventas

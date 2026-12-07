@@ -8,6 +8,7 @@ const PRODUCTOS = { ruta: '/productos', valor: 'id', texto: 'nombre' }
 const INSUMOS = { ruta: '/insumos', valor: 'id', texto: 'nombre' }
 const DEPOSITOS = { ruta: '/depositos', valor: 'id', texto: 'nombre' }
 const CATEGORIAS = { ruta: '/categorias', valor: 'id', texto: 'nombre' }
+const CATALOGO = 'ventas.catalogo.editar'
 const EDITAR = 'stock.insumos.editar'
 const REG = 'stock.movimientos.registrar'
 const PROD = 'stock.produccion.gestionar'
@@ -68,13 +69,28 @@ export const StockConfig = (p) => (
           inicial: (f, d) => ({ componentes: (Array.isArray(d) ? d : d?.componentes ?? []).map(c => ({ componente_id: c.componente_id ?? c.id, cantidad: c.cantidad })) }),
           body: (f, v) => ({ componentes: v.componentes.map(c => ({ componente_id: Number(c.componente_id), cantidad: Number(c.cantidad) })) }) },
         lotes('producto'), reposicion('producto'),
-        { titulo: 'Porciones', permiso: EDITAR, metodo: 'PUT', ruta: (f) => `/venta-stock/porciones/${f.id}`,
-          campos: [sel('modalidad', 'Modalidad', [['proporcional', 'La venta descuenta una fracción'], ['fraccionamiento', 'Se fracciona la pieza antes']], { requerido: true }), entero('porciones_por_pieza', 'Porciones por pieza', { requerido: true }), de('origen_producto_id', 'Pieza de origen (si se fracciona)', PRODUCTOS)] },
-        { titulo: 'Ingresar piezas', permiso: REG, ruta: (f) => `/venta-stock/porciones/${f.id}/ingresos`,
-          campos: [num('piezas', 'Piezas', { requerido: true }), num('costo_pieza', 'Costo por pieza'), de('deposito_id', 'Depósito', DEPOSITOS)] },
-        { titulo: 'Fraccionar', permiso: PROD, ruta: (f) => `/venta-stock/porciones/${f.id}/fraccionar`, campos: [num('piezas', 'Piezas a fraccionar', { requerido: true }), de('deposito_id', 'Depósito', DEPOSITOS)] },
         { titulo: 'Usar series', permiso: 'stock.series.gestionar', metodo: 'PUT', mostrar: (f) => f.tipo === 'estandar', ruta: (f) => `/series/${f.id}/activar`, confirmar: '¿Pasar el artículo a número de serie?', body: () => ({}) },
         { titulo: 'Quitar series', estilo: 'rojo', permiso: 'stock.series.baja', mostrar: (f) => f.tipo === 'serializado', ruta: (f) => `/series/${f.id}/convertir`, confirmar: '¿Convertir el artículo a estándar? Conserva costo e historial.', body: () => ({}) },
+      ],
+    },
+    {
+      id: 'categorias', titulo: 'Categorías', ruta: '/categorias', ocultar: ['id', 'sucursal_id'], ayuda: 'Agrupan los productos en el menú de venta: al armar un pedido aparece un botón por cada categoría.',
+      crear: { titulo: 'Categoría', permiso: CATALOGO, ruta: '/categorias', mensaje: 'Categoría creado.', campos: [{ k: 'nombre', etiqueta: 'Nombre', requerido: true }] },
+      acciones: [
+        { titulo: 'Renombrar', permiso: CATALOGO, metodo: 'PUT', ruta: (f) => `/categorias/${f.id}`, campos: [{ k: 'nombre', etiqueta: 'Nombre', requerido: true }], inicial: (f) => ({ nombre: f.nombre }),
+          body: (f, v) => ({ nombre: v.nombre, activa: !!f.activa }) },
+        { titulo: 'Activar / desactivar', permiso: CATALOGO, metodo: 'PUT', ruta: (f) => `/categorias/${f.id}`, body: (f) => ({ nombre: f.nombre, activa: !f.activa }) },
+        { titulo: 'Eliminar', estilo: 'rojo', permiso: CATALOGO, metodo: 'DELETE', ruta: (f) => `/categorias/${f.id}`, confirmar: '¿Eliminar? Si lo usa algún producto, desactivalo en su lugar.' },
+      ],
+    },
+    {
+      id: 'sectores_comanda', titulo: 'Sectores de comanda', ruta: '/sectores', ocultar: ['id', 'sucursal_id'], ayuda: 'A qué sector (barra, cocina…) va la comanda de cada producto.',
+      crear: { titulo: 'Sector', permiso: CATALOGO, ruta: '/sectores', mensaje: 'Sector creado.', campos: [{ k: 'nombre', etiqueta: 'Nombre', requerido: true }] },
+      acciones: [
+        { titulo: 'Renombrar', permiso: CATALOGO, metodo: 'PUT', ruta: (f) => `/sectores/${f.id}`, campos: [{ k: 'nombre', etiqueta: 'Nombre', requerido: true }], inicial: (f) => ({ nombre: f.nombre }),
+          body: (f, v) => ({ nombre: v.nombre, activo: !!f.activo }) },
+        { titulo: 'Activar / desactivar', permiso: CATALOGO, metodo: 'PUT', ruta: (f) => `/sectores/${f.id}`, body: (f) => ({ nombre: f.nombre, activo: !f.activo }) },
+        { titulo: 'Eliminar', estilo: 'rojo', permiso: CATALOGO, metodo: 'DELETE', ruta: (f) => `/sectores/${f.id}`, confirmar: '¿Eliminar? Si lo usa algún producto, desactivalo en su lugar.' },
       ],
     },
     {

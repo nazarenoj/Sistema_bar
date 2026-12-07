@@ -2,14 +2,17 @@ const pool = require('../config/db');
 const puertos = require('../modulos/puertos');
 const PorSucursal = require('./productoSucursalModel');
 
+// El stock y las porciones por unidad son DECIMAL (un pesable tiene kilos con decimales) y la base los devuelve como texto: salen como número.
+const conStockNumerico = (rows) => rows.map((r) => ('stock' in r ? { ...r, stock: Number(r.stock), porciones_por_unidad: r.porciones_por_unidad === null ? null : Number(r.porciones_por_unidad) } : r));
+
 const getAll = async () => {
   const [rows] = await pool.query('SELECT * FROM productos ORDER BY id ASC');
-  return PorSucursal.aplicar(rows);
+  return conStockNumerico(await PorSucursal.aplicar(rows));
 };
 
 const getById = async (id) => {
   const [rows] = await pool.query('SELECT * FROM productos WHERE id = ?', [id]);
-  return (await PorSucursal.aplicar(rows))[0] || null;
+  return conStockNumerico(await PorSucursal.aplicar(rows))[0] || null;
 };
 
 const getByNombre = async (nombre) => {
@@ -17,12 +20,12 @@ const getByNombre = async (nombre) => {
     'SELECT * FROM productos WHERE nombre LIKE ?',
     [`%${nombre}%`]
   );
-  return PorSucursal.aplicar(rows);
+  return conStockNumerico(await PorSucursal.aplicar(rows));
 };
 
 // Campos del catálogo (B1) además de nombre, precio y descripción; todos opcionales salvo el tipo, que por defecto es estándar.
 const CAMPOS = ['tipo', 'sku', 'codigo_barras', 'categoria_id', 'sector_id', 'producto_base_id',
-  'alicuota_iva', 'agotado', 'tara', 'peso_minimo', 'peso_maximo', 'plazo_garantia_dias'];
+  'alicuota_iva', 'agotado', 'tara', 'peso_minimo', 'peso_maximo', 'unidad_medida', 'porciones_por_unidad', 'plazo_garantia_dias'];
 const extras = (d) => CAMPOS.filter((c) => d[c] !== undefined);
 
 const create = async ({ nombre, precio, descripcion, stock, ...resto }) => {
@@ -33,7 +36,7 @@ const create = async ({ nombre, precio, descripcion, stock, ...resto }) => {
   );
   await (await puertos.obtener('stock')).saldoInicial({ tipo: 'producto', id: result.insertId }, stock ?? 0);
   const [newRow] = await pool.query('SELECT * FROM productos WHERE id = ?', [result.insertId]);
-  return newRow[0];
+  return conStockNumerico(newRow)[0];
 };
 
 // El stock no se edita a mano: cada cambio es un movimiento del libro de Stock (saldo inicial al crear, venta, devolución, ajustes).

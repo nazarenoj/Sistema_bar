@@ -14,7 +14,8 @@ before(async () => {
 after(async () => { await cerrar(); });
 
 const crear = (body) => api('POST', '/api/productos', { token, body: { nombre: 'P', precio: 10, ...body } });
-const combo = async (nombre) => (await crear({ nombre, tipo: 'combo' })).json.id;
+// Un combo se crea con al menos un producto: se parte de uno cualquiera y los casos de la prueba rearman sus componentes.
+const combo = async (nombre) => (await crear({ nombre, tipo: 'combo', componentes: [{ componente_id: (await crear({ nombre: `base ${nombre}` })).json.id, cantidad: 1 }] })).json.id;
 const componentes = (id, hijos) => api('PUT', `/api/productos/${id}/componentes`, { token, body: { componentes: hijos.map((c) => ({ componente_id: c, cantidad: 1 })) } });
 
 test('Ventas.RN02: SKU y código de barras duplicados se bloquean; sin valor pueden repetirse', async () => {
@@ -33,7 +34,7 @@ test('Ventas.RF01: tipo, IVA y pesos inválidos se rechazan; los datos del catá
   assert.equal((await crear({ tipo: 'pesable', peso_minimo: 5, peso_maximo: 1 })).status, 400);
   const cat = (await api('POST', '/api/categorias', { token, body: { nombre: 'Bebidas' } })).json;
   const sec = (await api('POST', '/api/sectores', { token, body: { nombre: 'Barra' } })).json;
-  const p = await crear({ nombre: 'Queso', tipo: 'pesable', alicuota_iva: 10.5, categoria_id: cat.id, sector_id: sec.id, tara: 0.05, peso_minimo: 0.1, peso_maximo: 2 });
+  const p = await crear({ nombre: 'Queso', tipo: 'pesable', unidad_medida: 'kg', alicuota_iva: 10.5, categoria_id: cat.id, sector_id: sec.id, tara: 0.05, peso_minimo: 0.1, peso_maximo: 2 });
   assert.equal(p.status, 201);
   assert.equal(p.json.tipo, 'pesable');
   assert.equal(Number(p.json.alicuota_iva), 10.5);
@@ -52,14 +53,16 @@ test('Ventas.RN04/EX55: peso cero, inestable o fuera de rango se rechaza', () =>
 });
 
 test('Ventas.RN03: un combo con ciclo o con más de 3 niveles se rechaza y no cambia nada', async () => {
-  const [a, b, c, d, e] = await Promise.all(['ca', 'cb', 'cc', 'cd', 'ce'].map(combo));
+  const x = (await crear({ nombre: 'hoja' })).json.id;
+  const [a, b, c, d] = [await combo('ca'), await combo('cb'), await combo('cc'), await combo('cd')]; // de a uno: guardar componentes bloquea la tabla
   assert.equal((await componentes(a, [a])).status, 400); // se contiene a sí mismo
   assert.equal((await componentes(a, [b])).status, 200);
   assert.equal((await componentes(b, [c])).status, 200);
-  assert.equal((await componentes(c, [d])).status, 200); // a > b > c > d: 3 niveles
-  assert.equal((await componentes(d, [e])).status, 400); // 4 niveles
-  assert.equal((await componentes(d, [a])).status, 400); // ciclo
-  assert.equal((await api('GET', `/api/productos/${d}/componentes`, { token })).json.length, 0);
+  assert.equal((await componentes(c, [x])).status, 200); // a > b > c > x: 3 niveles
+  assert.equal((await componentes(d, [x])).status, 200);
+  assert.equal((await componentes(c, [d])).status, 400); // a > b > c > d > x: 4 niveles
+  assert.equal((await componentes(c, [a])).status, 400); // ciclo
+  assert.deepEqual((await api('GET', `/api/productos/${c}/componentes`, { token })).json.map((f) => f.componente_id), [x]); // c no cambió
   assert.equal((await componentes((await crear({ nombre: 'comun' })).json.id, [a])).status, 400); // no es combo
 });
 

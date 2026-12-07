@@ -20,8 +20,7 @@ before(async () => {
   cafe = await crear({ nombre: 'Café', sector_id: barra.id });
   tostado = await crear({ nombre: 'Tostado', sector_id: cocina.id });
   gaseosa = await crear({ nombre: 'Gaseosa' }); // sin sector
-  combo = await crear({ nombre: 'Desayuno', tipo: 'combo' });
-  await api('PUT', `/api/productos/${combo.id}/componentes`, { token, body: { componentes: [{ componente_id: cafe.id, cantidad: 1 }, { componente_id: tostado.id, cantidad: 2 }] } });
+  combo = await crear({ nombre: 'Desayuno', tipo: 'combo', componentes: [{ componente_id: cafe.id, cantidad: 1 }, { componente_id: tostado.id, cantidad: 2 }] });
 });
 after(async () => { await cerrar(); });
 

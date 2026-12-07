@@ -17,13 +17,16 @@ const linea = (doc) => {
   doc.moveDown(0.5);
 };
 
+// Un pesable se imprime con su peso y el precio por unidad de medida: «0,35 kg x $1.200/kg».
+const pesoConUnidad = (item) => `${String(Number(item.peso)).replace('.', ',')} ${item.unidad ?? 'kg'}`;
+
 const imprimirItem = (doc, item) => {
   const izq = doc.page.margins.left;
   const util = doc.page.width - izq * 2;
   doc.font('Helvetica-Bold').fontSize(8.5).text(item.nombre, izq, doc.y, { width: util });
   doc.font('Helvetica').fontSize(8);
   const y = doc.y;
-  const detalle = `${item.cantidad} x ${formatMoneda(item.precio_unitario)}`;
+  const detalle = item.peso ? `${pesoConUnidad(item)} x ${formatMoneda(item.precio_medida)}/${item.unidad ?? 'kg'}` : `${item.cantidad} x ${formatMoneda(item.precio_unitario)}`;
   doc.text(detalle, izq, y, { width: util * 0.55 });
   doc.text(formatMoneda(item.subtotal), izq, y, { width: util, align: 'right' });
   if (Number(item.importe_descuento) > 0) doc.font('Helvetica-Oblique').fontSize(7.5).text(`Descuento -${formatMoneda(item.importe_descuento)}`, izq + 6, doc.y, { width: util - 6 });
@@ -161,7 +164,7 @@ const generarComandaMesa = (res, { mesa, pedidos, items }) => {
     }
 
     for (const item of itemsPedido) {
-      doc.font('Helvetica-Bold').fontSize(10).text(`${item.cantidad} x ${item.nombre}`, MARGEN, doc.y, { width: ANCHO_UTIL });
+      doc.font('Helvetica-Bold').fontSize(10).text(`${item.peso ? pesoConUnidad(item) : item.cantidad} x ${item.nombre}`, MARGEN, doc.y, { width: ANCHO_UTIL });
       if (item.descripcion) {
         doc.font('Helvetica-Oblique').fontSize(8).text(item.descripcion, MARGEN, doc.y, { width: ANCHO_UTIL });
       }

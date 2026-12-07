@@ -79,6 +79,7 @@ const operaciones = {
     const { cantidad, observaciones } = op.datos ?? {};
     if (cantidad === undefined && observaciones === undefined) throw invalida('Indicá la "cantidad" o las "observaciones" nuevas.');
     if (cantidad !== undefined && (!Number.isInteger(cantidad) || cantidad <= 0)) throw invalida('La cantidad debe ser un entero mayor a cero.');
+    if (cantidad !== undefined && it.peso && cantidad !== it.cantidad) throw invalida('Un pesable va por su peso: quitá el ítem y agregalo con el peso nuevo.');
     if (observaciones !== undefined && (typeof observaciones !== 'string' || observaciones.length > 255)) throw invalida('Las observaciones son un texto de hasta 255 caracteres.');
     await conn.query('UPDATE pedido_productos SET cantidad = ?, observaciones = ? WHERE id = ?', [cantidad ?? it.cantidad, observaciones === undefined ? it.observaciones : observaciones.trim() || null, it.id]);
     const [[n]] = await conn.query('SELECT version FROM pedido_productos WHERE id = ?', [it.id]);

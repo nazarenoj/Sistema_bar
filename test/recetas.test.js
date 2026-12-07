@@ -68,8 +68,7 @@ test('Stock.RF09/RN64: un combo no descuenta sus componentes además de sí mism
   const espresso = await producto('Espresso', { tipo: 'elaborado' });
   assert.equal((await receta(espresso.id, [{ insumo_id: cafe.id, cantidad_consumida: 0.02 }])).status, 200);
   const tostado = await producto('Tostado', { stock: 20 });
-  const combo = await producto('Desayuno', { tipo: 'combo' });
-  await api('PUT', `/api/productos/${combo.id}/componentes`, { token, body: { componentes: [{ componente_id: espresso.id, cantidad: 1 }, { componente_id: tostado.id, cantidad: 2 }] } });
+  const combo = await producto('Desayuno', { tipo: 'combo', componentes: [{ componente_id: espresso.id, cantidad: 1 }, { componente_id: tostado.id, cantidad: 2 }] });
   await vender(combo, 3);
   assert.equal(await stockDe('insumo', cafe.id), 9.94); // 3 espressos x 20 g
   assert.equal(await stockDe('producto', tostado.id), 14); // 3 combos x 2 tostados
