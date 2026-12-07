@@ -56,7 +56,7 @@ const getHistorial = async (page, limit, alcance = null) => {
   const sucursal = await Sucursal.id();
   const offset = (page - 1) * limit;
   const [rows] = await pool.query(
-    `SELECT f.*, m.numero_mesa
+    `SELECT f.*, m.numero_mesa, (SELECT v.modalidad FROM ventas v WHERE v.mesa_id = f.mesa_id AND v.sesion_apertura = f.sesion_apertura LIMIT 1) AS canal
      FROM facturas f
      JOIN mesas m ON f.mesa_id = m.id
      WHERE f.sucursal_id = ? AND ${a.sql}
@@ -85,7 +85,7 @@ const getVentasFacturadas = async (desde, hasta, alcance = null) => {
   if (alcance) { const a = filtro(alcance); condiciones.push(a.sql); params.push(...a.params); }
 
   const [rows] = await pool.query(
-    `SELECT f.*, m.numero_mesa, IF(f.devolucion_id IS NULL, 1, -1) AS signo
+    `SELECT f.*, m.numero_mesa, (SELECT v.modalidad FROM ventas v WHERE v.mesa_id = f.mesa_id AND v.sesion_apertura = f.sesion_apertura LIMIT 1) AS canal, IF(f.devolucion_id IS NULL, 1, -1) AS signo
      FROM facturas f
      JOIN mesas m ON f.mesa_id = m.id
      WHERE ${condiciones.join(' AND ')}

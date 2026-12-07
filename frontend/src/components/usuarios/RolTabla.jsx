@@ -37,7 +37,7 @@ export default function RolTabla({ addToast, confirm }) {
   return (
     <div>
       <div className="flex items-center justify-between mb-4">
-        <p className="text-sm text-stone-500">Cada permiso se asigna como Permitido, Requiere autorización de un supervisor o Denegado. El Administrador puede todo y es el único que, por omisión, ve las ventas de todos: los demás ven las propias hasta que su rol tenga «Ver las ventas de todos» como Permitido.</p>
+        <p className="text-sm text-stone-500">Cada permiso se asigna como Permitido, Requiere autorización de un supervisor o Denegado. El Administrador puede todo. Un rol sin «Ver las ventas de todos» ve solo las ventas propias; por omisión la tienen el Gerente, el Contador y el Cajero.</p>
         <button onClick={() => setEdit(null)} className="bg-cafe-800 text-white px-4 py-2 rounded-lg text-sm font-semibold hover:bg-cafe-700 shrink-0">+ Nuevo rol</button>
       </div>
       <div className="bg-white rounded-2xl shadow-sm border overflow-hidden">
@@ -99,7 +99,7 @@ function RolModal({ rol, catalogo, onClose, onSaved, addToast }) {
                   <span className="text-sm text-stone-700">{p.descripcion}</span>
                   <select value={permisos[p.id] ?? 'denegado'} onChange={(e) => setPermisos(x => ({ ...x, [p.id]: e.target.value }))}
                     className="border rounded-lg px-2 py-1 text-xs shrink-0">
-                    {NIVELES.map(n => <option key={n.id} value={n.id}>{n.texto}</option>)}
+                    {NIVELES.filter(n => !(p.sinAutorizacion && n.id === 'requiere_autorizacion')).map(n => <option key={n.id} value={n.id}>{n.texto}</option>)}
                   </select>
                 </div>
               ))}

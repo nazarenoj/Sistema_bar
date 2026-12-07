@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback } from 'react'
 import * as api from '../../api'
-import TablaAuto, { interna, mostrar } from './TablaAuto'
+import TablaAuto, { interna, legible, mostrar } from './TablaAuto'
 import Modal, { Campo, Tarjeta } from './Modal'
 import Spinner from '../Spinner'
 import { descargarArchivo } from '../../utils/ticket'
@@ -151,7 +151,6 @@ export function Formulario({ titulo, campos, inicial = {}, onClose, onEnviar, bo
   )
 }
 
-const legible = (k) => k.replace(/_/g, ' ').replace(/^./, c => c.toUpperCase())
 export function Detalle({ datos }) {
   if (datos === null || datos === undefined) return <p className="text-stone-400">—</p>
   if (Array.isArray(datos)) return datos.length && typeof datos[0] === 'object' ? <TablaAuto filas={datos} vacio="Sin datos." /> : <p>{datos.join(', ') || '—'}</p>
@@ -162,7 +161,7 @@ export function Detalle({ datos }) {
     <div className="space-y-3 text-sm">
       {escalares.length > 0 && (
         <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-1">
-          {escalares.map(([k, v]) => <div key={k} className="flex justify-between gap-3 border-b border-stone-100 py-1"><dt className="text-stone-500">{legible(k)}</dt><dd className="text-stone-800 text-right break-all">{mostrar(v)}</dd></div>)}
+          {escalares.map(([k, v]) => <div key={k} className="flex justify-between gap-3 border-b border-stone-100 py-1"><dt className="text-stone-500">{legible(k)}</dt><dd className="text-stone-800 text-right break-all">{mostrar(v, k)}</dd></div>)}
         </dl>
       )}
       {otros.map(([k, v]) => <div key={k}><p className="font-semibold text-stone-700 mb-1">{legible(k)}</p><Detalle datos={v} /></div>)}

@@ -2,6 +2,8 @@ import { useState, useEffect } from 'react'
 import useEscape from '../../hooks/useEscape'
 import * as api from '../../api'
 import Spinner from '../Spinner'
+import { nombreMesa } from '../../utils/formato'
+import { metodoPagoLabel } from './constantes'
 
 const formatHora = (fecha) =>
   fecha ? new Date(fecha).toLocaleString('es-AR', { hour12: false }) : '—'
@@ -31,7 +33,7 @@ export default function DetallePedidoModal({ pedidoId, onClose, addToast }) {
       <div className="animate-fade-in bg-white rounded-2xl shadow-2xl w-full max-w-lg mx-4 overflow-hidden">
         <div className="bg-cafe-800 px-6 py-5 text-white flex justify-between items-center">
           <h2 className="font-bold text-lg">
-            {data ? `Mesa ${data.pedido.numero_mesa ?? ''} · Pedido #${data.pedido.id}` : 'Detalle del pedido'}
+            {data ? `${nombreMesa(data.pedido.numero_mesa ?? '', data.pedido.modalidad)} · Pedido #${data.pedido.id}` : 'Detalle del pedido'}
           </h2>
           <button onClick={onClose} className="p-1 rounded-full hover:bg-white/20 transition text-xl leading-none">✕</button>
         </div>
@@ -85,7 +87,7 @@ export default function DetallePedidoModal({ pedidoId, onClose, addToast }) {
                     <div className="flex justify-between">
                       <span className="text-stone-500">Método de pago</span>
                       <span className="font-semibold text-stone-700 capitalize">
-                        {data.pedido.metodo_pago.replace('_', ' ')}
+                        {metodoPagoLabel(data.pedido.metodo_pago)}
                       </span>
                     </div>
                   )}

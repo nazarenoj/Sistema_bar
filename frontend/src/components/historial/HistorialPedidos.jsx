@@ -7,6 +7,7 @@ import ReporteVentasModal from './ReporteVentasModal'
 import ReporteHistorialModal from './ReporteHistorialModal'
 import GraficosVentas from './GraficosVentas'
 import { descargarArchivo } from '../../utils/ticket'
+import { nombreMesa } from '../../utils/formato'
 import { METODOS_PAGO, ESTADOS_FACTURA, FILTROS_VACIOS } from './constantes'
 
 const formatHora = (fecha) =>
@@ -276,7 +277,7 @@ export default function HistorialPedidos({ addToast }) {
                 {pedidos.map(p => (
                   <tr key={p.id} className="hover:bg-stone-50 transition-colors">
                     <td className="px-5 py-3.5 text-stone-400">{p.id}</td>
-                    <td className="px-5 py-3.5 font-semibold text-stone-800">Mesa {p.numero_mesa}</td>
+                    <td className="px-5 py-3.5 font-semibold text-stone-800">{nombreMesa(p.numero_mesa, p.modalidad)}</td>
                     <td className="px-5 py-3.5 text-stone-500">{formatHora(p.sesion_apertura)}</td>
                     <td className="px-5 py-3.5 text-stone-500">{formatHora(p.fecha_creacion)}</td>
                     <td className="px-5 py-3.5 text-stone-500">{formatHora(p.fecha_cierre)}</td>

@@ -33,9 +33,12 @@ const plantilla = [
   { k: 'encabezado', etiqueta: 'Con encabezado', tipo: 'checkbox', defecto: true },
 ]
 const PLANTILLAS = { ruta: `${B}/plantillas`, valor: 'id', texto: 'nombre' }
+// Con más de una sucursal, los libros se pueden mirar por sucursal; sin elegir, son los de toda la empresa.
+const conSucursal = (p) => (p.usuario?.sucursales?.length > 1 ? [{ k: 'sucursal', etiqueta: 'Sucursal', tipo: 'select', opciones: [['', 'Todas'], ...p.usuario.sucursales.map(s => [s.id, s.nombre])] }] : [])
+
 export const Contable = (p) => (
   <Modulo {...p} tabs={[
-    { id: 'asientos', titulo: 'Asientos', ruta: `${B}/asientos`, permiso: 'contable.ver', filtros: rango,
+    { id: 'asientos', titulo: 'Asientos', ruta: `${B}/asientos`, permiso: 'contable.ver', filtros: [...rango, ...conSucursal(p)],
       ver: { titulo: 'Asiento', ruta: (f) => `${B}/asientos/${f.id}` },
       crear: { titulo: 'Asiento manual', ruta: `${B}/asientos-manuales`, permiso: 'contable.asientos.crear', campos: [
         { k: 'fecha', etiqueta: 'Fecha', tipo: 'date', requerido: true },
@@ -113,17 +116,17 @@ export const Contable = (p) => (
         { titulo: 'Cambiar modo', permiso: 'contable.reglas.editar', ruta: (f) => `${B}/modos/${f.formulario}`, metodo: 'PUT',
           campos: [{ k: 'modo', etiqueta: 'Modo', tipo: 'select', requerido: true, opciones: [['individual', 'Individual'], ['resumen', 'Resumido']] }] },
       ] },
-    { id: 'libros', titulo: 'Libros', ruta: `${B}/libros/diario`, permiso: 'contable.ver', filtros: rango,
+    { id: 'libros', titulo: 'Libros', ruta: `${B}/libros/diario`, permiso: 'contable.ver', filtros: [...rango, ...conSucursal(p)],
       ayuda: 'Libro diario. El mayor y el balance se bajan con los botones.',
       descargas: [
         { titulo: 'Diario (Excel)', ruta: (f) => `${B}/libros/diario${qs({ ...f, formato: 'xlsx' })}`, nombre: 'libro-diario.xlsx' },
         { titulo: 'Balance (Excel)', ruta: (f) => `${B}/libros/balance${qs({ ...f, formato: 'xlsx' })}`, nombre: 'sumas-y-saldos.xlsx' },
         { titulo: 'Balance (PDF)', ruta: (f) => `${B}/libros/balance${qs({ ...f, formato: 'pdf' })}`, nombre: 'sumas-y-saldos.pdf' },
       ] },
-    { id: 'mayor', titulo: 'Mayor', ruta: `${B}/libros/mayor`, permiso: 'contable.ver', filtros: [{ k: 'cuenta_id', etiqueta: 'Cuenta', tipo: 'select', requerido: true, fuente: cuentasFuente }, ...rango],
+    { id: 'mayor', titulo: 'Mayor', ruta: `${B}/libros/mayor`, permiso: 'contable.ver', filtros: [{ k: 'cuenta_id', etiqueta: 'Cuenta', tipo: 'select', requerido: true, fuente: cuentasFuente }, ...rango, ...conSucursal(p)],
       filas: (d) => d.movimientos ?? d.lineas ?? [],
       descargas: ['xlsx', 'pdf'].map((x) => ({ titulo: x.toUpperCase(), ruta: (f) => `${B}/libros/mayor${qs({ ...f, formato: x })}`, nombre: `libro-mayor.${x}` })) },
-    { id: 'balance', titulo: 'Sumas y saldos', ruta: `${B}/libros/balance`, permiso: 'contable.ver', filtros: [...rango, { k: 'comparar_desde', etiqueta: 'Comparar desde', tipo: 'date' }, { k: 'comparar_hasta', etiqueta: 'Comparar hasta', tipo: 'date' }],
+    { id: 'balance', titulo: 'Sumas y saldos', ruta: `${B}/libros/balance`, permiso: 'contable.ver', filtros: [...rango, ...conSucursal(p), { k: 'comparar_desde', etiqueta: 'Comparar desde', tipo: 'date' }, { k: 'comparar_hasta', etiqueta: 'Comparar hasta', tipo: 'date' }],
       descargas: [{ titulo: 'Diario (PDF para imprimir)', ruta: (f) => `${B}/libros/diario${qs({ ...f, formato: 'pdf' })}`, nombre: 'libro-diario.pdf' }] },
     { id: 'plantillas', titulo: 'Plantillas de exportación', ruta: `${B}/plantillas`, permiso: 'contable.ver',
       crear: [{ titulo: 'Plantilla', ruta: `${B}/plantillas`, permiso: 'contable.plantillas.editar', campos: plantilla }],

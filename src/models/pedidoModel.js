@@ -169,7 +169,7 @@ const getHistorial = async (page, limit, filtros = {}) => {
   const { whereSql, params, ordenSql } = await construirConsultaHistorial(filtros);
 
   const [rows] = await pool.query(
-    `SELECT p.id, p.mesa_id, m.numero_mesa, p.estado, p.total, p.metodo_pago,
+    `SELECT p.id, p.mesa_id, m.numero_mesa, p.modalidad, p.estado, p.total, p.metodo_pago,
             p.sesion_apertura, p.fecha_creacion, p.fecha_cierre,
             ${HORA_CIERRE_MESA_SUBQUERY}, ${FACTURA_COLUMNAS}
      FROM pedidos p
@@ -200,7 +200,7 @@ const getHistorialCompleto = async (filtros = {}, maxFilas = 5000) => {
   const { whereSql, params, ordenSql } = await construirConsultaHistorial(filtros);
 
   const [rows] = await pool.query(
-    `SELECT p.id, p.mesa_id, m.numero_mesa, p.estado, p.total, p.metodo_pago,
+    `SELECT p.id, p.mesa_id, m.numero_mesa, p.modalidad, p.estado, p.total, p.metodo_pago,
             p.sesion_apertura, p.fecha_creacion, p.fecha_cierre,
             ${HORA_CIERRE_MESA_SUBQUERY}, ${FACTURA_COLUMNAS}
      FROM pedidos p

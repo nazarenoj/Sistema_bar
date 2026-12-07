@@ -21,7 +21,7 @@ export default function FormaReintegro({ pagos, devolucion, onChange }) {
     <>
       <Campo etiqueta="Forma de reintegro" className="col-span-2">
         <select value={devolucion.forma ?? ''} onChange={e => onChange({ ...devolucion, forma: e.target.value })} className="campo w-full">
-          <option value="">Igual que se pagó ({pagos.map(p => `${p.metodo_pago} ${dinero(p.importe)}`).join(' + ')})</option>
+          <option value="">Igual que se pagó ({pagos.map(p => `${p.nombre} ${dinero(p.importe)}`).join(' + ')})</option>
           {opciones.map(f => <option key={f.codigo} value={f.codigo}>Todo en {f.nombre}</option>)}
           <option value="repartir">Repartir entre varias formas…</option>
         </select>

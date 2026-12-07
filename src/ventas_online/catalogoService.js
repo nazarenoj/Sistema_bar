@@ -170,7 +170,12 @@ const ficha = async (p, { listaId = null, ahora = new Date(), sync } = {}) => {
     ...(sync?.desactualizada && disp !== null && { disponibilidad_no_confirmada: true }),
   };
 };
+// Una sucursal que se suma después no tiene existencias publicadas: la primera lectura la sincroniza sola.
+const sincronizada = async () => {
+  if (!(await pool.query('SELECT 1 FROM onl_sync WHERE sucursal_id = ?', [await Sucursal.id()]))[0].length) await sincronizar().catch(() => {});
+};
 const publicados = async ({ q, categoria, orden, listaId, sinAlergenos = [], ahora = new Date() } = {}) => {
+  await sincronizada();
   const [filas] = await pool.query(
     `SELECT pub.*, p.nombre, p.tipo, p.agotado, p.agotado_auto, d.cantidad, d.agotado AS agotado_online FROM onl_publicados pub JOIN productos p ON p.id = pub.producto_id LEFT JOIN onl_disponibilidad d ON d.producto_id = pub.producto_id AND d.sucursal_id = ? WHERE pub.empresa_id = ? ORDER BY pub.orden, p.nombre`, [await Sucursal.id(), await Sucursal.empresaId()]);
   await PorSucursal.aplicar(filas, pool, 'producto_id'); // el agotado es de la sucursal
@@ -219,6 +224,7 @@ const gruposDe = async (productoId) => {
   return grupos;
 };
 const publicado = async (productoId, ahora = new Date()) => {
+  await sincronizada();
   const [[f]] = await pool.query(
     `SELECT pub.*, p.nombre, p.tipo, p.agotado, p.agotado_auto, d.cantidad, d.agotado AS agotado_online FROM onl_publicados pub JOIN productos p ON p.id = pub.producto_id LEFT JOIN onl_disponibilidad d ON d.producto_id = pub.producto_id AND d.sucursal_id = ? WHERE pub.empresa_id = ? AND pub.producto_id = ?`, [await Sucursal.id(), await Sucursal.empresaId(), productoId]);
   if (f) await PorSucursal.aplicar([f], pool, 'producto_id');

@@ -26,11 +26,21 @@ const rango = async ({ periodo, desde, hasta, ejercicio_id: ejercicio } = {}) =>
   return { desde: desde ?? (ini.fecha_inicio ? iso(ini.fecha_inicio) : '1900-01-01'), hasta: hasta ?? '9999-12-31' };
 };
 
+// `sucursal=<id>`: solo los asientos de esa sucursal de la empresa; sin él, los de toda la empresa. Devuelve el trozo de SQL y su parámetro.
+const deSucursal = async ({ sucursal } = {}) => {
+  if (sucursal === undefined || sucursal === '') return { sql: '', params: [] };
+  const id = Number(sucursal);
+  if (!Number.isInteger(id) || id < 1) throw invalida('"sucursal" es el número de la sucursal.');
+  if (!(await pool.query('SELECT 1 FROM sucursales WHERE id = ? AND empresa_id = ?', [id, await Sucursal.empresaId()]))[0].length) throw invalida('Sucursal no encontrada.', 404);
+  return { sql: ' AND a.sucursal_id = ?', params: [id] };
+};
+
 // ---- Diario ----
 
 const diario = async (q = {}) => {
   const r = await rango(q);
-  const [asientos] = await pool.query(`SELECT a.id, a.numero, a.sucursal_id, a.ejercicio_id, a.fecha, a.tipo, a.leyenda, a.estado FROM con_asientos a WHERE a.fecha BETWEEN ? AND ? AND ${DE_EMPRESA()} ORDER BY a.ejercicio_id, a.numero`, [r.desde, r.hasta, await Sucursal.empresaId()]);
+  const suc = await deSucursal(q);
+  const [asientos] = await pool.query(`SELECT a.id, a.numero, a.sucursal_id, a.ejercicio_id, a.fecha, a.tipo, a.leyenda, a.estado FROM con_asientos a WHERE a.fecha BETWEEN ? AND ? AND ${DE_EMPRESA()}${suc.sql} ORDER BY a.ejercicio_id, a.numero`, [r.desde, r.hasta, await Sucursal.empresaId(), ...suc.params]);
   const ids = asientos.map((a) => a.id);
   const [lineas] = ids.length ? await pool.query('SELECT l.asiento_id, l.cuenta_id, c.codigo, c.nombre, l.debe, l.haber, l.detalle FROM con_asiento_lineas l JOIN con_cuentas c ON c.id = l.cuenta_id WHERE l.asiento_id IN (?) ORDER BY l.id', [ids]) : [[]];
   const por = new Map();
@@ -59,15 +69,16 @@ const mayor = async (q = {}) => {
   const cta = todas.find((c) => c.id === cuentaId);
   if (!cta) throw invalida('Indicá la cuenta (cuenta_id).', cuentaId ? 404 : 400);
   const r = await rango(q);
+  const suc = await deSucursal(q);
   const ids = rama(todas, cuentaId);
-  const [[ini]] = await pool.query('SELECT COALESCE(SUM(l.debe), 0) AS d, COALESCE(SUM(l.haber), 0) AS h FROM con_asiento_lineas l JOIN con_asientos a ON a.id = l.asiento_id WHERE l.cuenta_id IN (?) AND a.fecha < ?', [ids, r.desde]);
+  const [[ini]] = await pool.query('SELECT COALESCE(SUM(l.debe), 0) AS d, COALESCE(SUM(l.haber), 0) AS h FROM con_asiento_lineas l JOIN con_asientos a ON a.id = l.asiento_id WHERE l.cuenta_id IN (?) AND a.fecha < ?' + suc.sql, [ids, r.desde, ...suc.params]);
   const s = natural(cta.tipo);
   let saldo = r2((Number(ini.d) - Number(ini.h)) * s);
   const saldoInicial = saldo;
   const [movs] = await pool.query(`SELECT a.id AS asiento_id, a.numero, a.fecha, a.leyenda, a.estado, l.id AS linea_id, l.cuenta_id, l.debe, l.haber, l.detalle,
       (SELECT COUNT(*) FROM con_asiento_origen o WHERE o.asiento_id = a.id) AS documentos,
       (SELECT CONCAT(o.modulo, '|', o.tipo_documento, '|', o.id_documento) FROM con_asiento_origen o WHERE o.asiento_id = a.id ORDER BY o.id LIMIT 1) AS origen
-    FROM con_asiento_lineas l JOIN con_asientos a ON a.id = l.asiento_id WHERE l.cuenta_id IN (?) AND a.fecha BETWEEN ? AND ? ORDER BY a.fecha, a.ejercicio_id, a.numero, l.id`, [ids, r.desde, r.hasta]);
+    FROM con_asiento_lineas l JOIN con_asientos a ON a.id = l.asiento_id WHERE l.cuenta_id IN (?) AND a.fecha BETWEEN ? AND ?${suc.sql} ORDER BY a.fecha, a.ejercicio_id, a.numero, l.id`, [ids, r.desde, r.hasta, ...suc.params]);
   let td = 0, th = 0;
   const movimientos = movs.map((m) => {
     const d = Number(m.debe), h = Number(m.haber);
@@ -82,16 +93,16 @@ const mayor = async (q = {}) => {
 // ---- Sumas y saldos ----
 
 // Debe y haber de cada cuenta en el período y acumulados hasta el fin del período.
-const sumas = async (desde, hasta) => {
+const sumas = async (desde, hasta, suc) => {
   const [filas] = await pool.query(`SELECT l.cuenta_id,
       COALESCE(SUM(CASE WHEN a.fecha >= ? THEN l.debe ELSE 0 END), 0) AS d_per, COALESCE(SUM(CASE WHEN a.fecha >= ? THEN l.haber ELSE 0 END), 0) AS h_per,
       COALESCE(SUM(l.debe), 0) AS d_acum, COALESCE(SUM(l.haber), 0) AS h_acum
-    FROM con_asiento_lineas l JOIN con_asientos a ON a.id = l.asiento_id WHERE a.fecha <= ? AND ${DE_EMPRESA()} GROUP BY l.cuenta_id`, [desde, desde, hasta, await Sucursal.empresaId()]);
+    FROM con_asiento_lineas l JOIN con_asientos a ON a.id = l.asiento_id WHERE a.fecha <= ? AND ${DE_EMPRESA()}${suc.sql} GROUP BY l.cuenta_id`, [desde, desde, hasta, await Sucursal.empresaId(), ...suc.params]);
   return new Map(filas.map((f) => [f.cuenta_id, { d_per: Number(f.d_per), h_per: Number(f.h_per), d_acum: Number(f.d_acum), h_acum: Number(f.h_acum) }]));
 };
 
-const balanceDe = async (todas, desde, hasta, nivel) => {
-  const mov = await sumas(desde, hasta);
+const balanceDe = async (todas, desde, hasta, nivel, suc) => {
+  const mov = await sumas(desde, hasta, suc);
   const por = new Map(todas.map((c) => [c.id, c]));
   const profundidad = (c) => { let n = 1; for (let x = c; x.padre_id; x = por.get(x.padre_id)) n++; return n; };
   const ancestro = (c, lvl) => { let x = c; while (profundidad(x) > lvl) x = por.get(x.padre_id); return x; };
@@ -118,11 +129,12 @@ const balance = async (q = {}) => {
   const nivel = q.nivel ? Number(q.nivel) : null;
   if (nivel !== null && (!Number.isInteger(nivel) || nivel < 1)) throw invalida('El nivel es un número desde 1.');
   const todas = await cuentas();
-  const actual = await balanceDe(todas, r.desde, r.hasta, nivel);
+  const suc = await deSucursal(q);
+  const actual = await balanceDe(todas, r.desde, r.hasta, nivel, suc);
   const out = { ...r, nivel, ...actual };
   if (q.comparar_periodo || q.comparar_desde || q.comparar_hasta) {
     const c = await rango({ periodo: q.comparar_periodo, desde: q.comparar_desde, hasta: q.comparar_hasta });
-    const otro = await balanceDe(todas, c.desde, c.hasta, nivel);
+    const otro = await balanceDe(todas, c.desde, c.hasta, nivel, suc);
     const antes = new Map(otro.filas.map((f) => [f.cuenta_id, f]));
     out.comparacion = { ...c, totales: otro.totales, cuadra: otro.cuadra };
     out.filas = actual.filas.map((f) => {

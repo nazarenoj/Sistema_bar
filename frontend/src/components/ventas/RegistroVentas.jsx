@@ -10,7 +10,7 @@ import RemitosPendientes from './RemitosPendientes'
 import FormaReintegro, { reintegroDe } from './FormaReintegro'
 import ConfirmDialog from '../ConfirmDialog'
 import useConfirm from '../../hooks/useConfirm'
-import { dinero, fecha, numeroComprobante } from '../../utils/formato'
+import { dinero, fecha, nombreMesa, numeroComprobante } from '../../utils/formato'
 import { imprimirTicket, descargarArchivo } from '../../utils/ticket'
 import { Detalle } from '../layout/Modulo'
 
@@ -36,6 +36,8 @@ export default function RegistroVentas({ addToast, usuario }) {
   }, [aplicados, pagina, addToast])
   useEffect(() => { cargar() }, [cargar])
 
+  const [otraVenta, setOtraVenta] = useState('')
+  const buscarOtra = (e) => { e.preventDefault(); if (otraVenta.trim()) abrir({ id_global: otraVenta.trim() }, true) }
   const buscar = (e) => { e.preventDefault(); setPagina(1); setAplicados(filtros) }
   const limpiar = () => { setFiltros(FILTROS_VACIOS); setPagina(1); setAplicados(FILTROS_VACIOS) }
   const exportar = async (formato) => {
@@ -69,9 +71,9 @@ export default function RegistroVentas({ addToast, usuario }) {
     }
   }
 
-  const abrir = async (v) => {
+  const abrir = async (v, otraSucursal = false) => {
     try {
-      setDetalle(await api.llamar(`/ventas/${v.id_global}`)); setDevolucion(null)
+      setDetalle(await api.llamar(`/ventas/${v.id_global}${otraSucursal ? '?otra_sucursal=1' : ''}`)); setDevolucion(null)
       setDevoluciones(await api.llamar(`/devoluciones${api.qs({ venta: v.id_global })}`).catch(() => []))
     } catch (err) { addToast(err.message, 'error') }
   }
@@ -90,9 +92,9 @@ export default function RegistroVentas({ addToast, usuario }) {
   const columnas = [
     ...(aplicados.sucursal ? [{ key: 'sucursal', titulo: 'Sucursal' }] : []),
     { key: 'created_at', titulo: 'Fecha', render: v => fecha(v.created_at) },
-    { key: 'numero_mesa', titulo: 'Mesa', render: v => `Mesa ${v.numero_mesa}` },
+    { key: 'numero_mesa', titulo: 'Mesa', render: v => nombreMesa(v.numero_mesa, v.canal) },
     { key: 'comprobante', titulo: 'Comprobante', valor: textoComprobante, render: textoComprobante },
-    { key: 'formas', titulo: 'Forma de pago', render: v => (v.formas || '—').split(',').join(' + ') },
+    { key: 'formas_nombres', titulo: 'Forma de pago', render: v => v.formas_nombres || '—' },
     { key: 'usuario', titulo: 'Usuario' },
     { key: 'total', titulo: 'Total', align: 'right', render: v => dinero(v.total) },
     { key: 'estado', titulo: 'Estado', align: 'center', render: v => { const [t, c] = ESTADOS[v.estado] ?? [v.estado, 'bg-stone-400']; return <span className={`etiqueta ${c}`}>{t}</span> } },
@@ -101,6 +103,12 @@ export default function RegistroVentas({ addToast, usuario }) {
   return (
     <div>
       <AvisoVentas />
+      {usuario?.sucursales?.length > 1 && (
+        <form onSubmit={buscarOtra} className="flex gap-2 items-end mb-3">
+          <Campo etiqueta="Venta de otra sucursal (para devolverla acá): ID de la venta"><input value={otraVenta} onChange={e => setOtraVenta(e.target.value)} placeholder="Por ejemplo SUC02-01J…" className="campo w-72" /></Campo>
+          <button className="btn btn-azul">Abrir</button>
+        </form>
+      )}
       <form onSubmit={buscar} className="grid grid-cols-2 md:grid-cols-6 gap-3 items-end mb-4">
         {veTodasLasVentas(usuario) && <FiltroSucursal usuario={usuario} value={filtros.sucursal} onChange={v => setFiltros(f => ({ ...f, sucursal: v }))} />}
         <Campo etiqueta="Desde"><input type="date" value={filtros.desde} onChange={set('desde')} className="campo w-full" /></Campo>
@@ -124,7 +132,7 @@ export default function RegistroVentas({ addToast, usuario }) {
         <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-4">
           <Tarjeta titulo="Ventas" valor={datos.totales.cantidad} />
           <Tarjeta titulo="Total vendido" valor={dinero(datos.totales.total)} nota="neto de devoluciones" />
-          {datos.totales.por_forma_pago.map(p => <Tarjeta key={p.forma} titulo={p.forma} valor={dinero(p.total)} />)}
+          {datos.totales.por_forma_pago.map(p => <Tarjeta key={p.forma} titulo={p.nombre} valor={dinero(p.total)} />)}
         </div>
       )}
 
@@ -180,7 +188,7 @@ export default function RegistroVentas({ addToast, usuario }) {
             </table>
             <div>
               <p className="font-semibold text-stone-700 mb-1">Pagos</p>
-              {detalle.pagos.map((p, i) => <p key={i} className="flex justify-between"><span>{p.metodo_pago}{p.moneda ? ` (${p.moneda})` : ''}</span><span>{dinero(p.importe)}</span></p>)}
+              {detalle.pagos.map((p, i) => <p key={i} className="flex justify-between"><span>{p.nombre}{p.moneda ? ` (${p.moneda})` : ''}</span><span>{dinero(p.importe)}</span></p>)}
               <p className="flex justify-between font-semibold border-t mt-1 pt-1"><span>Total</span><span>{dinero(detalle.total)}</span></p>
               {detalle.devuelto > 0 && <p className="flex justify-between text-rose-500"><span>Devuelto</span><span>−{dinero(detalle.devuelto)}</span></p>}
             </div>

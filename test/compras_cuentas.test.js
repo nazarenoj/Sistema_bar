@@ -85,8 +85,11 @@ test('Compras.RF05: la agenda avisa N días antes de cada vencimiento (parametri
   assert.equal(abiertas, venc.length); // repetir no duplica
   const vencida = venc.find((x) => x.vencido);
   assert.ok((await pool.query("SELECT severidad FROM notificaciones WHERE clave = ?", [`cmp-venc:${vencida.id}`]))[0][0].severidad === 'alta'); // lo vencido es más urgente
-  await Vencimientos.resolverAviso(vencida.id);
+  const marcar = (estado) => pool.query('UPDATE cmp_vencimientos SET estado = ? WHERE id = ?', [estado, vencida.id]);
+  await marcar('pagado');
+  await Vencimientos.resolverAvisos();
   assert.equal((await pool.query("SELECT estado FROM notificaciones WHERE clave = ?", [`cmp-venc:${vencida.id}`]))[0][0].estado, 'resuelta');
+  await marcar('pendiente');
   await api('PUT', '/api/compras/config', { token: gerente.token, body: { aviso_vencimiento_dias: 1 } });
   assert.ok((await Vencimientos.avisos()).emitidos < venc.length);
 });
@@ -130,6 +133,7 @@ test('Compras→Financiero RF13: los vencimientos a pagar viajan como evento a l
   assert.equal(Number(filas.reduce((s, f) => s + Number(f.importe), 0)), Number(pendiente)); // la foto trae todo lo pendiente en pesos
   const pedirFlujo = () => api('GET', '/api/financiero/informes/flujo?periodo=dia&dias=60', { token: gerente.token });
   // Los informes totalizan las ventas de todos: sin ese permiso se niegan y dicen cuál falta (Ventas RN23).
+  await pool.query("DELETE FROM rol_permisos WHERE permiso = 'ventas.historial.ver_todas' AND rol_id = (SELECT id FROM roles WHERE codigo = 'gerente')");
   const negado = await pedirFlujo();
   assert.equal(negado.status, 403);
   assert.match(negado.json.error, /Ver las ventas de todos/);

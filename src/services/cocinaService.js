@@ -108,7 +108,7 @@ const marcarAgotado = async (productoId, agotado, req = null) => {
        LEFT JOIN users u ON u.id = ped.mozo_id WHERE pp.producto_id = ? AND ped.sucursal_id = ? AND ped.estado = 'activo' AND pp.enviado_at IS NULL`, [productoId, await Sucursal.id()]);
     for (const a of abiertos) {
       await Notificacion.crear({ modulo: 'ventas', tipo: 'agotado_en_pedido', severidad: 'media', roles: ['mozo', 'encargado', 'gerente'], clave: `agotado:${productoId}:${a.id}`,
-        mensaje: `"${p.nombre}" se agotó y está en el pedido ${a.id}${a.numero_mesa ? ` (mesa ${a.numero_mesa})` : ''}${a.mozo ? ` de ${a.mozo}` : ''}: ofrecé una alternativa.` });
+        mensaje: `"${p.nombre}" se agotó y está en el pedido ${a.id}${a.numero_mesa && String(a.numero_mesa) !== '0' ? ` (mesa ${a.numero_mesa})` : ''}${a.mozo ? ` de ${a.mozo}` : ''}: ofrecé una alternativa.` });
       avisos++;
     }
   }

@@ -85,11 +85,12 @@ const vista = async (id, db = pool) => {
     lineas: lineas.map((l) => ({ ...l, debe: Number(l.debe), haber: Number(l.haber) })), origenes: origenes.map((o) => ({ ...o, importe: o.importe === null ? null : Number(o.importe) })) };
 };
 
-const listar = async ({ desde, hasta, tipo, cuenta_id: cuenta, limite = 200, pagina = 1 } = {}) => {
+const listar = async ({ desde, hasta, tipo, sucursal, cuenta_id: cuenta, limite = 200, pagina = 1 } = {}) => {
   const w = [DE_EMPRESA()], p = [await Sucursal.empresaId()];
   if (desde) { w.push('a.fecha >= ?'); p.push(desde); }
   if (hasta) { w.push('a.fecha <= ?'); p.push(hasta); }
   if (tipo) { w.push('a.tipo = ?'); p.push(tipo); }
+  if (sucursal) { w.push('a.sucursal_id = ?'); p.push(Number(sucursal)); } // otra empresa no aparece: ya filtra DE_EMPRESA
   if (cuenta) { w.push('EXISTS (SELECT 1 FROM con_asiento_lineas l WHERE l.asiento_id = a.id AND l.cuenta_id = ?)'); p.push(Number(cuenta)); }
   const lim = Math.min(Math.max(Number(limite) || 200, 1), 500), off = (Math.max(Number(pagina) || 1, 1) - 1) * lim;
   const [filas] = await pool.query(`SELECT a.id, a.numero, a.sucursal_id, a.ejercicio_id, a.fecha, a.tipo, a.leyenda, a.estado, a.anula_id,

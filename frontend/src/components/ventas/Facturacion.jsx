@@ -4,7 +4,7 @@ import * as api from '../../api'
 import DataTable from '../layout/DataTable'
 import { Campo, Tarjeta } from '../layout/Modal'
 import Spinner from '../Spinner'
-import { dinero, fecha, numeroComprobante } from '../../utils/formato'
+import { dinero, fecha, nombreMesa, numeroComprobante } from '../../utils/formato'
 import { descargarArchivo } from '../../utils/ticket'
 import Modulo from '../layout/Modulo'
 
@@ -30,7 +30,7 @@ function Comprobantes({ addToast, puedeReintentar }) {
   const columnas = [
     { key: 'fecha_emision', titulo: 'Fecha', render: f => fecha(f.fecha_emision) },
     { key: 'numero', titulo: 'Número', render: f => numeroComprobante(f.punto_venta, f.numero) },
-    { key: 'numero_mesa', titulo: 'Mesa', render: f => `Mesa ${f.numero_mesa}` },
+    { key: 'numero_mesa', titulo: 'Mesa', render: f => nombreMesa(f.numero_mesa, f.canal) },
     { key: 'receptor_nombre', titulo: 'Receptor', render: f => f.receptor_nombre || (f.doc_nro ? `Doc. ${f.doc_nro}` : 'Consumidor final') },
     { key: 'importe_total', titulo: 'Total', align: 'right', render: f => dinero(f.importe_total) },
     { key: 'modalidad', titulo: 'Tipo', align: 'center', render: f => (f.devolucion_id ? 'Nota de crédito' : f.modalidad) },

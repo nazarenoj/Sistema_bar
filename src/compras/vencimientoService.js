@@ -47,6 +47,7 @@ const reemplazar = async (comprobanteId, cuotas) => {
     await crear(conn, c, cuotas);
     await conn.commit();
   } catch (err) { await conn.rollback(); throw err; } finally { conn.release(); }
+  await resolverAvisos().catch(() => {});
   publicar().catch(() => {});
   return agenda({ comprobanteId });
 };
@@ -70,6 +71,7 @@ const agenda = async ({ desde, hasta, proveedorId, estado = 'pendiente', comprob
 
 // Avisa N días antes de cada vencimiento (y mientras esté vencido y sin pagar): una alerta por cuota, que se resuelve sola al pagarse.
 const avisos = async () => {
+  await resolverAvisos();
   const { aviso_vencimiento_dias: dias } = await Proveedores.config();
   const limite = suma(hoy(), dias);
   const lista = await agenda({ hasta: limite });
@@ -77,7 +79,14 @@ const avisos = async () => {
     mensaje: `${v.vencido ? 'Vencido' : 'Vence'} el ${v.fecha}: ${v.proveedor}, ${v.comprobante}, cuota ${v.cuota} por ${v.saldo}.` });
   return { emitidos: lista.length };
 };
-const resolverAviso = (vencimientoId) => Notificacion.resolverPorClave(`cmp-venc:${vencimientoId}`, 'Se pagó el vencimiento');
+// Una cuota pagada, anulada o reemplazada ya no tiene nada que avisar.
+const resolverAvisos = async () => {
+  const claves = await Notificacion.clavesAbiertas('cmp-venc:');
+  if (!claves.length) return;
+  const [pendientes] = await pool.query("SELECT id FROM cmp_vencimientos WHERE estado = 'pendiente' AND id IN (?)", [claves.map((c) => Number(c.split(':')[1]))]);
+  const siguen = new Set(pendientes.map((v) => `cmp-venc:${v.id}`));
+  for (const c of claves.filter((x) => !siguen.has(x))) await Notificacion.resolverEnTodas(c, 'La cuota se pagó o ya no está pendiente');
+};
 
 // ---- Cuenta corriente del proveedor (RF02) ----
 
@@ -141,6 +150,6 @@ const publicar = async () => {
 
 // Las cuotas nacen con el comprobante (en su misma transacción) y mueren con su anulación (RN08).
 Comprobantes.alRegistrar(async (conn, comp, datos) => crear(conn, comp, datos.vencimientos));
-Comprobantes.alAnulado(async (comp) => { await pool.query("UPDATE cmp_vencimientos SET estado = 'anulado' WHERE comprobante_id = ?", [comp.id]); });
+Comprobantes.alAnulado(async (comp) => { await pool.query("UPDATE cmp_vencimientos SET estado = 'anulado' WHERE comprobante_id = ?", [comp.id]); await resolverAvisos().catch(() => {}); });
 
-module.exports = { crear, reemplazar, agenda, avisos, resolverAviso, cuenta, deudaPorProveedor, alArmarCuenta, publicar, suma, cts };
+module.exports = { crear, reemplazar, agenda, avisos, resolverAvisos, cuenta, deudaPorProveedor, alArmarCuenta, publicar, suma, cts };

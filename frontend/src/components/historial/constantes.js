@@ -28,7 +28,9 @@ export const FILTROS_VACIOS = {
 
 const labelDe = (opciones, value) => opciones.find((o) => o.value === value)?.label || value
 
-export const metodoPagoLabel = (value) => labelDe(METODOS_PAGO, value)
+// Formas que no se ofrecen como filtro pero pueden venir en un pedido.
+const OTRAS_FORMAS = [{ value: 'mixto', label: 'Mixto' }, { value: 'cuenta_corriente', label: 'Cuenta corriente' }, { value: 'vale', label: 'Vale / Gift card / Puntos' }, { value: 'cobro_online', label: 'Cobro online (pasarela)' }, { value: 'cobro_plataforma', label: 'Cobro por plataforma' }]
+export const metodoPagoLabel = (value) => labelDe([...METODOS_PAGO, ...OTRAS_FORMAS], value)
 export const estadoFacturaLabel = (value) => labelDe(ESTADOS_FACTURA, value)
 export const conFacturaLabel = (value) => labelDe(CON_FACTURA, value)
 

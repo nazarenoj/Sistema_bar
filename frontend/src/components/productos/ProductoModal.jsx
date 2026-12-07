@@ -13,6 +13,10 @@ export default function ProductoModal({ producto, insumos, onClose, onSaved, add
   const editing = !!producto
   const [form, setForm] = useState(EMPTY)
   const [error, setError] = useState('')
+  // Con más de una sucursal, cada una puede tener su precio; vacío = vale el de la ficha.
+  const usuario = api.getUsuario()
+  const conSucursales = editing && usuario?.sucursales?.length > 1
+  const [precioSucursal, setPrecioSucursal] = useState('')
   const [submitting, setSubmitting] = useState(false)
   const [recetaInsumos, setRecetaInsumos] = useState([])
   const [cat, setCat] = useState({ categorias: [], sectores: [], productos: [] })
@@ -46,6 +50,7 @@ export default function ProductoModal({ producto, insumos, onClose, onSaved, add
         ...('sector_base' in producto && { sector_id: producto.sector_base ?? '' }),
       })
     }
+    setPrecioSucursal(producto?.precio_base !== undefined ? String(producto.precio) : '')
   }, [producto])
 
   const fetchReceta = useCallback(async () => {
@@ -100,6 +105,8 @@ export default function ProductoModal({ producto, insumos, onClose, onSaved, add
     if (!form.nombre.trim())                                       return 'El nombre es obligatorio.'
     if (form.precio === '' || isNaN(Number(form.precio)) || Number(form.precio) < 0)
                                                                    return 'El precio debe ser un número ≥ 0.'
+    if (conSucursales && precioSucursal !== '' && (isNaN(Number(precioSucursal)) || Number(precioSucursal) < 0))
+                                                                   return 'El precio de esta sucursal debe ser un número ≥ 0.'
     if (!editing && form.stock !== '' && (!Number.isInteger(Number(form.stock)) || Number(form.stock) < 0))
                                                                    return 'El stock debe ser un entero ≥ 0.'
     return null
@@ -129,6 +136,7 @@ export default function ProductoModal({ producto, insumos, onClose, onSaved, add
       if (editing) {
         if (serializar) await api.activarSerie(producto.id) // primero: si el servidor lo rechaza (hay existencias), no se guarda nada
         await api.updateProducto(producto.id, payload)
+        if (conSucursales) await api.llamar(`/productos/${producto.id}/sucursal`, { method: 'PUT', body: { precio: precioSucursal === '' ? null : Number(precioSucursal) } })
         addToast('Producto actualizado.')
       } else {
         const nuevo = await api.createProducto(payload)
@@ -195,6 +203,15 @@ export default function ProductoModal({ producto, insumos, onClose, onSaved, add
               )}
             </div>
           </div>
+
+          {conSucursales && (
+            <div>
+              <label className="block text-sm font-medium text-stone-700 mb-1">Precio en {usuario.sucursal?.nombre ?? 'esta sucursal'}</label>
+              <input type="number" step="0.01" min="0" value={precioSucursal} onChange={e => setPrecioSucursal(e.target.value)} placeholder="Vacío: el precio de la ficha"
+                className="w-full border rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-marca-500" />
+              <p className="text-xs text-stone-400 mt-1">Solo vale en esta sucursal. Las otras siguen con el precio de la ficha.</p>
+            </div>
+          )}
 
           <div className="grid grid-cols-2 gap-4">
             <div>

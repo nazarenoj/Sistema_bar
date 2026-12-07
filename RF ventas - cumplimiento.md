@@ -53,7 +53,7 @@ La revisión es por código y pruebas automáticas. No es una prueba con clics d
 | 43 | Reservas de mesa | Parcial | El plano del salón no muestra la mesa reservada | G16, G19 |
 | 44 | Turnos y pedidos especiales | Sí | | G17, G18 |
 | 45 | Indicadores del tablero | Parcial | Falta la participación salón / mostrador / delivery / plataformas | Falta |
-| 46 | Consolidación a Casa Central | Parcial | Se genera a pedido; no encontré la generación diaria automática | Falta |
+| 46 | Consolidación a Casa Central | Quitada | Reemplazada en la v118 por una sola base por cliente, con informes «sucursal / todas» en vivo | — |
 | 47 | Emisión concurrente | Sí | | E11, E12 |
 | 48 | Lote en la línea de venta | Solo servidor | Pantalla | Falta |
 | 49 | Forma de reintegro | Sí | | Falta |

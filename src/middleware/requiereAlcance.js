@@ -52,7 +52,7 @@ const sinAlcanceVentas = async (req, res, next) => {
     const { niveles } = await permisosDe(req);
     // Quien consulta ventas o comprobantes pero no las ventas de todos tampoco recibe estos totales.
     if (niveles[VER_TODAS] !== 'permitido' && ['ventas.historial.ver', 'facturacion.ver'].some((p) => niveles[p] === 'permitido'))
-      return res.status(403).json({ error: 'Este informe incluye ventas de todos: hace falta el permiso «Ver las ventas de todos», que por omisión tiene solo el Administrador.', codigo: 'FUERA_DE_ALCANCE' });
+      return res.status(403).json({ error: 'Este informe incluye ventas de todos: tu rol necesita el permiso «Ver las ventas de todos».', codigo: 'FUERA_DE_ALCANCE' });
     if (a.propias || a.turno || a.cajas) return res.status(403).json({ error: 'Este informe incluye datos de todos: con tu alcance no está disponible.', codigo: 'FUERA_DE_ALCANCE' });
     next();
   } catch (err) { next(err); }

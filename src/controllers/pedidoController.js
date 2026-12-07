@@ -24,7 +24,7 @@ const Modulos = require('../modulos/registro');
 const { enviarReporte, desglose, FORMATOS_VALIDOS, FORMATO_POR_DEFECTO } = require('../servicios/reporteService');
 const { esFechaISO } = require('../utils/validaciones');
 const {
-  TIPO_COMPROBANTE_LABEL, METODO_PAGO_LABEL, ESTADO_FACTURA_LABEL, etiqueta,
+  TIPO_COMPROBANTE_LABEL, METODO_PAGO_LABEL, ESTADO_FACTURA_LABEL, etiqueta, nombreMesa,
 } = require('../utils/etiquetas');
 
 const MODALIDADES = ['salon', 'mostrador', 'para_llevar', 'delivery', 'retiro'];
@@ -735,7 +735,7 @@ const COLUMNAS_ITEMS = [
 
 const filaVenta = (p) => ({
   id: p.id,
-  mesa: `Mesa ${p.numero_mesa}`,
+  mesa: nombreMesa(p.numero_mesa, p.modalidad),
   sesion_apertura: p.sesion_apertura,
   fecha_creacion: p.fecha_creacion,
   fecha_cierre: p.fecha_cierre,
@@ -822,7 +822,7 @@ const getReporte = async (req, res) => {
           const pedido = porId.get(it.pedido_id);
           return {
             pedido_id: it.pedido_id,
-            mesa: pedido ? `Mesa ${pedido.numero_mesa}` : '',
+            mesa: pedido ? nombreMesa(pedido.numero_mesa, pedido.modalidad) : '',
             fecha_cierre: pedido?.fecha_cierre ?? null,
             producto: it.nombre,
             cantidad: it.cantidad,

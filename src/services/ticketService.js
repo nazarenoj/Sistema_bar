@@ -1,4 +1,5 @@
 const PDFDocument = require('pdfkit');
+const { nombreMesa } = require('../utils/etiquetas');
 
 const NEGOCIO_NOMBRE = process.env.TICKET_NEGOCIO_NOMBRE || 'Cafetería';
 
@@ -32,6 +33,8 @@ const imprimirItem = (doc, item) => {
   doc.moveDown(0.4);
 };
 
+const lineaMesa = (numero, canal) => (String(numero) === '0' ? nombreMesa(numero, canal) : `Mesa: ${numero}`);
+
 // Genera el PDF del ticket (comprobante interno, no fiscal) de una silla/pedido y lo escribe
 // directamente en el stream de la respuesta HTTP. La altura de página se estima según la
 // cantidad de productos; si algún ticket es más largo de lo previsto, pdfkit agrega otra página.
@@ -49,7 +52,7 @@ const generarTicketPedido = (res, { pedido, items, sillaNumero, sillasTotales })
   linea(doc);
 
   doc.fontSize(9);
-  doc.text(`Mesa: ${pedido.numero_mesa_grupo ?? pedido.numero_mesa}`);
+  doc.text(lineaMesa(pedido.numero_mesa_grupo ?? pedido.numero_mesa, pedido.modalidad));
   doc.text(`Silla: ${sillaNumero} de ${sillasTotales}`);
   doc.text(`Pedido #${pedido.id}`);
   doc.text(`Apertura: ${formatFecha(pedido.fecha_creacion)}`);
@@ -90,7 +93,7 @@ const generarTicketCuenta = (res, { mesa, pedidos, items }) => {
   linea(doc);
 
   doc.fontSize(9);
-  doc.text(`Mesa: ${mesa.numero_mesa_grupo ?? mesa.numero_mesa}`);
+  doc.text(lineaMesa(mesa.numero_mesa_grupo ?? mesa.numero_mesa, pedidos[0]?.modalidad));
   doc.text(`Sillas: ${pedidos.length}`);
   doc.moveDown(0.5);
   linea(doc);
@@ -144,7 +147,7 @@ const generarComandaMesa = (res, { mesa, pedidos, items }) => {
   doc.moveDown(0.6);
   linea(doc);
 
-  doc.font('Helvetica-Bold').fontSize(12).text(`Mesa: ${mesa.numero_mesa_grupo ?? mesa.numero_mesa}`);
+  doc.font('Helvetica-Bold').fontSize(12).text(lineaMesa(mesa.numero_mesa_grupo ?? mesa.numero_mesa, pedidos[0]?.modalidad));
   doc.moveDown(0.4);
   linea(doc);
 
@@ -226,7 +229,7 @@ const generarTicketVenta = (res, { venta, numeroMesa, formato = 'ticket' }) => {
   linea(doc);
   doc.fontSize(9);
   if (venta.numero_no_fiscal) doc.text(`Comprobante N°: ${venta.numero_no_fiscal} (${venta.tipo_no_fiscal ?? 'no fiscal'})`);
-  doc.text(`Mesa: ${numeroMesa}`);
+  doc.text(lineaMesa(numeroMesa, venta.modalidad));
   doc.text(`Fecha: ${formatFecha(venta.created_at)}`);
   doc.moveDown(0.5);
   linea(doc);

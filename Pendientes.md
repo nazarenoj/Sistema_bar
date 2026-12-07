@@ -32,14 +32,12 @@ Solo lo que falta de verdad. Lo resuelto está en el historial de commits y en `
 
 ## Base única: lo que dejó la Etapa 2
 
-- **Precio propio de una sucursal:** vale sobre el precio del catálogo; los precios de las demás listas son iguales en todas. Se carga por API.
-- **Etiquetas de góndola:** toman el precio de la ficha, no el propio de la sucursal.
-- **Devolver en otra sucursal del mismo CUIT:** se puede por API; no hay pantalla para buscar la venta de otro local.
+- **Precio propio de una sucursal:** vale sobre el precio del catálogo (se carga al editar el producto, con más de una sucursal); los precios de las demás listas son iguales en todas.
+- **Devolver en otra sucursal del mismo CUIT:** se busca la venta por su ID en el registro de ventas; desde ese detalle solo se puede devolver (reimprimir o regularizar piden entrar en la sucursal de la venta).
 
 ## Base única: lo que dejó la Etapa 3
 
 - **Existencia por sucursal calculada:** con más de una sucursal se suma el libro de movimientos en cada lectura; si el volumen lo pide, guardar el saldo por sucursal.
-- **Mínimos de reposición automática propios de una sucursal** (`solo_sucursal`): se cargan por API, sin pantalla.
 - **Números de serie:** activar y convertir un artículo valen para todo el cliente, porque la marca está en la ficha compartida.
 - **Alcance por depósito:** el formulario de Alcances solo ofrece los depósitos de la sucursal en la que se está; para limitar los de otra hay que ingresar en ella.
 
@@ -60,7 +58,7 @@ Solo lo que falta de verdad. Lo resuelto está en el historial de commits y en `
 
 ## Base única: lo que dejó la Etapa 6
 
-- **Libros por sucursal:** diario, mayor, balance y asientos muestran toda la empresa; cada asiento ya guarda su sucursal pero falta el filtro.
+- **Libros por sucursal:** diario, mayor, balance y la lista de asientos tienen filtro «sucursal» (sin elegir, toda la empresa); los controles cruzados siguen siendo de toda la empresa.
 - **Asientos de la empresa** (apertura, cierre de ejercicio, revaluación): quedan en la sucursal desde la que se registran. Un resumen diario hay uno por sucursal; un asiento recurrente, en la sucursal donde se creó el modelo.
 
 ## Base única: lo que dejó la Etapa 7
@@ -75,13 +73,11 @@ Solo lo que falta de verdad. Lo resuelto está en el historial de commits y en `
 ## Base única: lo que dejó la Etapa 8
 
 - **Filtro «sucursal / todas»:** solo en el registro de ventas (y su exportación), el inventario valorizado y los saldos de cajas. El resto de los informes se mira entrando a cada sucursal.
-- **Detalle de una venta de otra sucursal:** desde «Todas» no se abre; hay que entrar a esa sucursal.
+- **Detalle de una venta de otra sucursal:** desde «Todas» no se abre; se busca por su ID en el registro o se entra a esa sucursal.
 - **Certificados de ARCA de otra empresa:** se copian a mano en `certs/` del servidor; la pantalla solo guarda la ruta.
 - **Sucursales creadas antes como bases aparte:** no se migran a la base única; siguen como instancias separadas (se entra escribiendo su código en «Configurar terminal») y ya no mandan totales a la Casa Central.
 - **Tablas de la consolidación** (`consolidacion_*`, `paquetes_*`, `con_equivalencias_consol`): quedan sin uso; borrarlas es una migración aparte.
 - **Valor por omisión 1 en `sucursal_id` y `empresa_id`:** sigue en la base para copias viejas; una prueba exige que toda alta de la aplicación indique la columna.
-
-- **Tienda online en una sucursal nueva:** hasta que se aprieta «Sincronizar con la carta» estando en ella, la tienda no informa existencias ahí (los pedidos sin reserva quedan pendientes de autorización).
 
 ## Para correr las pruebas
 
@@ -91,8 +87,7 @@ Solo lo que falta de verdad. Lo resuelto está en el historial de commits y en `
 
 ## Alcances de datos (Usuarios RF03, Ventas RN23)
 
-- **Ventas de cada uno:** por omisión solo el Administrador ve las de todos. Sin ese permiso un usuario no encuentra en pantalla la venta de un compañero (para devolverla o reimprimirla) ni recibe los informes que totalizan (Libro IVA, financieros, comisiones, cobranzas); al Gerente o al Contador se les da en su rol si hace falta.
-- El permiso «Ver las ventas de todos» solo tiene efecto como Permitido: «Requiere autorización» equivale a Denegado.
+- **Ventas de cada uno:** por omisión ven las de todos el Administrador, el Gerente, el Contador y el Cajero. Los demás (Encargado, Administrativo, mozo) ven las propias: no encuentran en pantalla la venta de un compañero ni reciben los informes que totalizan (Libro IVA, financieros, comisiones, cobranzas) hasta que su rol tenga el permiso.
 - Los indicadores que no son de importes (promociones, reservas, preparación) muestran lo de todos.
 - **Depósito** no filtra: fotos de ingreso y devoluciones a proveedor (Stock), trazabilidad, porciones, diferencias de integración ni los indicadores de Stock; tampoco limita de qué depósito descuenta una venta.
 - **Caja y turno** no filtran: gastos, cheques, transferencias, acreditaciones y conciliación (Financiero). Un remito no pasa por caja: con esos alcances cada uno ve los suyos.

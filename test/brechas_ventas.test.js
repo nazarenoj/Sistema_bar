@@ -16,7 +16,6 @@ before(async () => {
   token = (await usuario('adm', 'administrador')).token;
   tokenEncargado = (await usuario('enc', 'encargado')).token;
   ({ token: tokenPropias, id: userPropias } = await usuario('gus', 'gerente'));
-  await pool.query("INSERT INTO usuario_permisos (user_id, permiso, nivel) VALUES (?, 'ventas.historial.ver_todas', 'permitido')", [userPropias]);
   cafe = (await api('POST', '/api/productos', { token, body: { nombre: 'Café', precio: 1000, stock: 500 } })).json;
 });
 after(async () => { await cerrar(); });
@@ -98,9 +97,9 @@ test('Ventas RN23: con el alcance «propias» el registro de ventas solo muestra
     assert.equal((await api('GET', url, { token: tokenPropias })).status, 200, url);
 });
 
-test('Ventas RN23: sin «ver las ventas de todos» el Cajero ve solo las propias, sin asignarle ningún alcance', async () => {
+test('Ventas RN23: sin «ver las ventas de todos» cada uno ve solo las propias; por omisión la tienen Gerente, Contador y Cajero', async () => {
   const [r] = await pool.query("INSERT INTO users (username, password_hash, rol) VALUES ('caja', ?, 'empleado')", [await bcrypt.hash('clave-larga-1', 4)]);
-  await pool.query("INSERT INTO usuario_roles (user_id, rol_id) SELECT ?, id FROM roles WHERE codigo = 'cajero'", [r.insertId]);
+  await pool.query("INSERT INTO usuario_roles (user_id, rol_id) SELECT ?, id FROM roles WHERE codigo = 'encargado'", [r.insertId]);
   const caja = (await api('POST', '/api/auth/login', { body: { username: 'caja', password: 'clave-larga-1' } })).json.token;
   const ajenas = (await api('GET', '/api/ventas', { token })).json.ventas;
   assert.equal((await api('GET', '/api/ventas', { token: caja })).json.ventas.length, 0);
@@ -111,11 +110,14 @@ test('Ventas RN23: sin «ver las ventas de todos» el Cajero ve solo las propias
   assert.deepEqual((await api('GET', '/api/ventas', { token: caja })).json.ventas.map((v) => v.id_global), [propia]);
   const tablero = (await api('GET', '/api/tablero', { token: caja })).json;
   for (const i of tablero.indicadores?.filter((x) => x.id === 'ventas.total') ?? []) assert.deepEqual([i.alcance_propias, i.valor], [true, 1000]);
-  // El permiso lo abre; por omisión no lo tiene ningún rol (el Administrador ve todo sin él).
+  // El permiso lo abre; el Administrador ve todo sin él.
   await pool.query("INSERT INTO usuario_permisos (user_id, permiso, nivel) VALUES (?, 'ventas.historial.ver_todas', 'permitido')", [r.insertId]);
   assert.equal((await api('GET', '/api/ventas', { token: caja })).json.ventas.length, ajenas.length + 1);
   const [con] = await pool.query("SELECT r.codigo FROM rol_permisos p JOIN roles r ON r.id = p.rol_id WHERE p.permiso = 'ventas.historial.ver_todas' ORDER BY r.codigo");
-  assert.deepEqual(con.map((x) => x.codigo).filter((c) => c !== 'administrador'), []);
+  assert.deepEqual(con.map((x) => x.codigo).filter((c) => c !== 'administrador'), ['cajero', 'contador', 'gerente']);
+  // Es de sí o no: «requiere autorización» no haría nada y se rechaza.
+  const [[rol]] = await pool.query("SELECT id FROM roles WHERE codigo = 'encargado'");
+  assert.equal((await api('PUT', `/api/roles/${rol.id}`, { token, body: { permisos: { 'ventas.historial.ver_todas': 'requiere_autorizacion' } } })).status, 400);
 });
 
 test('Ventas B2/B3: quitar un ítem ya enviado pide un permiso propio y anular la comanda devuelve los ítems a «sin enviar»', async () => {

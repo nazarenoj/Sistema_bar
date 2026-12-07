@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback } from 'react'
 import * as api from '../../api'
 import Spinner from '../Spinner'
 import { imprimirTicket } from '../../utils/ticket'
+import { nombreMesa } from '../../utils/formato'
 
 const COLUMNAS = [['pendiente', 'Pendientes', 'border-amber-400'], ['en_preparacion', 'En preparación', 'border-marca-500'], ['listo', 'Listas', 'border-cafe-700']]
 const SIGUIENTE = { pendiente: 'Empezar', en_preparacion: 'Listo', listo: 'Entregado' }
@@ -68,7 +69,7 @@ export default function Cocina({ addToast, usuario, confirm }) {
               {comandas.filter(c => c.avance === estado).map(c => (
                 <div key={c.id} className={`bg-white rounded-xl border-l-4 ${c.demorada ? 'border-rose-400' : borde} shadow-sm p-3 text-sm`}>
                   <div className="flex justify-between font-semibold">
-                    <span>Mesa {c.numero_mesa}{c.sector ? ` · ${c.sector}` : ''}</span>
+                    <span>{nombreMesa(c.numero_mesa, c.modalidad)}{c.sector ? ` · ${c.sector}` : ''}</span>
                     <span className={c.demorada ? 'text-rose-500' : 'text-stone-500'}>{c.minutos} min</span>
                   </div>
                   <ul className="mt-2 space-y-1">

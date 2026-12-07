@@ -42,6 +42,9 @@ const saldoProv = async () => (await api('GET', `/api/compras/proveedores/${prov
 
 test('Compras.RF06/RN09: la orden aplica cuotas, los medios más las retenciones suman el importe aplicado y la cuota baja su saldo', async () => {
   const f = await factura(1000);
+  await api('POST', '/api/compras/vencimientos/avisos', { token: gerente.token });
+  const aviso = async () => (await pool.query('SELECT estado FROM notificaciones WHERE clave = ?', [`cmp-venc:${f.venc.id}`]))[0].map((x) => x.estado);
+  assert.deepEqual(await aviso(), ['nueva']);
   assert.equal((await orden({ aplicaciones: [{ vencimiento_id: f.venc.id }], medios: [medioBanco(1000)] })).json.codigo, 'MEDIOS_NO_CIERRAN');
   assert.equal((await orden({ aplicaciones: [{ vencimiento_id: f.venc.id }], medios: [] })).json.codigo, 'MEDIOS_NO_CIERRAN');
   assert.equal((await orden({ aplicaciones: [{ vencimiento_id: f.venc.id, importe: 5000 }], medios: [medioBanco(5000)] })).json.codigo, 'IMPORTE_SUPERA_SALDO');
@@ -56,6 +59,7 @@ test('Compras.RF06/RN09: la orden aplica cuotas, los medios más las retenciones
   const resto = await orden({ aplicaciones: [{ vencimiento_id: f.venc.id }], medios: [medioBanco(710)] });
   assert.equal(resto.status, 201, JSON.stringify(resto.json));
   assert.equal(resto.json.numero, 2); // numeración correlativa
+  assert.deepEqual(await aviso(), ['resuelta']); // pagada la cuota, su aviso se cierra solo
   assert.equal((await api('GET', `/api/compras/vencimientos?comprobante_id=${f.id}&estado=todos`, { token: gerente.token })).json[0].estado, 'pagado');
   assert.equal((await orden({ aplicaciones: [{ vencimiento_id: f.venc.id }], medios: [medioBanco(1)] })).json.codigo, 'CUOTA_NO_PENDIENTE');
 });

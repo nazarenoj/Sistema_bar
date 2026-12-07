@@ -50,6 +50,11 @@ test('Ventas.RF19/RF21: el registro lista las ventas con su estado, comprobante 
   assert.equal(por[v.efectivo.id].estado, 'cerrada');
   assert.equal(por[v.parcial.id].estado, 'devuelta_parcial');
   assert.equal(por[v.mixta.id].formas, 'efectivo,transferencia');
+  assert.match(por[v.mixta.id].formas_nombres, /^Efectivo \+ Transferencia/);
+  assert.ok(r.totales.por_forma_pago.every((f) => f.nombre && f.nombre !== f.forma));
+  // La mesa 0 es la de un pedido sin salón: se nombra por su canal.
+  const { nombreMesa } = require('../src/utils/etiquetas');
+  assert.deepEqual([nombreMesa('0', 'delivery'), nombreMesa(0), nombreMesa('7', 'salon')], ['Delivery', 'Sin mesa', 'Mesa 7']);
   assert.equal(por[v.nofiscal.id].condicion_fiscal, 'no_fiscal');
   assert.equal(r.limit, 50); // 50 filas por página por defecto (RN26)
 });

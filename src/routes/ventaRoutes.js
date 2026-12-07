@@ -7,7 +7,7 @@ const pool = require('../config/db');
 const Sucursal = require('../sucursales/contexto');
 const { auditar } = require('../utils/auditar');
 const { enviarReporte, FORMATOS_VALIDOS, FORMATO_POR_DEFECTO } = require('../servicios/reporteService');
-const { TIPO_COMPROBANTE_LABEL, METODO_PAGO_LABEL, etiqueta } = require('../utils/etiquetas');
+const { TIPO_COMPROBANTE_LABEL, etiqueta, nombreMesa } = require('../utils/etiquetas');
 const Factura = require('../models/facturaModel');
 const { generarFacturaPDF } = require('../services/facturaPdfService');
 const { generarTicketVenta } = require('../services/ticketService');
@@ -56,16 +56,16 @@ router.get('/exportar', requierePermiso('ventas.historial.exportar'), conSucursa
   try {
     const { ventas, totales } = await Registro.paraExportar(await consulta(req), req.sucursales);
     const filas = ventas.map((v) => ({
-      sucursal: v.sucursal, fecha: v.created_at, mesa: `Mesa ${v.numero_mesa}`, estado: v.estado,
+      sucursal: v.sucursal, fecha: v.created_at, mesa: nombreMesa(v.numero_mesa, v.canal), estado: v.estado,
       comprobante: v.condicion_fiscal === 'no_fiscal' ? ETIQUETA_MODALIDAD.no_fiscal : v.factura_id ? etiqueta(TIPO_COMPROBANTE_LABEL, v.tipo_comprobante) : 'Sin comprobante',
       numero: v.numero ? `${String(v.punto_venta).padStart(4, '0')}-${String(v.numero).padStart(8, '0')}` : v.numero_no_fiscal ? `NF ${v.numero_no_fiscal}` : '',
-      formas: (v.formas || '').split(',').map((f) => etiqueta(METODO_PAGO_LABEL, f)).join(' + '), usuario: v.usuario || '', total: v.total, devuelto: v.devuelto,
+      formas: v.formas_nombres || '', usuario: v.usuario || '', total: v.total, devuelto: v.devuelto,
     }));
     await enviarReporte(res, {
       titulo: 'Registro de ventas', subtitulo: `${req.query.desde || 'inicio'} a ${req.query.hasta || 'hoy'}`,
       filtros: Object.entries(req.query).filter(([k, v]) => v !== '' && !['formato'].includes(k)).map(([label, valor]) => ({ label, valor: String(valor) })),
       resumen: [{ label: 'Ventas', valor: totales.cantidad, tipo: 'numero' }, { label: 'Total vendido (neto de devoluciones)', valor: totales.total, tipo: 'moneda' },
-        ...totales.por_forma_pago.map((p) => ({ label: `Por forma de pago: ${etiqueta(METODO_PAGO_LABEL, p.forma)}`, valor: p.total, tipo: 'moneda' }))],
+        ...totales.por_forma_pago.map((p) => ({ label: `Por forma de pago: ${p.nombre}`, valor: p.total, tipo: 'moneda' }))],
       hojas: [{ nombre: 'Ventas', columnas: req.query.sucursal ? [{ key: 'sucursal', label: 'Sucursal', tipo: 'texto', ancho: 16 }, ...COLUMNAS_EXPORTAR] : COLUMNAS_EXPORTAR, filas }],
     }, formato, `registro-ventas-${req.query.desde || 'inicio'}_a_${req.query.hasta || 'hoy'}`);
   } catch (err) {
@@ -166,9 +166,10 @@ router.post('/:idGlobal/regularizar', requierePermiso('ventas.cuenta.cobrar'), a
   }
 });
 
+// Con `otra_sucursal=1` se busca también entre las de las otras sucursales del mismo CUIT, para devolver en este local una venta de otro.
 router.get('/:idGlobal', requierePermiso('ventas.historial.ver'), async (req, res, next) => {
   try {
-    const venta = await Venta.obtener(req.params.idGlobal);
+    const venta = await Venta.obtener(req.params.idGlobal, { deLaEmpresa: req.query.otra_sucursal === '1' });
     if (!venta || !(await ventaVisible(req, req.params.idGlobal))) return res.status(404).json({ error: 'Venta no encontrada.' });
     res.json(venta);
   } catch (err) { next(err); }

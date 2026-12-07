@@ -29,6 +29,7 @@ const validarMapa = (mapa, { admiteNull = false } = {}) => {
     if (!existe(p)) return { error: `El permiso "${p}" no existe.` };
     if (n === null && admiteNull) continue; // null = quitar la excepción
     if (!NIVELES.includes(n)) return { error: `El nivel de "${p}" debe ser: ${NIVELES.join(', ')}.` };
+    if (n === 'requiere_autorizacion' && PERMISOS.some((x) => x.id === p && x.sinAutorizacion)) return { error: `"${p}" solo admite permitido o denegado.` };
     limpio[p] = n;
   }
   return { mapa: limpio };

@@ -14,7 +14,15 @@ const METODO_PAGO_LABEL = {
   tarjeta_credito: 'Tarjeta crédito',
   transferencia: 'Transferencia',
   otro: 'Otro',
+  cuenta_corriente: 'Cuenta corriente',
+  vale: 'Vale / Gift card / Puntos',
+  cobro_online: 'Cobro online (pasarela)',
+  cobro_plataforma: 'Cobro por plataforma',
 };
+
+// El número 0 es la mesa propia de un pedido sin salón: se nombra por su canal.
+const CANAL_LABEL = { mostrador: 'Mostrador', para_llevar: 'Para llevar', delivery: 'Delivery', retiro: 'Retiro' };
+const nombreMesa = (numero, canal) => (String(numero) === '0' ? (CANAL_LABEL[canal] ?? 'Sin mesa') : `Mesa ${numero}`);
 
 const ESTADO_FACTURA_LABEL = {
   pendiente: 'Pendiente',
@@ -34,4 +42,5 @@ module.exports = {
   METODO_PAGO_LABEL,
   ESTADO_FACTURA_LABEL,
   etiqueta,
+  nombreMesa,
 };

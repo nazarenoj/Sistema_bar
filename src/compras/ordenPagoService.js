@@ -199,6 +199,7 @@ const crear = async (d, ctx = {}) => {
     if (!programada && estado === 'aprobada') await publicarOrden(conn, { id_global: idG, numero, tipo, proveedor: prov, moneda, deuda, totalRet, totalMedios });
     await conn.commit();
     M.despertar();
+    await Vencimientos.resolverAvisos().catch(() => {});
     Vencimientos.publicar().catch(() => {});
     return obtener(r.insertId);
   } catch (err) { await conn.rollback(); throw err; } finally { conn.release(); }

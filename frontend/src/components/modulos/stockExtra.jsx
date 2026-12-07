@@ -25,7 +25,7 @@ const lotes = (tipo) => ({
 })
 const reposicion = (tipo) => ({
   titulo: 'Reposición', permiso: EDITAR, metodo: 'PUT', ruta: (f) => `/reposicion-auto/items/${tipo}/${f.id}`,
-  campos: [num('stock_seguridad', 'Stock de seguridad'), entero('plazo_entrega_dias', 'Plazo de entrega (días)'), entero('dias_cobertura', 'Días a cubrir')],
+  campos: [num('stock_seguridad', 'Stock de seguridad'), entero('plazo_entrega_dias', 'Plazo de entrega (días)'), entero('dias_cobertura', 'Días a cubrir'), check('solo_sucursal', 'Solo para esta sucursal (si no, vale para todas)', false)],
 })
 
 const lineasReceta = { k: 'lineas', etiqueta: 'Componentes de la receta', tipo: 'filas', ayuda: 'Un artículo elaborado elegido como componente funciona como sub-receta.', columnas: [

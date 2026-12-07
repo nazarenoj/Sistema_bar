@@ -123,9 +123,10 @@ const aplicar = async (copia, migracion) => {
     const QUITADOS = ['usuarios.consolidacion.gestionar', 'usuarios.consolidacion.ver', 'contable.consolidacion.configurar'];
     for (const t of ['rol_permisos', 'usuario_permisos']) await c.query(`DELETE FROM ${t} WHERE permiso IN (?)`, [QUITADOS]);
     await c.query("DELETE FROM estado_funcionalidades WHERE funcion_id IN ('USU-CONSOL', 'CON-CONSOL')");
-    // Ni la 133 (una copia anterior puede traer «ver las ventas de todos» repartido entre los roles) ni el cifrado de credenciales que venían en claro.
-    if (migracion !== undefined && Number(migracion) < 133) {
-      const sql = fs.readFileSync(path.join(__dirname, '../../database/migraciones/133_ventas_solo_propias.sql'), 'utf8');
+    // Ni las que reparten «ver las ventas de todos» (una copia anterior trae otro reparto), ni el cifrado de credenciales que venían en claro.
+    for (const [numero, archivo] of [[133, '133_ventas_solo_propias.sql'], [134, '134_ventas_ver_todas_gerente_contador_cajero.sql']]) {
+      if (migracion === undefined || Number(migracion) >= numero) continue;
+      const sql = fs.readFileSync(path.join(__dirname, '../../database/migraciones', archivo), 'utf8');
       for (const s of sql.replace(/^--.*$/gm, '').split(';').filter((x) => x.trim())) await c.query(s);
     }
     await require('./rotacionClaves').cifrarEnClaro(c);

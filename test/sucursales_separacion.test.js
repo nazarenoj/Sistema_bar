@@ -1257,6 +1257,8 @@ test('ventas: el registro, los totales, las devoluciones y las comisiones son de
   for (const propia of [en2, en3]) assert.equal((await bien(propia('GET', `/api/devoluciones?venta=${venta}`))).length, 1);
   assert.deepEqual(await bien(en1('GET', `/api/devoluciones?venta=${venta}`)), []);
   assert.equal((await en3('GET', `/api/ventas/${venta}`)).status, 404, 'devolver no abre el registro de la otra sucursal');
+  assert.equal((await bien(en3('GET', `/api/ventas/${venta}?otra_sucursal=1`))).id_global, venta, 'pero se la busca por su ID');
+  assert.equal((await en1('GET', `/api/ventas/${venta}?otra_sucursal=1`)).status, 404, 'y otro CUIT no la ve');
   // La mercadería devuelta entra donde se recibió, aunque esa sucursal todavía no tuviera depósito.
   await require('./ayudas').esperarMensajes(pool);
   assert.deepEqual((await pool.query("SELECT estado FROM mensajes_integracion WHERE tipo = 'reingreso_stock' AND sucursal_id = 3"))[0].map((m) => m.estado), ['confirmado']);
@@ -2472,6 +2474,13 @@ test('contable: cada empresa lleva su plan, sus períodos, sus reglas y sus libr
   const b1 = await bien(en1('GET', '/api/contable/libros/balance'));
   assert.deepEqual([b1.cuadra, b1.totales.debe], [true, 150]);
   assert.match(JSON.stringify(await bien(en3('GET', '/api/contable/libros/diario'))), /MARCA2 imputado/);
+  // Por sucursal: solo sus asientos, y no se pide la de otro CUIT.
+  assert.match(JSON.stringify(await bien(en3('GET', '/api/contable/libros/diario?sucursal=2'))), /MARCA2 imputado/);
+  await bien(en3('GET', '/api/contable/libros/diario?sucursal=1'), 404);
+  assert.equal((await bien(en1('GET', '/api/contable/libros/balance?sucursal=1'))).totales.debe, b1.totales.debe);
+  await bien(en1('GET', '/api/contable/libros/diario?sucursal=2'), 404);
+  assert.deepEqual(await bien(en1('GET', '/api/contable/asientos?sucursal=2')), []);
+  await bien(en1('GET', '/api/contable/libros/diario?sucursal=x'), 400);
   assert.equal((await bien(en3('GET', `/api/contable/libros/mayor?cuenta_id=${de(c2, 'caja')}`))).movimientos.some((m) => m.leyenda === 'aporte propio'), false);
 
   // ---- Plantillas (de todos) y exportación (de cada empresa) ----
@@ -2586,6 +2595,9 @@ test('tienda online: una por empresa con sus páginas, cupones, cuentas, carrito
   assert.equal((await bien(en1('GET', '/api/ventas-online/sincronizacion'))).ultima_ms, null);
   assert.ok((await bien(en2('GET', '/api/ventas-online/sincronizacion'))).ultima_ms);
   await bien(en1('POST', '/api/ventas-online/sincronizar', {}));
+  assert.equal((await bien(en3('GET', '/api/ventas-online/sincronizacion'))).ultima_ms, null);
+  await bien(api('GET', '/tienda/marca2-tienda/catalogo', { headers: { 'X-Sucursal': 'SUC03' } }));
+  assert.ok((await bien(en3('GET', '/api/ventas-online/sincronizacion'))).ultima_ms, 'la primera lectura pública de una sucursal nueva la sincroniza sola');
   await bien(en3('POST', '/api/ventas-online/sincronizar', {}));
 
   // ---- La parte pública pide la sucursal ----
@@ -2943,9 +2955,9 @@ test('informes «sucursal / todas»: suman lo que el usuario puede ver, sin repe
   assert.equal((await api('GET', '/api/ventas/exportar?formato=csv&sucursal=todas', { token: uno })).status, 200);
   // Con el rol en una sola sucursal, «todas» es esa y pedir otra se rechaza.
   assert.equal((await pedir('/api/ventas?incluir_anuladas=1&sucursal=todas', jefe)).totales.cantidad, Number(n.dos));
-  // Quien ve todas en una sucursal y en otra es cajero no ve por eso las de la otra (Ventas RN23).
+  // Quien ve todas en una sucursal y en otra tiene un rol que no las ve, no ve por eso las de la otra (Ventas RN23).
   const doble = await crearUsuario('doble', { sucursal: [2, 'encargado'] });
-  await pool.query('INSERT INTO usuario_roles_sucursal (user_id, rol_id, sucursal_id) VALUES (?, ?, 1)', [doble, roles.cajero]);
+  await pool.query('INSERT INTO usuario_roles_sucursal (user_id, rol_id, sucursal_id) VALUES (?, ?, 1)', [doble, roles.administrativo]);
   const enDos = (await login('doble', { sucursal_id: 2 })).json.token;
   assert.equal((await pedir('/api/ventas?incluir_anuladas=1&sucursal=todas', enDos)).totales.cantidad, Number(n.dos));
   assert.equal((await api('GET', '/api/ventas?sucursal=1', { token: enDos })).status, 403);

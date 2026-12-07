@@ -308,7 +308,7 @@ const obtener = async (id_global, { deLaEmpresa = false } = {}) => {
   if (!s) await Sucursal.id(); // sin sucursal en contexto falla
   const [[venta]] = await pool.query(`SELECT * FROM ventas WHERE id_global = ? AND sucursal_id IN (SELECT id FROM sucursales WHERE ${deLaEmpresa ? 'empresa_id' : 'id'} = ?)`, [id_global, deLaEmpresa ? s.empresa_id : s.id]);
   if (!venta) return null;
-  const [pagos] = await pool.query('SELECT metodo_pago, importe, referencia, recibido, vuelto, moneda, importe_divisa, cotizacion, cotizacion_id FROM pago_venta WHERE venta_id = ?', [venta.id]);
+  const [pagos] = await pool.query('SELECT pv.metodo_pago, COALESCE(fp.nombre, pv.metodo_pago) AS nombre, pv.importe, pv.referencia, pv.recibido, pv.vuelto, pv.moneda, pv.importe_divisa, pv.cotizacion, pv.cotizacion_id FROM pago_venta pv LEFT JOIN formas_pago fp ON fp.codigo = pv.metodo_pago WHERE pv.venta_id = ? ORDER BY pv.id', [venta.id]);
   // La venta no cambia (RN19): su estado sale de lo devuelto.
   const [[{ devuelto }]] = await pool.query('SELECT COALESCE(SUM(total), 0) AS devuelto FROM devoluciones WHERE venta_id = ?', [venta.id]);
   const estado = Number(devuelto) === 0 ? 'cerrada' : Math.round(Number(devuelto) * 100) >= Math.round(Number(venta.total) * 100) ? 'anulada' : 'devuelta_parcial';

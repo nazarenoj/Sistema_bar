@@ -11,7 +11,7 @@ const { generarFacturaPDF } = require('../services/facturaPdfService');
 const logger = require('../utils/logger');
 const { alcanceVentas } = require('../middleware/requiereAlcance');
 const { enviarReporte, desglose, FORMATOS_VALIDOS, FORMATO_POR_DEFECTO } = require('../servicios/reporteService');
-const { TIPO_COMPROBANTE_LABEL, METODO_PAGO_LABEL, etiqueta } = require('../utils/etiquetas');
+const { TIPO_COMPROBANTE_LABEL, METODO_PAGO_LABEL, etiqueta, nombreMesa } = require('../utils/etiquetas');
 const { esFechaISO } = require('../utils/validaciones');
 
 const TIPOS_POR_CONDICION = {
@@ -255,7 +255,7 @@ const getReporte = async (req, res) => {
       comprobante: etiqueta(TIPO_COMPROBANTE_LABEL, f.tipo_comprobante),
       punto_venta: String(f.punto_venta).padStart(4, '0'),
       numero: String(f.numero).padStart(8, '0'),
-      mesa: `Mesa ${f.numero_mesa}`,
+      mesa: nombreMesa(f.numero_mesa, f.canal),
       metodo_pago: etiqueta(METODO_PAGO_LABEL, f.metodo_pago),
       neto: f.importe_neto,
       iva: f.importe_iva,

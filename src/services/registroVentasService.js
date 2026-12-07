@@ -110,6 +110,7 @@ const COLUMNAS = `v.sucursal_id, v.modalidad AS canal, v.id_global, v.mesa_id, m
   u.username AS usuario, COALESCE(dv.devuelto, 0) AS devuelto, ${ESTADO_SQL} AS estado,
   f.id AS factura_id, f.tipo_comprobante, f.punto_venta, f.numero, f.estado AS estado_arca, f.modalidad, f.cae,
   (SELECT GROUP_CONCAT(pv.metodo_pago ORDER BY pv.id) FROM pago_venta pv WHERE pv.venta_id = v.id) AS formas,
+  (SELECT GROUP_CONCAT(COALESCE(fp.nombre, pv.metodo_pago) ORDER BY pv.id SEPARATOR ' + ') FROM pago_venta pv LEFT JOIN formas_pago fp ON fp.codigo = pv.metodo_pago WHERE pv.venta_id = v.id) AS formas_nombres,
   (SELECT COUNT(*) FROM reimpresiones r WHERE r.venta_id = v.id) AS reimpresiones`;
 
 // Los filtros del usuario, siempre dentro de las sucursales que fija la ruta (va al final para que la consulta no pueda pisarlas).
@@ -126,7 +127,8 @@ const totales = async ({ where, params }) => {
      WHERE d.venta_id IN (SELECT v.id ${DESDE_SQL} ${where}) GROUP BY r.metodo_pago`, params);
   const porForma = new Map(pagos.map((p) => [p.forma, Number(p.total)]));
   for (const r of reintegros) porForma.set(r.forma, (porForma.get(r.forma) ?? 0) - Number(r.total));
-  return { cantidad: Number(t.cantidad), total: Number(t.total), por_forma_pago: [...porForma].map(([forma, total]) => ({ forma, total })).sort((a, b) => b.total - a.total) };
+  const nombres = new Map((await pool.query('SELECT codigo, nombre FROM formas_pago'))[0].map((f) => [f.codigo, f.nombre]));
+  return { cantidad: Number(t.cantidad), total: Number(t.total), por_forma_pago: [...porForma].map(([forma, total]) => ({ forma, nombre: nombres.get(forma) ?? forma, total })).sort((a, b) => b.total - a.total) };
 };
 
 const listar = async (q = {}, sucursales = null) => {

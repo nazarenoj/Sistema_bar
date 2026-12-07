@@ -40,6 +40,10 @@ const resolverPorClave = async (clave, resolucion) => {
   return r.affectedRows;
 };
 
+// Para claves únicas en todo el cliente: la alerta se emitió en una sucursal y lo que la cierra puede pasar en otra.
+const clavesAbiertas = async (prefijo) => (await pool.query("SELECT DISTINCT clave FROM notificaciones WHERE clave LIKE ? AND estado <> 'resuelta'", [`${prefijo}%`]))[0].map((r) => r.clave);
+const resolverEnTodas = (clave, resolucion) => pool.query("UPDATE notificaciones SET estado = 'resuelta', resuelta_ms = ?, resolucion = ? WHERE clave = ? AND estado <> 'resuelta'", [Date.now(), resolucion.slice(0, 200), clave]);
+
 // Las que le corresponden a una persona según sus roles (el Administrador ve las suyas y las de todos).
 const listarPara = async ({ roles, esAdmin }, { estado, limite = 50 } = {}) => {
   const filtros = ['(sucursal_id IS NULL OR sucursal_id <=> ?)'];
@@ -67,4 +71,4 @@ const marcar = async (id, estado) => {
   return r.affectedRows;
 };
 
-module.exports = { SEVERIDADES, crear, resolverPorClave, listarPara, contarNuevas, marcar };
+module.exports = { SEVERIDADES, crear, resolverPorClave, clavesAbiertas, resolverEnTodas, listarPara, contarNuevas, marcar };

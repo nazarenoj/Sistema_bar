@@ -1,7 +1,7 @@
 const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
 const bcrypt = require('bcryptjs');
-const { iniciarApp, esperarMensajes, verVentasDeTodos } = require('./ayudas');
+const { iniciarApp, esperarMensajes } = require('./ayudas');
 const { usuario, terminal, vender } = require('./ayudas_financiero');
 const { hashCodigo } = require('../src/utils/credenciales');
 const M = require('../src/mensajeria/servicio');
@@ -15,7 +15,6 @@ const hoyMas = (d) => new Date(Date.now() + d * 86400000).toLocaleDateString('en
 
 before(async () => {
   ({ api, pool, cerrar } = await iniciarApp());
-  await verVentasDeTodos(pool, 'gerente');
   term = await terminal(pool, 'Barra 1', 'BARRA001');
   adm = await usuario(api, pool, 'adm', 'administrador');
   gerente = await usuario(api, pool, 'gero', 'gerente');
