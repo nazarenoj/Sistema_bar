@@ -834,6 +834,11 @@ const getReporte = async (req, res) => {
     if (incluirItems && pedidos.length) {
       const porId = new Map(pedidos.map((p) => [p.id, p]));
       const items = await Pedido.getItemsByPedidoIds(pedidos.map((p) => p.id));
+      // En Excel la pestaña «Ítems» pasa desapercibida: el detalle va además al lado de cada venta.
+      if (formato === 'xlsx') {
+        hojas[0].columnas = [...COLUMNAS_VENTAS, { key: 'detalle', label: 'Detalle de ítems', tipo: 'texto', ancho: 45 }];
+        for (const fila of hojas[0].filas) fila.detalle = items.filter((i) => i.pedido_id === fila.id).map((i) => `${i.cantidad} × ${i.nombre}`).join(', ');
+      }
       hojas.push({
         nombre: 'Ítems',
         columnas: COLUMNAS_ITEMS,
@@ -877,7 +882,7 @@ const TIPOS_ESTADISTICA_VALIDOS = ['dia', 'semana', 'mes'];
 const DIAS_SEMANA = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'];
 
 // Ventas cerradas agrupadas por hora (tipo=dia) o por día (tipo=semana/mes), con el porcentaje
-// que representa cada bucket sobre el total del período, para graficar en el Historial.
+// que representa cada bucket sobre el total del período, para los gráficos del Registro de ventas.
 const getEstadisticas = async (req, res) => {
   const { tipo } = req.query;
   const fecha = req.query.fecha || new Date().toLocaleDateString('en-CA');

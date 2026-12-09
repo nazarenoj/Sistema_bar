@@ -81,7 +81,7 @@ const autorizarDescuento = async (req) => {
   if (nivel === 'permitido') return { ok: true, supervisor: null };
   if (nivel === 'requiere_autorizacion') return { permiso, ...(await validarAutorizacion(req, permiso)) };
   await auditar(req, { modulo: 'permisos', accion: 'acceso_denegado', resultado: 'denegado', entidad: 'permiso', entidad_id: permiso, detalle: 'descuento manual' });
-  return { ok: false, status: 403, codigo: 'SIN_PERMISO', error: 'No tenés permiso para aplicar descuentos.', permiso };
+  return { ok: false, status: 403, codigo: 'SIN_PERMISO', error: 'No tenés permiso para aplicar descuentos ni recargos.', permiso };
 };
 
 // Cierra la cuenta de una mesa o, con `pedidoId`, solo la de esa silla: el cobro es el mismo en los dos casos.
@@ -187,6 +187,7 @@ const cerrar = async (req, res, id, pedidoId = null) => {
     const formaPromo = Array.isArray(req.body.pagos) ? (req.body.pagos.length === 1 ? req.body.pagos[0].forma : null) : metodo_pago;
     await Promociones.aplicar(conn, pedidoIds, { formaPago: formaPromo, clave: `cuenta:${id}:${pedidosActivos[0].sesion_apertura}`, socio: await Venta.esSocioLocal(clienteId, conn) }); // promociones para socios (Clientes RN30)
     premioAplicado = await Venta.aplicarPremio(conn, pedidoIds, { clienteId: clienteId, premio: req.body.premio_sellos }); // premio de sellos (Clientes RF24)
+    await Descuentos.aplicarForma(conn, pedidoIds, formaPromo); // antes del descuento manual, igual que en la vista previa; con pago mixto no rige
     if (req.body.descuento) descuento = await Descuentos.aplicar(conn, pedidoIds, req.body.descuento);
     totalAcumulado = await Pedido.getTotalAcumulado(pedidoIds, conn);
     // Las reglas del receptor (tipo A, tope de consumidor final) se miran antes de cerrar la cuenta, no después.
@@ -295,7 +296,7 @@ const cerrar = async (req, res, id, pedidoId = null) => {
     }
   }
 
-  if (descuento) await auditar(req, { modulo: 'ventas', accion: 'descuento_manual', entidad: 'venta', entidad_id: venta.id_global, detalle: `$${descuento.importe.toFixed(2)}: ${descuento.motivo}` });
+  if (descuento) await auditar(req, { modulo: 'ventas', accion: descuento.importe < 0 ? 'recargo_manual' : 'descuento_manual', entidad: 'venta', entidad_id: venta.id_global, detalle: `$${Math.abs(descuento.importe).toFixed(2)}: ${descuento.motivo}` });
 
   res.json({
     message: quedanAbiertos ? 'Silla cobrada.' : `Cuenta cerrada para la mesa ${mesa.numero_mesa}. Imprimí o descargá el comprobante para liberarla.`,
@@ -304,7 +305,7 @@ const cerrar = async (req, res, id, pedidoId = null) => {
     total_acumulado: totalAcumulado,
     total: totalAcumulado,
     ...(pedidoId !== null && { pedido_id: pedidoId }),
-    ...(descuento && { descuento: descuento.importe }),
+    ...(descuento && (descuento.importe < 0 ? { recargo: -descuento.importe } : { descuento: descuento.importe })),
     ticket_pendiente: !quedanAbiertos,
     venta_id_global: venta.id_global,
     ...(tipoNoFiscal && { no_fiscal: { tipo: tipoNoFiscal, numero: venta.numero_no_fiscal } }),
@@ -328,7 +329,10 @@ const totalCobro = async (req, res) => {
     const promos = (await Funciones.estaActiva('VEN-PROMOS'))
       ? await Promociones.simular(ids, { formaPago: req.query.forma_pago || null, socio: await Venta.esSocioLocal(clienteId) })
       : { descuento: 0, aplicadas: [] };
-    res.json({ bruto, promociones: promos.aplicadas, descuento_promociones: promos.descuento, total: Math.round((bruto - promos.descuento) * 100) / 100, cliente_id: clienteId });
+    const neto = Math.round((bruto - promos.descuento) * 100);
+    const ajuste = await Descuentos.ajusteForma(pool, req.query.forma_pago, neto);
+    res.json({ bruto, promociones: promos.aplicadas, descuento_promociones: promos.descuento, total: (neto + (ajuste?.centavos ?? 0)) / 100, cliente_id: clienteId,
+      ...(ajuste && { ajuste_forma_pago: { nombre: ajuste.nombre, porcentaje: ajuste.porcentaje, importe: ajuste.centavos / 100 } }) });
   } catch (err) {
     logger.error(`${req.method} ${req.originalUrl} - ${err.message}`, { stack: err.stack });
     res.status(500).json({ error: 'Error interno del servidor', detail: err.message });

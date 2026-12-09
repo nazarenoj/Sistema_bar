@@ -3,7 +3,6 @@ import Layout from './components/layout/Layout'
 import ProductoTabla from './components/productos/ProductoTabla'
 import InsumoTabla from './components/insumos/InsumoTabla'
 import MesaGrid from './components/mesas/MesaGrid'
-import HistorialPedidos from './components/historial/HistorialPedidos'
 import ToastContainer from './components/ToastContainer'
 import ConfirmDialog from './components/ConfirmDialog'
 import Login from './components/Login'
@@ -123,7 +122,6 @@ export default function App() {
       {vista === 'productos' && <ProductoTabla addToast={addToast} confirm={confirm} onProductosChange={fetchProductos} />}
       {vista === 'insumos' && <InsumoTabla addToast={addToast} confirm={confirm} />}
       {vista === 'mesas' && <MesaGrid addToast={addToast} confirm={confirm} productos={productos} />}
-      {vista === 'historial' && <HistorialPedidos addToast={addToast} />}
       {vista === 'notificaciones' && <NotificacionesPanel addToast={addToast} onCambio={setNuevasNotif} />}
       {PANTALLAS[vista] && (() => { const P = PANTALLAS[vista]; return <P addToast={addToast} confirm={confirm} usuario={usuario} /> })()}
       {vista === 'usuarios' && api.can(usuario, 'usuarios.gestionar') && <UsuariosPanel addToast={addToast} confirm={confirm} usuario={usuario} />}

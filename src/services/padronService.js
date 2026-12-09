@@ -43,13 +43,20 @@ const conTiempo = (promesa, ms) => new Promise((resolve, reject) => {
   promesa.then((v) => { clearTimeout(t); resolve(v); }, (e) => { clearTimeout(t); reject(e); });
 });
 
-// { estado: 'ok' | 'no_encontrado' | 'sin_conexion' | 'servicio_no_disponible' | 'cuit_invalido', ...datos, consultado_en }
+// { estado: 'ok' | 'sin_constancia' | 'no_encontrado' | 'sin_conexion' | 'servicio_no_disponible' | 'cuit_invalido', ...datos, consultado_en }
 const consultar = async (cuit) => {
   const consultado_en = new Date().toISOString();
   if (!cuitValido(cuit)) return { estado: 'cuit_invalido', consultado_en };
   const segundos = (await Parametro.todos()).padron_timeout_seg ?? 15;
   try {
-    const datos = interpretar(await conTiempo(padronClient.consultar(cuit), segundos * 1000));
+    const persona = await conTiempo(padronClient.consultar(cuit), segundos * 1000);
+    const datos = interpretar(persona);
+    // El CUIT existe, pero ARCA no entrega la constancia (domicilio fiscal sin constituir, CUIT limitada, etc.).
+    const motivo = lista(persona?.errorConstancia?.error).join(' ');
+    if (!datos && motivo) {
+      const { razonSocial, apellido, nombre } = persona.errorConstancia;
+      return { estado: 'sin_constancia', motivo, razon_social: razonSocial || [apellido, nombre].filter(Boolean).join(' ') || null, consultado_en };
+    }
     return datos ? { estado: 'ok', cuit: String(cuit), ...datos, consultado_en } : { estado: 'no_encontrado', consultado_en };
   } catch (err) {
     if (err.tiempo || ['ECONNREFUSED', 'ECONNRESET', 'ENOTFOUND', 'ETIMEDOUT', 'EAI_AGAIN'].includes(err.code)) return { estado: 'sin_conexion', consultado_en };

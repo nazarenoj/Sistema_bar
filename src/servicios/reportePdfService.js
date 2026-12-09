@@ -9,7 +9,7 @@ const PDFDocument = require('pdfkit');
 // repetido en cada página y filas cebradas.
 
 const MARGEN = 30;
-const NEGOCIO_NOMBRE = process.env.TICKET_NEGOCIO_NOMBRE || 'Cafetería';
+const NEGOCIO_NOMBRE = require('../utils/negocio');
 
 const GRIS_ENCABEZADO = '#eef2ff';
 const GRIS_CEBRA = '#f9fafb';

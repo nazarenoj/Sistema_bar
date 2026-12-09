@@ -1,6 +1,7 @@
 const Pedido = require('../models/pedidoModel');
 const Mesa = require('../models/mesaModel');
 const Factura = require('../models/facturaModel');
+const Venta = require('../services/ventaService');
 const { generarTicketPedido, generarTicketCuenta, generarComandaMesa } = require('../services/ticketService');
 const { generarFacturaPDF } = require('../services/facturaPdfService');
 const logger = require('../utils/logger');
@@ -32,6 +33,7 @@ const ticketPedido = async (req, res) => {
       items,
       sillaNumero: sillaNumero || 1,
       sillasTotales: sillasIds.length || 1,
+      comprobante: pedido.estado === 'finalizado' ? await Venta.noFiscalDeSesion(pedido.mesa_id, pedido.sesion_apertura) : null,
     });
   } catch (err) {
     logger.error(`${req.method} ${req.originalUrl} - ${err.message}`, { stack: err.stack });
@@ -68,7 +70,7 @@ const ticketCuentaMesa = async (req, res) => {
       return await generarFacturaPDF(res, factura, { items, copia: 'ORIGINAL' });
     }
 
-    generarTicketCuenta(res, { mesa, pedidos, items });
+    generarTicketCuenta(res, { mesa, pedidos, items, comprobante: await Venta.noFiscalDeSesion(mesa_id, sesionApertura) });
   } catch (err) {
     logger.error(`${req.method} ${req.originalUrl} - ${err.message}`, { stack: err.stack });
     res.status(500).json({ error: 'Error interno del servidor', detail: err.message });

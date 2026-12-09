@@ -2,9 +2,9 @@ import { useState } from 'react'
 import useEscape from '../../hooks/useEscape'
 import { descargarArchivo } from '../../utils/ticket'
 import FormatoArchivoSelector from './FormatoArchivoSelector'
-import { formatoPorValue } from './constantes'
+import { formatoPorValue } from './formatosArchivo'
 
-const hoyISO = () => new Date().toISOString().slice(0, 10)
+const hoyISO = () => new Date().toLocaleDateString('en-CA') // el día local: en UTC, de noche ya es mañana
 
 // Descarga el reporte contable: las ventas ya facturadas (CAE aprobado) en el rango de fechas
 // elegido, para que el dueño se lo pase al contador. Reutiliza descargarArchivo porque esa
@@ -48,7 +48,8 @@ export default function ReporteVentasModal({ onClose, addToast }) {
         <div className="p-6 space-y-4">
           <p className="text-sm text-stone-500">
             Se exportan las ventas con comprobante aprobado por ARCA en el rango elegido, con un
-            resumen por tipo de comprobante y método de pago.
+            resumen por tipo de comprobante y método de pago. <b>No usa los filtros de la pantalla</b>: para eso están
+            los botones CSV, XLSX y PDF del registro.
           </p>
 
           <div>

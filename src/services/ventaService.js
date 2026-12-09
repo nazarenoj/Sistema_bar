@@ -13,7 +13,7 @@ const Caea = require('./caeaService');
 const Factura = require('../models/facturaModel');
 const afipService = require('./afipService');
 const afipConfig = require('../config/afipConfig');
-const TIPOS_NO_FISCAL = ['ticket', 'presupuesto', 'remito'];
+const TIPOS_NO_FISCAL = ['ticket'];
 
 // Efectos de una venta cerrada en otros módulos (Ventas RN58). Cada uno es un mensaje de la bandeja de
 // salida; si el módulo receptor no está instalado, no se genera (Mensajeria.publicar). El descuento de
@@ -255,7 +255,7 @@ const registrar = async (conn, { mesa_id, sesion_apertura, items, total, pagos, 
   const [promos] = items.length ? await conn.query('SELECT item_id, nombre, importe FROM promociones_aplicadas WHERE item_id IN (?)', [items.map((i) => i.id)]) : [[]];
   items = await SerieVenta.registrarVenta(conn, items, id_global);
   const detalle = items.map((i) => ({ producto_id: i.producto_id, nombre: i.nombre, cantidad: i.cantidad, precio_unitario: Number(i.precio_unitario), ...(i.peso && { peso: Number(i.peso), unidad: i.unidad, precio_medida: Number(i.precio_medida), ...(i.porciones_por_unidad && { porciones_por_unidad: Number(i.porciones_por_unidad) }) }), ...(i.silla && { silla: i.silla }), ...(i.serie && { serie: i.serie, fecha_fin_garantia: i.fecha_fin_garantia }), ...(i.modificadores && { modificadores: i.modificadores }), ...(i.alergenos && { alergenos: i.alergenos }), ...(i.lista && { lista: i.lista }),
-    ...(Number(i.importe_descuento) > 0 && { importe_descuento: Number(i.importe_descuento), promociones: promos.filter((p) => p.item_id === i.id).map((p) => ({ nombre: p.nombre, importe: Number(p.importe) })) }) }));
+    ...(Number(i.importe_descuento) !== 0 && { importe_descuento: Number(i.importe_descuento), promociones: promos.filter((p) => p.item_id === i.id).map((p) => ({ nombre: p.nombre, importe: Number(p.importe) })) }) }));
   const [r] = await conn.query(
     'INSERT INTO ventas (id_global, mesa_id, sesion_apertura, total, detalle, id_solicitud, config_version, creado_por, condicion_fiscal, tipo_no_fiscal, numero_no_fiscal, modalidad, mozo_id, cliente_id, sucursal_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
     [id_global, mesa_id, sesion_apertura, total, JSON.stringify(detalle), idSolicitud ?? null, snap.version, userId ?? null, tipoNoFiscal ? 'no_fiscal' : 'fiscal', tipoNoFiscal, numeroNoFiscal, modalidad, mozoId, clienteId ?? fid?.clienteId ?? credito?.clienteId ?? null, await Sucursal.id()]
@@ -321,7 +321,9 @@ const obtener = async (id_global, { deLaEmpresa = false } = {}) => {
   const detalleVenta = JSON.parse(venta.detalle).map((l, i) => ({ ...l, costo: costoDe.get(i) ?? null }));
   const pendienteDeCosto = conDescuento > 0 && costos.length < detalleVenta.length;
   const [reimpresiones] = await pool.query('SELECT username, formato, motivo, created_at FROM reimpresiones WHERE venta_id = ? ORDER BY id', [venta.id]);
-  return { ...venta, detalle: detalleVenta, pendiente_de_costo: pendienteDeCosto, pagos, devuelto: Number(devuelto), estado, reimpresiones, integracion: await Mensajeria.estadoIntegracion(id_global) };
+  // La mesa se da por cerrada cuando no le queda ninguna silla activa en esa cuenta.
+  const [[mesa]] = await pool.query("SELECT CASE WHEN SUM(estado = 'activo') > 0 THEN NULL ELSE MAX(fecha_cierre) END AS cierre FROM pedidos WHERE mesa_id = ? AND sesion_apertura = ?", [venta.mesa_id, venta.sesion_apertura]);
+  return { ...venta, apertura_mesa: venta.sesion_apertura, cierre_mesa: mesa.cierre, detalle: detalleVenta, pendiente_de_costo: pendienteDeCosto, pagos, devuelto: Number(devuelto), estado, reimpresiones, integracion: await Mensajeria.estadoIntegracion(id_global) };
 };
 
 // Cobros en divisa discriminados por moneda, importe cobrado y cotización (Ventas RF28): sin Financiero son el único registro de lo cobrado en divisa.
@@ -429,4 +431,8 @@ const margen = async ({ desde, hasta, alcance } = {}) => {
   }).sort((a, b) => b.margen - a.margen);
 };
 
-module.exports = { verificarTurno, retenerCanjes, liberarCanjes, aplicarPremio, esSocioLocal, reservarCredito, liberarCredito, importeACuenta, porMoneda, comprometerStock, liberarCompromiso, liberarSeries, margen, regularizar, regularizadaPorReintento, TIPOS_NO_FISCAL, publicarDescuento, registrar, obtener, validarPagos, metodoResumen, porFormaPago, PagoInvalido, EFECTOS };
+// El comprobante no fiscal que se eligió al cobrar esa cuenta, para imprimirlo como tal.
+const noFiscalDeSesion = async (mesaId, sesionApertura) => (await pool.query(
+  "SELECT tipo_no_fiscal, numero_no_fiscal FROM ventas WHERE mesa_id = ? AND sesion_apertura = ? AND condicion_fiscal = 'no_fiscal' ORDER BY id DESC LIMIT 1", [mesaId, sesionApertura]))[0][0] ?? null;
+
+module.exports = { noFiscalDeSesion, verificarTurno, retenerCanjes, liberarCanjes, aplicarPremio, esSocioLocal, reservarCredito, liberarCredito, importeACuenta, porMoneda, comprometerStock, liberarCompromiso, liberarSeries, margen, regularizar, regularizadaPorReintento, TIPOS_NO_FISCAL, publicarDescuento, registrar, obtener, validarPagos, metodoResumen, porFormaPago, PagoInvalido, EFECTOS };

@@ -127,22 +127,81 @@ test('Ventas.RN16/EX13: el vuelto solo se admite en formas configuradas para ell
 });
 
 test('Ventas.RF09: una forma nueva con referencia obligatoria exige la referencia; desactivada no se acepta', async () => {
-  const forma = (await api('POST', '/api/formas-pago', { token, body: { codigo: 'qr', nombre: 'QR', requiere_referencia: true } })).json;
+  const forma = (await api('POST', '/api/formas-pago', { token, body: { codigo: 'qr2', nombre: 'QR 2', requiere_referencia: true } })).json;
   assert.equal(forma.requiere_referencia, 1);
-  assert.equal((await api('POST', '/api/formas-pago', { token, body: { codigo: 'qr', nombre: 'otra' } })).status, 409);
+  assert.equal((await api('POST', '/api/formas-pago', { token, body: { codigo: 'qr2', nombre: 'otra' } })).status, 409);
   const { mesa } = await cuentaAbierta();
-  { const r = await cobrarCon(mesa, 'qr-sin-referencia', [{ forma: 'qr', importe: 200 }]); assert.equal(r.json.codigo, 'PAGO_INVALIDO'); }
-  { const r = await cobrarCon(mesa, 'qr-con-referencia', [{ forma: 'qr', importe: 200, referencia: 'Q-9' }]); assert.equal(r.status, 200, JSON.stringify(r.json)); }
+  { const r = await cobrarCon(mesa, 'qr-sin-referencia', [{ forma: 'qr2', importe: 200 }]); assert.equal(r.json.codigo, 'PAGO_INVALIDO'); }
+  { const r = await cobrarCon(mesa, 'qr-con-referencia', [{ forma: 'qr2', importe: 200, referencia: 'Q-9' }]); assert.equal(r.status, 200, JSON.stringify(r.json)); }
 
-  await api('PUT', `/api/formas-pago/${forma.id}`, { token, body: { nombre: 'QR', activa: false } });
+  await api('PUT', `/api/formas-pago/${forma.id}`, { token, body: { nombre: 'QR 2', activa: false } });
   const otra = await cuentaAbierta();
-  assert.equal((await cobrarCon(otra.mesa, 'qr-desactivada', [{ forma: 'qr', importe: 200, referencia: 'Q-10' }])).status, 400);
+  assert.equal((await cobrarCon(otra.mesa, 'qr-desactivada', [{ forma: 'qr2', importe: 200, referencia: 'Q-10' }])).status, 400);
+});
+
+test('Ventas.RF09: el recargo o descuento de la forma de pago se ve en la vista previa y se cobra', async () => {
+  const forma = (await api('POST', '/api/formas-pago', { token, body: { codigo: 'cuotas', nombre: 'Cuotas', ajuste_porcentaje: 10 } })).json;
+  assert.equal(Number(forma.ajuste_porcentaje), 10);
+  assert.equal((await api('PUT', `/api/formas-pago/${forma.id}`, { token, body: { nombre: 'Cuotas', ajuste_porcentaje: -100 } })).status, 400);
+  const cobrar = async (clave, total) => {
+    const { mesa } = await cuentaAbierta(); // total 200
+    assert.equal((await api('GET', `/api/mesas/${mesa.id}/total-cobro?forma_pago=cuotas`, { token })).json.total, total);
+    const r = await cobrarCon(mesa, clave, [{ forma: 'cuotas', importe: total }]);
+    assert.equal(r.status, 200, JSON.stringify(r.json));
+    assert.equal(r.json.total, total);
+  };
+  await cobrar('ajuste-recargo', 220);
+  await api('PUT', `/api/formas-pago/${forma.id}`, { token, body: { nombre: 'Cuotas', ajuste_porcentaje: -15 } });
+  await cobrar('ajuste-descuento', 170);
+  // Un cambio que no manda el porcentaje no lo borra.
+  const r = await api('PUT', `/api/formas-pago/${forma.id}`, { token, body: { nombre: 'Cuotas' } });
+  assert.equal(Number(r.json.ajuste_porcentaje), -15);
 });
 
 test('Ventas.RF09: el reporte discrimina lo cobrado por cada forma de pago', async () => {
   const filas = (await api('GET', '/api/ventas/por-forma-pago', { token })).json;
   const total = (f) => Number(filas.find((x) => x.forma === f)?.total ?? 0);
-  assert.ok(total('efectivo') >= 120 && total('transferencia') >= 80 && total('qr') === 200);
+  assert.ok(total('efectivo') >= 120 && total('transferencia') >= 80 && total('qr2') === 200);
   const suma = filas.reduce((a, f) => a + Number(f.total), 0);
   assert.equal(suma, Number((await pool.query('SELECT SUM(total) t FROM ventas'))[0][0].t));
+});
+
+test('Ventas: el ticket de la mesa sale como el comprobante no fiscal elegido al cobrar', async () => {
+  const { mesa } = await cuentaAbierta();
+  const r = await api('POST', `/api/mesas/${mesa.id}/cerrar`, { token, headers: { 'X-ID-Solicitud': 'ticket-nf-1' }, body: { metodo_pago: 'efectivo', modalidad: 'no_fiscal' } });
+  assert.equal(r.status, 200, JSON.stringify(r.json));
+  const [[v]] = await pool.query('SELECT mesa_id, sesion_apertura FROM ventas WHERE id_global = ?', [r.json.venta_id_global]);
+  assert.equal((await require('../src/services/ventaService').noFiscalDeSesion(v.mesa_id, v.sesion_apertura)).tipo_no_fiscal, 'ticket');
+  assert.equal((await api('GET', `/api/mesas/${mesa.id}/ticket`, { token })).status, 200);
+});
+
+test('Ventas: el Excel del historial trae el detalle de ítems junto a cada venta y en su pestaña', async () => {
+  const ExcelJS = require('exceljs');
+  const { mesa } = await cuentaAbierta();
+  assert.equal((await api('POST', `/api/mesas/${mesa.id}/cerrar`, { token, headers: { 'X-ID-Solicitud': 'excel-historial-1' }, body: { metodo_pago: 'efectivo' } })).status, 200);
+  // El ayudante de la API solo lee JSON: el archivo se baja por un servidor propio sobre la misma app.
+  const server = await new Promise((ok) => { const x = require('../src/server').listen(0, '127.0.0.1', () => ok(x)); });
+  const res = await fetch(`http://127.0.0.1:${server.address().port}/api/pedidos/reporte?formato=xlsx&incluir_items=1`, { headers: { Authorization: `Bearer ${token}` } });
+  const libro = await new ExcelJS.Workbook().xlsx.load(Buffer.from(await res.arrayBuffer()));
+  const reg = await fetch(`http://127.0.0.1:${server.address().port}/api/ventas/exportar?formato=xlsx&items=1`, { headers: { Authorization: `Bearer ${token}` } });
+  const libroRegistro = await new ExcelJS.Workbook().xlsx.load(Buffer.from(await reg.arrayBuffer()));
+  server.close();
+  assert.match(String(libro.getWorksheet('Ventas').getRow(2).values.at(-1)), /\d+ × /);
+  assert.ok(libro.getWorksheet('Ítems').rowCount > 1);
+  assert.match(String(libroRegistro.getWorksheet('Ventas').getRow(2).values.at(-1)), /\d+ × /);
+  assert.ok(libroRegistro.getWorksheet('Ítems').rowCount > 1);
+});
+
+test('Ventas: el registro trae los horarios de la mesa y el gráfico resta las devoluciones', async () => {
+  const hoy = new Date().toLocaleDateString('en-CA');
+  const graficado = async () => (await api('GET', `/api/pedidos/estadisticas?tipo=dia&fecha=${hoy}`, { token })).json.total_periodo;
+  const { mesa } = await cuentaAbierta();
+  const r = await api('POST', `/api/mesas/${mesa.id}/cerrar`, { token, headers: { 'X-ID-Solicitud': 'horarios-mesa-1' }, body: { metodo_pago: 'efectivo' } });
+  assert.equal(r.status, 200, JSON.stringify(r.json));
+  const v = (await api('GET', `/api/ventas/${r.json.venta_id_global}`, { token })).json;
+  assert.ok(v.apertura_mesa && v.cierre_mesa);
+  const antes = await graficado();
+  const d = await api('POST', '/api/devoluciones', { token, headers: { 'X-ID-Solicitud': 'horarios-devol-1' }, body: { venta_id_global: v.id_global, motivo: 'prueba', todo: true } });
+  assert.equal(d.status, 201, JSON.stringify(d.json));
+  assert.equal(await graficado(), antes - Number(v.total));
 });

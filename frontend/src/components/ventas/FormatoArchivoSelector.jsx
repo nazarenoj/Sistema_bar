@@ -1,6 +1,6 @@
-import { FORMATOS, formatoPorValue } from './constantes'
+import { FORMATOS, formatoPorValue } from './formatosArchivo'
 
-// Selector de formato de descarga, compartido por los dos modales de reporte.
+// Selector de formato de descarga, del reporte de ventas facturadas.
 export default function FormatoArchivoSelector({ value, onChange, disabled }) {
   const seleccionado = formatoPorValue(value)
 

@@ -106,7 +106,7 @@ test('Ventas.RN33/EX24: forma de pago, franja y vigencia se evalúan al cobrar; 
   assert.equal((await simular(c.mesa, 'efectivo')).descuento, 40);
   assert.equal((await simular(c.mesa, 'tarjeta_debito')).descuento, 0);
   // Con pago mixto no rige la promoción de forma de pago.
-  const mixto = await cobrar(c.mesa, { metodo_pago: undefined, pagos: [{ forma: 'efectivo', importe: 200 }, { forma: 'tarjeta_debito', importe: 200 }] });
+  const mixto = await cobrar(c.mesa, { metodo_pago: undefined, pagos: [{ forma: 'efectivo', importe: 200 }, { forma: 'tarjeta_debito', importe: 200, referencia: 'CUP-9' }] });
   assert.equal(Number((await ventaDe(mixto.venta_id_global)).total), 400);
 
   const feliz = (await promo({ nombre: `Happy ${n}`, tipo: 'horario', porcentaje: 50, dias_semana: TODOS, hora_desde: '00:00', hora_hasta: '23:59' })).json;

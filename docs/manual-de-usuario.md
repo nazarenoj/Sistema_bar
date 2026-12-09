@@ -93,10 +93,10 @@ Es el plano del local. Cada mesa tiene un color según su estado (libre, con ped
 
 **Tutorial: cobrar y cerrar la cuenta**
 1. Dentro de la mesa, tocá **Cerrar cuenta**.
-2. Elegí el **comprobante**: *Ticket*, *Presupuesto*, *Remito* o factura (según corresponda al cliente).
+2. Elegí el **comprobante**: dejá marcado *Emitir factura electrónica* o desmarcalo para entregar un **ticket** no fiscal numerado.
 3. Si hace falta factura a nombre de alguien: escribí el **CUIT** y tocá **Completar desde ARCA** para traer razón social y condición de IVA. Si ARCA no responde, completalos a mano. Sin datos, sale a **Consumidor Final**.
 4. Elegí cómo se pagó:
-   - **Pagar con una sola forma:** efectivo (ingresá lo recibido y el sistema calcula el vuelto), tarjeta, transferencia, QR, etc. Algunas piden una **referencia** (n.º de operación).
+   - **Pagar con una sola forma:** efectivo (ingresá lo recibido y el sistema calcula el vuelto), tarjeta, transferencia, QR / billetera virtual, etc. La tarjeta y el QR piden una **referencia** (n.º de cupón o de operación); cada forma se configura en Ventas › Formas de pago. Ahí también se le puede poner un **recargo o descuento** en porcentaje, que se aplica solo al cobrar con esa única forma (no con varias) y antes del descuento manual.
    - **Pagar con varias formas:** con **+ Otro pago** sumás cada forma. La suma tiene que igualar el total.
    - **Cuenta corriente:** elegí el cliente (ver [Clientes](#4-clientes)).
    - **Vale o gift card:** escribí el código.
@@ -145,17 +145,7 @@ Pantalla para cocina o barra: muestra las **comandas** (los pedidos enviados) pa
 5. Mirá el aviso de **Alérgenos** antes de preparar.
 6. **Actualizar** vuelve a cargar la lista.
 
-### 2.6 Historial de Pedidos
-
-Lista de todos los pedidos cerrados, con gráficos de ventas.
-
-**Tutorial: buscar un pedido**
-1. Elegí **Desde** y **Hasta**.
-2. Filtrá por **Estado**, por **Método de pago** o por si tiene **Con factura ARCA** / **Sin factura (solo ticket)**.
-3. Tocá un pedido para ver el detalle (productos, cantidades, precios, pagos).
-4. Desde ahí podés descargar el **reporte** en CSV, Excel, PDF o JSON.
-
-### 2.7 Registro de ventas
+### 2.6 Registro de ventas
 
 Es el libro de ventas: cada venta con su comprobante, forma de pago, usuario y estado (*Cerrada*, *Devuelta parcial*, *Anulada*). **Una venta no se puede editar.**
 
@@ -164,8 +154,11 @@ Es el libro de ventas: cada venta con su comprobante, forma de pago, usuario y e
 **Tutorial: buscar y exportar ventas**
 1. Completá los filtros: **Desde, Hasta, Estado, Mesa, Usuario**. En **Más filtros** hay tipo de comprobante, forma de pago, artículo, importe, hora, etc.
 2. Tocá **Buscar**. Las tarjetas de arriba muestran el total vendido (restando devoluciones) y cuánto entró por cada forma de pago.
-3. Para llevarte la lista: **CSV**, **XLSX** o **PDF**.
+3. Para llevarte la lista: **CSV**, **XLSX** o **PDF**. Con **Incluir detalle de ítems** salen también los productos de cada venta.
 4. **Limpiar** borra los filtros.
+5. **Ver** abre la venta, con sus productos, pagos y los horarios de **apertura y cierre de mesa**.
+
+Arriba, **📈 Gráficos de ventas** muestra lo vendido por hora o por día (restando devoluciones) y **📊 Reporte de ventas facturadas** arma el archivo para el contador.
 
 **Tutorial: devolver o anular una venta**
 1. En la venta, tocá **Ver**.
@@ -187,7 +180,7 @@ Es el libro de ventas: cada venta con su comprobante, forma de pago, usuario y e
 
 **Filtro «sucursal / todas»:** si podés ver varias sucursales, el filtro **Sucursal** (al lado de Desde/Hasta) permite sumar las ventas de todas o de una sola.
 
-### 2.8 Facturación
+### 2.7 Facturación
 
 Muestra las facturas electrónicas emitidas (con CAE) y su estado frente a ARCA. Los tipos A, B y C se eligen según la condición del cliente.
 
@@ -206,7 +199,7 @@ Muestra las facturas electrónicas emitidas (con CAE) y su estado frente a ARCA.
 
 > Cada empresa (CUIT) tiene su propio certificado y punto de venta. Eso lo carga el Administrador en **Sistema › Sucursales**.
 
-### 2.9 Reservas
+### 2.8 Reservas
 
 1. **Nueva reserva:** fecha, hora, cantidad de personas y datos de contacto.
 2. **Asignar mesa** y **Confirmar**.
@@ -214,7 +207,7 @@ Muestra las facturas electrónicas emitidas (con CAE) y su estado frente a ARCA.
 4. Cuando llegan, marcá **Cumplida**; si no vinieron, **No vino**; si cancelan, **Cancelar**.
 5. Hay solapas aparte para **Turnos de servicio** y **Pedidos especiales** (tortas o encargos con fecha de entrega: se pasan **A cocina** y se marcan **Entregado**).
 
-### 2.10 Comisiones
+### 2.9 Comisiones
 
 Calcula lo que corresponde a cada vendedor por sus ventas.
 - **Reglas:** definí el porcentaje (**Nueva regla**).
@@ -262,7 +255,7 @@ La **carta**: todo lo que se vende.
 
 ### 3.2 Carta y modificadores
 
-- **Modificadores:** opciones que cambian el precio o el consumo (por ejemplo «leche vegetal +$200»). **Nuevo grupo de opciones**: elegí si es obligatorio, si se pueden marcar varias y el costo de cada opción.
+- **Modificadores:** opciones que cambian el precio o el consumo (por ejemplo «leche vegetal +$200»). **Nuevo grupo de opciones**: elegí el producto (o la categoría), cómo se elige (una obligatoria, una opcional o varias) y cargá las opciones con su recargo. Con **Acciones › Editar** se cambia el grupo, sus opciones y sus insumos; una opción que quitás queda desactivada para no perder lo ya vendido. Cada opción puede cambiar lo que se descuenta de stock con una lista de insumos: **Suma** agrega uno (jamón y queso a una medialuna salada) y **Quita** saca uno de la receta (el azúcar).
 - **Franjas horarias:** limitan una categoría a ciertos horarios (por ejemplo desayunos hasta las 11). Fuera de horario no se puede agregar.
 
 ### 3.3 Actualizar precios
@@ -273,7 +266,7 @@ Cambia muchos precios de una vez.
 3. **Aplicar o programar** para una fecha. Los pedidos ya abiertos **no cambian**.
 4. Si te arrepentís, usá **Revertir**.
 
-También están las **Promociones** (editar, **Solo socios**, pausar) y la **Lista por terminal** (asignar una lista de precios a una terminal).
+Las **Promociones** (crear, editar, **Solo socios**, pausar) y su **Uso** (cuántas veces se aplicó cada una y cuánto descontó) están en **Precios y pagos**. En los días de una promoción tocás los días que vale; sin ninguno, vale todos. La **Lista por terminal** (asignar una lista de precios a una terminal) está acá.
 
 ### 3.4 Precios y pagos
 
@@ -364,7 +357,7 @@ Fichas de clientes y sus cuentas corrientes.
 3. Guardá. En **Ficha** podés agregar **domicilios**, hacerlo **socio** (puntos y sellos), asignarle una **lista de precios** o marcarlo **mayorista**.
 
 **Tutorial: abrir una cuenta corriente**
-1. Entrá a **Recibos y remitos › Cuentas corrientes** y tocá **Abrir cuenta**.
+1. Entrá a **Recibos y remitos › Cuentas corrientes** y tocá **Abrir cuenta** (a un cliente nuevo también se le puede abrir al crearlo, marcando **¿Crear también una cuenta corriente?**). Lo que se hace sobre una cuenta está en su botón **Acciones**.
 2. Buscá al cliente por nombre o documento.
 3. Definí el **límite** de crédito y el **plazo** de pago.
 4. Desde ahí podés **Bloquear** o **Desbloquear** la cuenta, ver **Pendientes** y **Movimientos**, y emitir el **Estado de cuenta** (se puede **Exportar** o **Enviar por correo**).
@@ -374,12 +367,12 @@ Fichas de clientes y sus cuentas corrientes.
 ### 4.2 Recibos y remitos
 
 **Tutorial: cobrarle a un cliente (recibo)**
-1. En **Cuentas corrientes**, tocá **Cobrar** en el cliente.
+1. En **Cuentas corrientes**, tocá **Acciones › Cobrar** en la cuenta del cliente.
 2. Elegí la forma de pago (podés combinar varias con **Cobrar con varias formas**) e ingresá el importe.
 3. El recibo se **imputa** a las facturas pendientes (podés elegir a cuáles).
 4. Se emite el **Recibo** (**PDF**). Si te equivocaste: **Anular** (con motivo; revierte la caja) o **Desimputar**.
 
-**Remitos:** comprobante de entrega sin factura. **Nuevo remito** (con varios productos) suma deuda al cliente; después, **Remitos por facturar** → **Facturar remitos de un cliente** los junta en una sola factura.
+**Remitos:** comprobante de entrega sin factura. **Nuevo remito** (con varios productos) suma deuda al cliente; después, en **Remitos por facturar** tocás **+ Facturar remitos de un cliente**, elegís el cliente y tildás sus remitos. **Solo vista previa** muestra los importes sin emitir; **Facturar remitos** muestra la vista previa y, si está bien, **Emitir factura**: los junta en una sola.
 
 **Intereses por mora:** **Calcular mora** propone notas de débito; las **Confirmás** o **Descartás**.
 

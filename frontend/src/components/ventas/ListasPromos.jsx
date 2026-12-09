@@ -71,10 +71,15 @@ export function Precios({ lista, onClose, addToast }) {
   )
 }
 
+const DIAS = [['1', 'Lun'], ['2', 'Mar'], ['3', 'Mié'], ['4', 'Jue'], ['5', 'Vie'], ['6', 'Sáb'], ['0', 'Dom']] // el número es el día de la semana del servidor (0 = domingo)
 const TIPOS = [['2x1', '2x1'], ['combo_precio', 'Combo a precio cerrado'], ['cantidad', 'Descuento por cantidad'], ['forma_pago', 'Descuento por forma de pago'], ['horario', 'Descuento por día u horario'], ['categoria', 'Descuento por categoría']]
 
-export function Promocion({ onClose, onGuardado, addToast, confirm }) {
-  const [f, setF] = useState({ nombre: '', tipo: '2x1', items: [], porcentaje: '', precio_cerrado: '', cantidad_minima: 2, forma_pago: '', vigente_desde: '', vigente_hasta: '', dias_semana: '', hora_desde: '', hora_hasta: '', prioridad: 100, acumulable: false })
+// Con `promo` edita esa promoción (el tipo no se cambia); sin ella crea una nueva.
+const desdePromo = (p) => ({ nombre: p.nombre, tipo: p.tipo, items: (p.items ?? []).map(i => i.categoria_id ?? i.producto_id), porcentaje: p.porcentaje ?? '', precio_cerrado: p.precio_cerrado ?? '', cantidad_minima: p.cantidad_minima ?? 2, forma_pago: p.forma_pago ?? '',
+  vigente_desde: p.vigente_desde?.slice(0, 10) ?? '', vigente_hasta: p.vigente_hasta?.slice(0, 10) ?? '', dias_semana: p.dias_semana ?? '', hora_desde: p.hora_desde?.slice(0, 5) ?? '', hora_hasta: p.hora_hasta?.slice(0, 5) ?? '', prioridad: p.prioridad ?? 100, acumulable: !!p.acumulable })
+
+export function Promocion({ promo, onClose, onGuardado, addToast, confirm }) {
+  const [f, setF] = useState(promo ? desdePromo(promo) : { nombre: '', tipo: '2x1', items: [], porcentaje: '', precio_cerrado: '', cantidad_minima: 2, forma_pago: '', vigente_desde: '', vigente_hasta: '', dias_semana: '', hora_desde: '', hora_hasta: '', prioridad: 100, acumulable: false })
   const [opciones, setOpciones] = useState([])
   const [formas, setFormas] = useState([])
   const porCategoria = f.tipo === 'categoria'
@@ -95,24 +100,25 @@ export function Promocion({ onClose, onGuardado, addToast, confirm }) {
       ...(f.tipo === 'forma_pago' && { forma_pago: f.forma_pago }),
       ...Object.fromEntries(['vigente_desde', 'vigente_hasta', 'dias_semana', 'hora_desde', 'hora_hasta'].filter(k => f[k]).map(k => [k, f[k].replace(/\s/g, '')])),
     }
+    const [url, method] = promo ? [`/promociones/${promo.id}`, 'PUT'] : ['/promociones', 'POST']
     try {
       try {
-        await api.llamar('/promociones', { method: 'POST', body })
+        await api.llamar(url, { method, body })
       } catch (err) {
         if (err.codigo !== 'BAJO_COSTO' || !(await confirm('La promoción deja artículos por debajo del costo. ¿Guardarla igual?', { title: 'Bajo costo' }))) throw err
-        await api.llamar('/promociones', { method: 'POST', body: { ...body, confirmar_bajo_costo: true } })
+        await api.llamar(url, { method, body: { ...body, confirmar_bajo_costo: true } })
       }
-      addToast('Promoción creada.')
+      addToast(promo ? 'Promoción actualizada.' : 'Promoción creada.')
       onGuardado()
     } catch (err) { addToast(err.message, 'error') }
   }
   const entrada = (k, t, props = {}) => <Campo etiqueta={t}><input value={f[k]} onChange={set(k)} className="campo w-full" {...props} /></Campo>
 
   return (
-    <Modal titulo="Nueva promoción" onClose={onClose} ancho="max-w-xl">
+    <Modal titulo={promo ? 'Editar promoción' : 'Nueva promoción'} onClose={onClose} ancho="max-w-xl">
       <form onSubmit={guardar} className="space-y-3">
         {entrada('nombre', 'Nombre', { required: true })}
-        <Campo etiqueta="Tipo"><select value={f.tipo} onChange={e => setF({ ...f, tipo: e.target.value, items: [] })} className="campo w-full">{TIPOS.map(([v, t]) => <option key={v} value={v}>{t}</option>)}</select></Campo>
+        <Campo etiqueta="Tipo"><select disabled={!!promo} value={f.tipo} onChange={e => setF({ ...f, tipo: e.target.value, items: [] })} className="campo w-full">{TIPOS.map(([v, t]) => <option key={v} value={v}>{t}</option>)}</select></Campo>
         <fieldset>
           <legend className="text-sm text-stone-600 mb-1">{porCategoria ? 'Categorías' : 'Productos'} alcanzados</legend>
           <div className="max-h-32 overflow-y-auto border border-stone-200 rounded-lg p-2 grid sm:grid-cols-2 gap-1 text-sm">
@@ -129,7 +135,16 @@ export function Promocion({ onClose, onGuardado, addToast, confirm }) {
           {entrada('vigente_hasta', 'Vigente hasta', { type: 'date' })}
           {entrada('hora_desde', 'Desde la hora', { type: 'time' })}
           {entrada('hora_hasta', 'Hasta la hora', { type: 'time' })}
-          {entrada('dias_semana', 'Días (0 dom … 6 sáb)', { placeholder: '1,2,3' })}
+          <div className="col-span-2">
+            <span className="text-sm text-stone-600">Días (ninguno = todos)</span>
+            <div className="flex flex-wrap gap-1 mt-1">
+              {DIAS.map(([n, t]) => {
+                const activo = f.dias_semana.split(',').includes(n)
+                return <button type="button" key={n} aria-pressed={activo} onClick={() => setF(x => ({ ...x, dias_semana: DIAS.map(d => d[0]).filter(d => (d === n ? !activo : x.dias_semana.split(',').includes(d))).join(',') }))}
+                  className={`px-3 py-1 rounded-full text-sm border ${activo ? 'bg-cafe-800 text-white border-cafe-800' : 'bg-white text-stone-600 border-stone-300 hover:border-stone-500'}`}>{t}</button>
+              })}
+            </div>
+          </div>
           {entrada('prioridad', 'Prioridad (menor va primero)', { type: 'number' })}
         </div>
         <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={f.acumulable} onChange={e => setF({ ...f, acumulable: e.target.checked })} /> Se puede sumar a otras promociones</label>

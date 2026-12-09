@@ -32,7 +32,7 @@ const vender = async (metodo = 'efectivo') => {
   const b = (await api('POST', '/api/productos', { token: token(), body: { nombre: `B ${n}`, precio: 50, stock: 10 } })).json;
   const pedido = (await api('POST', '/api/pedidos', { token: token(), body: { mesa_id: mesa.id } })).json;
   await api('POST', `/api/pedidos/${pedido.id}/productos`, { token: token(), body: { productos: [{ producto_id: a.id, cantidad: 2 }, { producto_id: b.id, cantidad: 1 }] } });
-  const r = await api('POST', `/api/mesas/${mesa.id}/cerrar`, { token: token(), headers: { 'X-ID-Solicitud': `venta-${n}-${Math.random().toString(36).slice(2, 8)}` }, body: { metodo_pago: metodo } });
+  const r = await api('POST', `/api/mesas/${mesa.id}/cerrar`, { token: token(), headers: { 'X-ID-Solicitud': `venta-${n}-${Math.random().toString(36).slice(2, 8)}` }, body: { pagos: [{ forma: metodo, importe: 250, ...(/^tarjeta|^qr$/.test(metodo) && { referencia: `CUP-${n}` }) }] } });
   assert.equal(r.status, 200, JSON.stringify(r.json));
   await esperarMensajes(pool);
   return r.json.venta_id_global;

@@ -26,6 +26,17 @@ export default function ModalPedido({ mesa, productos, onClose, onMesaUpdate, ad
   const [mozo, setMozo] = useState('')
   const [listas, setListas] = useState([]) // VEN-LISTAS apagada (o sin permiso): queda vacía y no se ofrece
   useEffect(() => { api.llamar('/listas-precio').then(l => setListas((Array.isArray(l) ? l : []).filter(x => x.activa))).catch(() => {}) }, [])
+  // Precios de cada lista usada por los pedidos abiertos, para que el buscador muestre lo que se va a cobrar.
+  const [preciosLista, setPreciosLista] = useState({})
+  const idsListas = [...new Set(cuentaData.pedidos.map(p => p.lista_precio_id).filter(Boolean))].join(',')
+  useEffect(() => {
+    idsListas.split(',').filter(id => id && !preciosLista[id]).forEach(id => api.llamar(`/listas-precio/${id}/precios`)
+      .then(r => setPreciosLista(a => ({ ...a, [id]: new Map(r.map(x => [x.producto_id, x.precio])) }))).catch(() => {}))
+  }, [idsListas]) // eslint-disable-line react-hooks/exhaustive-deps
+  const productosDe = (pedido) => {
+    const m = preciosLista[pedido.lista_precio_id]
+    return m ? productos.map(p => (m.has(p.id) ? { ...p, precio: m.get(p.id) } : p)) : productos
+  }
   const cambiarLista = async (pedido_id, lista_precio_id) => {
     try { await api.llamar(`/listas-precio/pedidos/${pedido_id}`, { method: 'PUT', body: { lista_precio_id } }); await fetchPedidosActivos(); addToast('Lista cambiada: vale para lo que agregues desde ahora.') }
     catch (err) { addToast(err.message, 'error') }
@@ -318,7 +329,7 @@ export default function ModalPedido({ mesa, productos, onClose, onMesaUpdate, ad
       addToast(
         result.factura.estado === 'aprobada'
           ? `Factura emitida · CAE ${result.factura.cae}`
-          : 'ARCA sigue sin responder. Podés reintentar más tarde desde el historial.',
+          : 'ARCA sigue sin responder. Podés reintentar más tarde desde Facturación.',
         result.factura.estado === 'aprobada' ? 'success' : 'error'
       )
     } catch (err) {
@@ -469,7 +480,7 @@ export default function ModalPedido({ mesa, productos, onClose, onMesaUpdate, ad
                             </label>
                           )}
                           <BuscadorProducto
-                            productos={productos}
+                            productos={productosDe(pedido)}
                             disabled={submitting}
                             onAdd={(producto_id, cantidad, serie, opciones, lote, peso) => handleAddProducto(pedido.id, producto_id, cantidad, serie, opciones, lote, peso)}
                           />

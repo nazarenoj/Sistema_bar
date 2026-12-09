@@ -5,7 +5,7 @@ import Spinner from '../Spinner'
 import BuscadorCliente from './BuscadorCliente'
 import { dinero } from '../../utils/formato'
 
-const ICONOS = { efectivo: '💵', tarjeta_debito: '💳', tarjeta_credito: '💳', transferencia: '🏦', cuenta_corriente: '📒', vale: '🎁' }
+const ICONOS = { efectivo: '💵', tarjeta_debito: '💳', tarjeta_credito: '💳', transferencia: '🏦', qr: '📱', cuenta_corriente: '📒', vale: '🎁' }
 const centavos = (n) => Math.round(Number(n || 0) * 100)
 
 // Datos extra que pide cada forma de pago: referencia, código del vale, con cuánto paga (vuelto) y, en divisa, la cotización.
@@ -90,13 +90,12 @@ export default function CierreCuentaModal({ mesaId, pedidoId, titulo = 'Cerrar c
   const cambiarFila = (i, cambio) => setMixto(m => m.map((p, k) => (k === i ? { ...p, ...cambio } : p)))
   const [facturar, setFacturar] = useState(true)
   const [caea, setCaea] = useState(false)
-  const [noFiscal, setNoFiscal] = useState('')
   const [consultando, setConsultando] = useState(false)
   const completarCuit = async () => {
     setConsultando(true); setError(null)
     try {
       const p = await api.llamar(`/padron/${docNro.trim()}`)
-      if (p.estado && p.estado !== 'ok') return setError('ARCA no devolvió datos: completalos a mano.')
+      if (p.estado && p.estado !== 'ok') return setError(`ARCA no devolvió datos: completalos a mano. ${p.motivo ?? ''}`)
       setReceptorNombre(p.razon_social ?? receptorNombre); setDomicilioReceptor(p.domicilio ?? domicilioReceptor)
       if (p.condicion_iva_receptor_id) setCondicionIvaReceptorId(p.condicion_iva_receptor_id)
     } catch (err) { setError(`${err.message} Completá los datos a mano.`) } finally { setConsultando(false) }
@@ -150,8 +149,8 @@ export default function CierreCuentaModal({ mesaId, pedidoId, titulo = 'Cerrar c
       return
     }
     if (descuento) {
-      if (!(rebaja > 0 && rebaja < base)) return setError('El descuento debe ser mayor que cero y menor que el total.')
-      if (!descuento.motivo.trim()) return setError('Indicá el motivo del descuento.')
+      if (!(rebaja !== 0 && rebaja < base)) return setError('El valor no puede ser cero y un descuento tiene que ser menor que el total. Un valor negativo es un recargo.')
+      if (!descuento.motivo.trim()) return setError('Indicá el motivo del descuento o recargo.')
     }
     if (mixto && falta !== 0) return setError(`La suma de los pagos no coincide con el total ${dinero(total)}.`)
     if (usaCuenta && !cliente && (mixto ?? [pago]).some(p => p.forma === 'cuenta_corriente')) return setError('Para cobrar a cuenta corriente elegí el cliente.')
@@ -166,7 +165,7 @@ export default function CierreCuentaModal({ mesaId, pedidoId, titulo = 'Cerrar c
       ...(descuento && { descuento: { tipo: descuento.tipo, valor: Number(descuento.valor), motivo: descuento.motivo.trim() } }),
       tipo_comprobante: puedeFacturar ? tipoComprobante : null,
       ...(puedeFacturar && caea && { modalidad: 'caea' }),
-      ...(!puedeFacturar && noFiscal && { modalidad: 'no_fiscal', tipo_no_fiscal: noFiscal }),
+      ...(!puedeFacturar && { modalidad: 'no_fiscal' }), // sin factura sale un ticket no fiscal
       doc_tipo: puedeFacturar ? docTipo : null,
       doc_nro: puedeFacturar ? (consumidorFinal ? '0' : docNro.trim()) : null,
       condicion_iva_receptor_id: puedeFacturar ? condicionIvaReceptorId : null,
@@ -193,11 +192,15 @@ export default function CierreCuentaModal({ mesaId, pedidoId, titulo = 'Cerrar c
           </div>
           {previa?.promociones?.length > 0 && <p className="text-xs text-emerald-600 mb-3">Promociones: {previa.promociones.map(p => `${p.nombre} −${dinero(p.importe)}`).join(', ')}</p>}
 
+          {previa?.ajuste_forma_pago && (({ nombre, porcentaje, importe }) => (
+            <p className={`text-xs mb-3 ${importe > 0 ? 'text-amber-700' : 'text-emerald-600'}`}>{importe > 0 ? 'Recargo' : 'Descuento'} por {nombre} ({Math.abs(porcentaje)} %): {importe > 0 ? '+' : '−'}{dinero(Math.abs(importe))}</p>
+          ))(previa.ajuste_forma_pago)}
+
           {puedeDescontar && (
             <div className="mb-4">
               <label className="flex items-center gap-2 text-sm text-stone-700 font-semibold select-none">
                 <input type="checkbox" checked={!!descuento} onChange={e => setDescuento(e.target.checked ? { tipo: 'porcentaje', valor: '', motivo: '' } : null)} />
-                Aplicar descuento
+                Aplicar descuento o recargo
               </label>
               {descuento && (
                 <div className="space-y-2 mt-2">
@@ -206,10 +209,11 @@ export default function CierreCuentaModal({ mesaId, pedidoId, titulo = 'Cerrar c
                       <option value="porcentaje">%</option>
                       <option value="importe">$</option>
                     </select>
-                    <input type="number" min="0" step="0.01" value={descuento.valor} onChange={e => setDescuento({ ...descuento, valor: e.target.value })} placeholder="Valor" aria-label="Valor del descuento" className="campo flex-1" />
+                    <input type="number" step="0.01" value={descuento.valor} onChange={e => setDescuento({ ...descuento, valor: e.target.value })} placeholder="Valor (negativo = recargo)" aria-label="Valor del descuento; negativo es un recargo" className="campo flex-1" />
                   </div>
                   <input value={descuento.motivo} maxLength={255} onChange={e => setDescuento({ ...descuento, motivo: e.target.value })} placeholder="Motivo (obligatorio)" aria-label="Motivo del descuento" className="campo w-full" />
                   {rebaja > 0 && <p className="text-xs text-stone-500">Descuento: −{dinero(rebaja / 100)}</p>}
+                  {rebaja < 0 && <p className="text-xs text-amber-700">Recargo: +{dinero(-rebaja / 100)}</p>}
                 </div>
               )}
             </div>
@@ -249,6 +253,7 @@ export default function CierreCuentaModal({ mesaId, pedidoId, titulo = 'Cerrar c
               </div>
             </div>
           )}
+          {mixto && formas.some(f => Number(f.ajuste_porcentaje)) && <p className="text-xs text-stone-500 mb-2">Al pagar con varias formas no se aplican recargos ni descuentos por forma de pago.</p>}
           <button type="button" disabled={!previa} onClick={() => setMixto(mixto ? null : [{ ...pago, importe: '' }, { forma: 'tarjeta_debito', importe: '' }])}
             className="text-sm underline text-cafe-800 mb-4 disabled:opacity-40">
             {mixto ? 'Pagar con una sola forma' : 'Pagar con varias formas'}
@@ -272,14 +277,8 @@ export default function CierreCuentaModal({ mesaId, pedidoId, titulo = 'Cerrar c
             />
             Emitir factura electrónica (ARCA)
           </label>
-          {facturar ? (
+          {facturar && (
             <label className="flex items-center gap-2 text-sm text-stone-600 mb-4 select-none"><input type="checkbox" checked={caea} onChange={e => setCaea(e.target.checked)} />Sin conexión con ARCA: facturar con CAEA</label>
-          ) : (
-            <label className="block text-sm text-stone-600 mb-4">Comprobante no fiscal
-              <select value={noFiscal} onChange={e => setNoFiscal(e.target.value)} className="campo w-full mt-1">
-                <option value="">Ninguno en particular</option><option value="ticket">Ticket</option><option value="presupuesto">Presupuesto</option><option value="remito">Remito</option>
-              </select>
-            </label>
           )}
 
           {facturar && (
@@ -288,7 +287,7 @@ export default function CierreCuentaModal({ mesaId, pedidoId, titulo = 'Cerrar c
             ) : !config ? (
               <p className="text-amber-600 text-xs mb-5 bg-amber-50 rounded-lg px-3 py-2">
                 No se pudo cargar la configuración de facturación. Desmarcá "Emitir factura" para
-                cerrar la cuenta igual, sin comprobante fiscal, o reintentá más tarde desde el historial.
+                cerrar la cuenta igual, sin comprobante fiscal, o reintentá más tarde desde Facturación.
               </p>
             ) : (
               <>

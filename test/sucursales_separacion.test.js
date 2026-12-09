@@ -1194,7 +1194,7 @@ test('pedidos y cocina: pedidos, comandas, sectores y operaciones móviles de ot
   assert.deepEqual(intacto, { estado: 'activo', sucursal_id: 2, items: 1, comanda: 'emitida', impresa_at: null, avance: 'pendiente' });
 
   await pool.query("UPDATE pedidos SET estado = 'finalizado', fecha_cierre = NOW(), total = 987654 WHERE id = ?", [pedido.id]);
-  for (const ruta of ['/api/pedidos/historial', `/api/pedidos/estadisticas?tipo=dia&fecha=${hoy}`, '/api/pedidos/reporte?formato=json']) {
+  for (const ruta of ['/api/pedidos/historial', '/api/pedidos/reporte?formato=json']) {
     assert.doesNotMatch(JSON.stringify(await bien(en1('GET', ruta))), /987654/, ruta);
     assert.match(JSON.stringify(await bien(en2('GET', ruta))), /987654/, ruta);
   }
@@ -1229,6 +1229,9 @@ test('ventas: el registro, los totales, las devoluciones y las comisiones son de
   for (const ruta of informes) assert.doesNotMatch(JSON.stringify(await bien(en1('GET', ruta))), /76543|MARCA2 torta|SUC02-/, ruta);
   assert.deepEqual(await bien(en1('GET', '/api/ventas/por-moneda')), []);
   assert.match(JSON.stringify(await bien(en2('GET', '/api/ventas'))), /76543/);
+  const grafico = `/api/pedidos/estadisticas?tipo=dia&fecha=${hoy}`;
+  assert.doesNotMatch(JSON.stringify(await bien(en1('GET', grafico))), /76543|153086/, grafico);
+  assert.match(JSON.stringify(await bien(en2('GET', grafico))), /"total_periodo":153086/, grafico); // las dos ventas de la sucursal 2
   assert.match(JSON.stringify(await bien(en2('GET', '/api/comisiones/liquidaciones'))), /SUC02-/);
   assert.equal((await en1('POST', '/api/comisiones/liquidaciones', { tipo: 'semanal', desde: hoy, hasta: hoy })).status, 409, 'la sucursal 1 no liquida ventas de la 2');
 
@@ -1875,7 +1878,7 @@ test('financiero: cajas, turnos, destinos y gastos de cada sucursal; bancos, che
   const prod = await bien(en2('POST', '/api/productos', { nombre: 'MARCA2 combo', precio: 800 }), 201);
   const pedido = await bien(en2('POST', '/api/pedidos', { mesa_id: mesa.id }), 201);
   await bien(en2('POST', `/api/pedidos/${pedido.id}/productos`, { productos: [{ producto_id: prod.id, cantidad: 1 }] }), 201);
-  await bien(en2('POST', `/api/mesas/${mesa.id}/cerrar`, { metodo_pago: 'tarjeta_debito', modalidad: 'no_fiscal' }, clave()));
+  await bien(en2('POST', `/api/mesas/${mesa.id}/cerrar`, { pagos: [{ forma: 'tarjeta_debito', importe: 800, referencia: 'CUP-S2' }], modalidad: 'no_fiscal' }, clave()));
   await esperarMensajes(pool);
   assert.match(JSON.stringify(await bien(en3('GET', '/api/financiero/acreditaciones'))), /800/, 'la tarjeta es de la empresa');
   assert.deepEqual((await bien(en1('GET', '/api/financiero/acreditaciones'))).acreditaciones, []);

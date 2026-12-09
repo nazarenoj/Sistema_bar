@@ -1,3 +1,4 @@
+import { negocio } from '../../utils/negocio'
 import { useState } from 'react'
 import Menu, { TITULOS } from './Menu'
 import Contencion from './Contencion'
@@ -68,7 +69,7 @@ export default function Layout({ vista, setVista, usuario, enLinea, nuevasNotif,
             <div className="bg-white border border-stone-200 rounded-2xl shadow-sm p-3 sm:p-5 overflow-x-auto"><Contencion key={vista}>{children}</Contencion></div>
           </div>
           <footer className="px-3 sm:px-5 py-3 text-xs text-stone-500 border-t border-stone-200 flex justify-between">
-            <span>Sistema Chepola</span>
+            <span>{negocio}</span>
             <span>Versión {__APP_VERSION__}</span>
           </footer>
         </main>

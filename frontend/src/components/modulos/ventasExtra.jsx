@@ -3,6 +3,9 @@ import Modulo from '../layout/Modulo'
 
 const hoy = () => new Date().toISOString().slice(0, 10)
 const PRODUCTOS = { ruta: '/productos', valor: 'id', texto: 'nombre' }
+const INSUMOS = { ruta: '/insumos', valor: 'id', texto: 'nombre' }
+const opcionesDe = (v) => (v.opciones ?? []).filter(o => o.nombre?.trim())
+const insumosDe = (o) => (o.insumos ?? []).filter(l => l.insumo_id) // los renglones vacíos no cuentan
 const MESAS = { ruta: '/mesas/todas', valor: 'id', texto: (m) => `${m.salon} · mesa ${m.numero_mesa}` }
 
 export const Reservas = (p) => (
@@ -150,21 +153,6 @@ export const Precios = (p) => (
         { titulo: 'Revertir', estilo: 'rojo', permiso: 'ventas.precios.actualizar', ruta: (f) => `/precios/actualizaciones/${f.id_global}/revertir`, mostrar: (f) => f.estado === 'aplicada', campos: [{ k: 'motivo', etiqueta: 'Motivo', requerido: true }] },
         { titulo: 'Cancelar', estilo: 'rojo', permiso: 'ventas.precios.actualizar', ruta: (f) => `/precios/actualizaciones/${f.id_global}/cancelar`, mostrar: (f) => f.estado === 'programada', confirmar: '¿Cancelar la actualización programada?', body: () => ({}) },
       ] },
-    { id: 'promos', titulo: 'Promociones: editar', ruta: '/promociones', permiso: 'ventas.catalogo.ver', ocultar: ['items'],
-      acciones: [
-        { titulo: 'Editar', permiso: 'ventas.promociones.gestionar', metodo: 'PUT', ruta: (f) => `/promociones/${f.id}`, detalle: (f) => `/promociones/${f.id}`,
-          campos: [{ k: 'nombre', etiqueta: 'Nombre', requerido: true }, { k: 'porcentaje', etiqueta: 'Porcentaje', tipo: 'number' }, { k: 'precio_cerrado', etiqueta: 'Precio del combo', tipo: 'number' }, { k: 'cantidad_minima', etiqueta: 'Cantidad mínima', tipo: 'entero' },
-            { k: 'prioridad', etiqueta: 'Prioridad', tipo: 'entero' }, { k: 'vigente_desde', etiqueta: 'Desde', tipo: 'date' }, { k: 'vigente_hasta', etiqueta: 'Hasta', tipo: 'date' }, { k: 'dias_semana', etiqueta: 'Días (1,2,…7)' }, { k: 'hora_desde', etiqueta: 'Hora desde', tipo: 'time' }, { k: 'hora_hasta', etiqueta: 'Hora hasta', tipo: 'time' }, { k: 'acumulable', etiqueta: 'Acumulable', tipo: 'checkbox' }],
-          inicial: (f, d) => ({ ...Object.fromEntries(['nombre', 'porcentaje', 'precio_cerrado', 'cantidad_minima', 'prioridad', 'dias_semana'].map(k => [k, d[k] ?? ''])), vigente_desde: d.vigente_desde?.slice(0, 10) ?? '', vigente_hasta: d.vigente_hasta?.slice(0, 10) ?? '', hora_desde: d.hora_desde?.slice(0, 5) ?? '', hora_hasta: d.hora_hasta?.slice(0, 5) ?? '', acumulable: !!d.acumulable, tipo: d.tipo, forma_pago: d.forma_pago, items: d.items }),
-          body: (f, v) => ({ nombre: v.nombre, tipo: v.tipo, acumulable: !!v.acumulable, prioridad: Number(v.prioridad || 100),
-            items: (v.items ?? []).map(i => (i.categoria_id ? { categoria_id: i.categoria_id } : { producto_id: i.producto_id })),
-            ...(v.forma_pago && { forma_pago: v.forma_pago }),
-            ...Object.fromEntries(['porcentaje', 'precio_cerrado', 'cantidad_minima'].filter(k => v[k] !== '' && v[k] !== null).map(k => [k, Number(v[k])])),
-            ...Object.fromEntries(['vigente_desde', 'vigente_hasta', 'dias_semana', 'hora_desde', 'hora_hasta'].filter(k => v[k]).map(k => [k, v[k]])) }) },
-        { titulo: 'Solo socios', permiso: 'ventas.promociones.gestionar', metodo: 'PUT', ruta: (f) => `/promociones/${f.id}/solo-socios`, mostrar: (f) => !f.solo_socios, body: () => ({ solo_socios: true }) },
-        { titulo: 'Para todos', permiso: 'ventas.promociones.gestionar', metodo: 'PUT', ruta: (f) => `/promociones/${f.id}/solo-socios`, mostrar: (f) => !!f.solo_socios, body: () => ({ solo_socios: false }) },
-      ] },
-    { id: 'uso', titulo: 'Uso de promociones', ruta: '/promociones/informe', permiso: 'ventas.catalogo.ver', filtros: [{ k: 'desde', etiqueta: 'Desde', tipo: 'date' }, { k: 'hasta', etiqueta: 'Hasta', tipo: 'date' }] },
     { id: 'terminales', titulo: 'Lista por terminal', ruta: '/terminales', permiso: 'usuarios.gestionar', ocultar: ['id_global'],
       acciones: [{ titulo: 'Asignar lista', permiso: 'ventas.catalogo.editar', metodo: 'PUT', ruta: (f) => `/listas-precio/terminales/${f.id}`,
         campos: [{ k: 'lista_precio_id', etiqueta: 'Lista (vacío = la general)', tipo: 'select', fuente: { ruta: '/listas-precio', valor: 'id', texto: 'nombre' } }],
@@ -172,26 +160,68 @@ export const Precios = (p) => (
   ]} />
 )
 
+// Grupo de opciones (alta y edición): la elección, las opciones y lo que cada una suma o quita de los insumos (Stock RF31).
+const CAMPOS_GRUPO = [
+  { k: 'nombre', etiqueta: 'Nombre del grupo (por ejemplo, Tipo de leche)', requerido: true },
+  { k: 'producto_id', etiqueta: 'Producto', tipo: 'select', fuente: PRODUCTOS },
+  { k: 'categoria_id', etiqueta: 'o toda una categoría', tipo: 'select', fuente: { ruta: '/categorias', valor: 'id', texto: 'nombre' } },
+  { k: 'eleccion', etiqueta: 'Cómo se elige', tipo: 'select', requerido: true, defecto: 'una_obligatoria', opciones: [['una_obligatoria', 'Una, obligatoria'], ['una_opcional', 'Una, opcional'], ['varias', 'Varias, opcionales']] },
+  { k: 'opciones', etiqueta: 'Opciones', tipo: 'filas', requerido: true, columnas: [
+    { k: 'nombre', etiqueta: 'Opción' }, { k: 'ajuste_precio', etiqueta: 'Recargo $', tipo: 'number' },
+    { k: 'insumos', etiqueta: 'Insumos que cambia esta opción', tipo: 'filas', ayuda: 'Sobre lo que ya descuenta la receta: «Suma» agrega un insumo (jamón) y «Quita» saca uno de la receta (azúcar). Dejalo vacío si no cambia nada.', columnas: [
+      { k: 'accion', etiqueta: 'Qué hace', tipo: 'select', opciones: [['agregar', 'Suma'], ['quitar', 'Quita']] },
+      { k: 'insumo_id', etiqueta: 'Insumo', tipo: 'select', fuente: INSUMOS }, { k: 'cantidad', etiqueta: 'Cantidad', tipo: 'number' }] }] },
+]
+const aLineasInsumo = (l) => [ // lo guardado en Stock (sustituir, agregar, quitar) como renglones de «suma» y «quita»
+  ...(l.accion !== 'agregar' ? [{ accion: 'quitar', insumo_id: l.insumo_original_id, cantidad: Number(l.cantidad_original) }] : []),
+  ...(l.accion !== 'quitar' ? [{ accion: 'agregar', insumo_id: l.insumo_id, cantidad: Number(l.cantidad) }] : []),
+]
+// shortcut: un mínimo mayor a 1 o un máximo mayor a 1 en un grupo obligatorio (solo se cargan por API) vuelven a 1 al editar; ampliar «Cómo se elige» si hace falta.
+const cuerpoGrupo = (v, previo) => {
+  if (!v.producto_id && !v.categoria_id) throw new Error('Elegí un producto o una categoría.')
+  for (const o of opcionesDe(v)) for (const l of insumosDe(o)) if (!(Number(l.cantidad) > 0)) throw new Error(`Falta la cantidad de un insumo de la opción «${o.nombre}».`)
+  return {
+    nombre: v.nombre, obligatorio: v.eleccion === 'una_obligatoria', maximo: v.eleccion === 'varias' ? (previo?.maximo > 1 ? previo.maximo : null) : 1,
+    aplica_a: previo?.aplica_a?.length > 1 ? previo.aplica_a : [v.categoria_id ? { categoria_id: Number(v.categoria_id) } : { producto_id: Number(v.producto_id) }], // varios alcances solo vienen por API: se conservan
+    opciones: opcionesDe(v).map(o => ({ ...(o.id && { id: o.id }), nombre: o.nombre.trim(), ajuste_precio: Number(o.ajuste_precio) || 0 })),
+  }
+}
+const guardarInsumos = async (g, v) => {
+  try {
+    const activas = g.opciones.filter(o => o.activo) // las quitadas del formulario quedan desactivadas y no cuentan
+    for (const [i, o] of opcionesDe(v).entries()) {
+      if (o.sin_lectura) continue // no se pudieron leer sus insumos: no se pisan
+      const lineas = insumosDe(o).map(l => (l.accion === 'quitar'
+        ? { accion: 'quitar', insumo_original_id: Number(l.insumo_id), cantidad_original: Number(l.cantidad) }
+        : { accion: 'agregar', insumo_id: Number(l.insumo_id), cantidad: Number(l.cantidad) }))
+      if (lineas.length || o.id) await api.llamar(`/venta-stock/modificadores/${activas[i].id}`, { method: 'PUT', body: { lineas } })
+    }
+  } catch (err) { throw new Error(`El grupo se guardó, pero no los insumos de sus opciones (${err.message}). Cargalos en Configuración de stock › Sustitutos.`) }
+}
+const EDITAR_GRUPO = {
+  titulo: 'Editar', metodo: 'PUT', permiso: 'ventas.catalogo.editar', mensaje: 'Grupo actualizado.', ruta: (f) => `/modificadores/${f.id}`, campos: CAMPOS_GRUPO,
+  // Los insumos de cada opción están en Stock: si no se pueden leer, la opción queda marcada y no se pisan.
+  cargar: (f) => Promise.all(f.opciones.filter(o => o.activo).map(o => api.llamar(`/venta-stock/modificadores/${o.id}`)
+    .then(lineas => ({ id: o.id, nombre: o.nombre, ajuste_precio: o.ajuste_precio, insumos: lineas.flatMap(aLineasInsumo) }))
+    .catch(() => ({ id: o.id, nombre: o.nombre, ajuste_precio: o.ajuste_precio, insumos: [], sin_lectura: true })))),
+  inicial: (f, opciones) => ({
+    nombre: f.nombre, producto_id: f.aplica_a?.[0]?.producto_id ?? '', categoria_id: f.aplica_a?.[0]?.categoria_id ?? '',
+    eleccion: f.obligatorio ? 'una_obligatoria' : f.maximo === 1 ? 'una_opcional' : 'varias', opciones,
+  }),
+  body: (f, v) => cuerpoGrupo(v, f), despues: guardarInsumos,
+}
+
 export const Carta = (p) => (
   <Modulo {...p} tabs={[
     {
       id: 'modificadores', titulo: 'Modificadores', ruta: '/modificadores', ver: { titulo: 'Modificador', ruta: (f) => `/modificadores/${f.id}` },
       crear: {
         titulo: 'Nuevo grupo de opciones', ruta: '/modificadores', permiso: 'ventas.catalogo.editar', mensaje: 'Grupo creado.',
-        campos: [
-          { k: 'nombre', etiqueta: 'Nombre del grupo', requerido: true },
-          { k: 'producto_id', etiqueta: 'Producto (o elegí categoría)', tipo: 'select', fuente: PRODUCTOS },
-          { k: 'categoria_id', etiqueta: 'Categoría', tipo: 'select', fuente: { ruta: '/categorias', valor: 'id', texto: 'nombre' } },
-          { k: 'obligatorio', etiqueta: 'Es obligatorio elegir', tipo: 'checkbox' },
-          { k: 'maximo', etiqueta: 'Máximo de opciones', tipo: 'entero', ayuda: 'Vacío = sin límite' },
-          { k: 'opciones', etiqueta: 'Opciones, una por línea', tipo: 'textarea', requerido: true, ayuda: 'Nombre; recargo. Ejemplo: Leche de almendra; 300' },
-        ],
-        armar: (v) => ({
-          nombre: v.nombre, obligatorio: !!v.obligatorio, maximo: v.maximo ? parseInt(v.maximo, 10) : null, aplica_a: [v.categoria_id ? { categoria_id: Number(v.categoria_id) } : { producto_id: Number(v.producto_id) }],
-          opciones: String(v.opciones).split('\n').map(l => l.trim()).filter(Boolean).map(l => { const [nombre, ajuste] = l.split(';'); return { nombre: nombre.trim(), ajuste_precio: Number(String(ajuste ?? '0').trim().replace(',', '.')) || 0 } }),
-        }),
+        campos: CAMPOS_GRUPO,
+        armar: (v) => cuerpoGrupo(v),
+        despues: guardarInsumos,
       },
-      acciones: [{ titulo: 'Activar / desactivar', ruta: (f) => `/modificadores/${f.id}/activo`, metodo: 'PUT', body: (f) => ({ activo: !f.activo }), permiso: 'ventas.catalogo.editar', mensaje: 'Modificador actualizado.' }],
+      acciones: [EDITAR_GRUPO, { titulo: 'Activar / desactivar', ruta: (f) => `/modificadores/${f.id}/activo`, metodo: 'PUT', body: (f) => ({ activo: !f.activo }), permiso: 'ventas.catalogo.editar', mensaje: 'Modificador actualizado.' }],
     },
     { id: 'franjas', titulo: 'Franjas horarias', ruta: '/franjas',
       crear: {

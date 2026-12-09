@@ -35,7 +35,7 @@ test('cobrar una silla registra su venta y su pago; el resto de la mesa se cobra
   const r = await cobrarSilla(sillas[0]);
   assert.equal(r.status, 200, JSON.stringify(r.json));
   assert.deepEqual([r.json.total, r.json.ticket_pendiente], [100, false]);
-  assert.equal((await cobrarSilla(sillas[1], { metodo_pago: 'tarjeta_debito' })).status, 200);
+  assert.equal((await cobrarSilla(sillas[1], { pagos: [{ forma: 'tarjeta_debito', importe: 200, referencia: 'CUP-1' }] })).status, 200);
   assert.equal((await cobrarMesa(mesa)).status, 200);
   await esperarMensajes(pool);
   assert.deepEqual((await ventas(mesa.id)).map((v) => [Number(v.total), Number(v.pagado)]), [[100, 100], [200, 200], [300, 300]]);
@@ -57,6 +57,21 @@ test('descuento manual: baja el total, se reparte sin perder centavos y queda re
   assert.deepEqual([r.json.total, r.json.descuento], [199.99, 100.01]);
   const [d] = (await pool.query('SELECT * FROM descuentos_manuales WHERE venta_id_global = ?', [r.json.venta_id_global]))[0];
   assert.deepEqual([Number(d.importe), d.motivo], [100.01, 'demora']);
+});
+
+test('recargo manual: un descuento negativo sube el total, queda registrado como recargo', async () => {
+  const { mesa } = await mesaCon(1, 2);
+  assert.equal((await cobrarMesa(mesa, { metodo_pago: 'efectivo', descuento: { tipo: 'importe', valor: 0, motivo: 'x' } })).status, 400); // cero no es nada
+  assert.equal((await cobrarMesa(mesa, { metodo_pago: 'efectivo', descuento: { tipo: 'porcentaje', valor: -101, motivo: 'x' } })).status, 400); // hasta −100 %
+  assert.equal((await cobrarMesa(mesa, { metodo_pago: 'efectivo', descuento: { tipo: 'importe', valor: -10 } })).status, 400); // sin motivo
+  const r = await cobrarMesa(mesa, { metodo_pago: 'efectivo', descuento: { tipo: 'porcentaje', valor: -10, motivo: 'servicio de mesa' } });
+  assert.equal(r.status, 200, JSON.stringify(r.json));
+  assert.deepEqual([r.json.total, r.json.recargo, r.json.descuento], [330, 30, undefined]); // 10 % sobre $300
+  const [d] = (await pool.query('SELECT * FROM descuentos_manuales WHERE venta_id_global = ?', [r.json.venta_id_global]))[0];
+  assert.deepEqual([Number(d.valor), Number(d.importe), d.motivo], [-10, -30, 'servicio de mesa']);
+  const [[v]] = await pool.query('SELECT total, detalle FROM ventas WHERE id_global = ?', [r.json.venta_id_global]);
+  assert.equal(Number(v.total), 330);
+  assert.equal(JSON.parse(v.detalle).reduce((a, l) => a + (l.importe_descuento ?? 0), 0), -30); // el recargo queda en las líneas
 });
 
 test('descuento manual sin el permiso: rechazado y la cuenta sigue abierta', async () => {

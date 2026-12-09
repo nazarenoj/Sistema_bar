@@ -133,6 +133,8 @@ test('Ventas.EX19: sin respuesta, inexistente o servicio caído informa el motiv
   assert.equal((await respuesta(async () => { throw Object.assign(new Error('x'), { code: 'ECONNRESET' }); })).json.estado, 'sin_conexion');
   assert.equal((await respuesta(async () => { throw new Error('Internal error'); })).json.estado, 'servicio_no_disponible');
   assert.equal((await respuesta(async () => ({}))).json.estado, 'no_encontrado'); // respuesta vacía
+  const sc = (await respuesta(async () => ({ errorConstancia: { apellido: 'PEREZ', nombre: 'JUAN', error: ['El domicilio fiscal no está constituido.'] } }))).json;
+  assert.deepEqual([sc.estado, sc.motivo, sc.razon_social], ['sin_constancia', 'El domicilio fiscal no está constituido.', 'PEREZ JUAN']);
   // Pasados los segundos configurados, deja de esperar.
   await pool.query("INSERT INTO parametros (clave, valor) VALUES ('padron_timeout_seg', '0.05') ON DUPLICATE KEY UPDATE valor = '0.05'");
   require('../src/models/parametroModel').invalidar();

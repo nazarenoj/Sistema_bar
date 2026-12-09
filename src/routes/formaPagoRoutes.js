@@ -16,6 +16,8 @@ const validar = (b) => {
   return null;
 };
 const flag = (v) => (v ? 1 : 0);
+// Positivo recarga y negativo descuenta; un descuento del 100 % dejaría la venta en cero.
+const validarAjuste = (v) => (v === undefined || (typeof v === 'number' && v > -100 && v <= 100) ? null : '"ajuste_porcentaje" es un número mayor que -100 y hasta 100 (negativo es descuento).');
 
 // Una forma en divisa se ofrece solo con VEN-DIVISA y una cotización dentro de la antigüedad permitida; si no, queda deshabilitada y se
 // ofrece cobrar en pesos (Ventas EX32). El resto de las formas no cambia.
@@ -59,7 +61,7 @@ const validarMoneda = async (moneda) => {
 };
 
 router.post('/', requierePermiso('ventas.catalogo.editar'), async (req, res, next) => {
-  const error = validar(req.body);
+  const error = validar(req.body) ?? validarAjuste(req.body.ajuste_porcentaje);
   if (error) return res.status(400).json({ error });
   const b = req.body;
   const errMoneda = await validarMoneda(b.moneda);
@@ -68,8 +70,8 @@ router.post('/', requierePermiso('ventas.catalogo.editar'), async (req, res, nex
   if (activa) { const e = await sinDestino(b.codigo, b.moneda); if (e) return res.status(409).json({ error: e, codigo: 'SIN_DESTINO_EN_MONEDA' }); }
   try {
     const [r] = await pool.query(
-      'INSERT INTO formas_pago (codigo, nombre, requiere_referencia, admite_vuelto, orden, moneda, activa) VALUES (?, ?, ?, ?, ?, ?, ?)',
-      [b.codigo, b.nombre.trim(), flag(b.requiere_referencia), flag(b.admite_vuelto), Number.isInteger(b.orden) ? b.orden : 0, b.moneda ?? 'ARS', activa]);
+      'INSERT INTO formas_pago (codigo, nombre, requiere_referencia, admite_vuelto, orden, moneda, activa, ajuste_porcentaje) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+      [b.codigo, b.nombre.trim(), flag(b.requiere_referencia), flag(b.admite_vuelto), Number.isInteger(b.orden) ? b.orden : 0, b.moneda ?? 'ARS', activa, b.ajuste_porcentaje ?? 0]);
     res.status(201).json((await pool.query(FORMA, [r.insertId]))[0][0]);
   } catch (err) {
     if (err.code === 'ER_DUP_ENTRY') return res.status(409).json({ error: 'Ya existe una forma de pago con ese código.' });
@@ -81,6 +83,8 @@ router.post('/', requierePermiso('ventas.catalogo.editar'), async (req, res, nex
 router.put('/:id', requierePermiso('ventas.catalogo.editar'), async (req, res, next) => {
   const b = req.body;
   if (typeof b.nombre !== 'string' || !b.nombre.trim()) return res.status(400).json({ error: 'El campo "nombre" es obligatorio.' });
+  const errAjuste = validarAjuste(b.ajuste_porcentaje);
+  if (errAjuste) return res.status(400).json({ error: errAjuste });
   try {
     const [[actual]] = await pool.query(FORMA, [req.params.id]);
     // La moneda no cambia una vez que la forma tiene cobros: las ventas ya cobradas guardan su moneda y su cotización.
@@ -94,8 +98,8 @@ router.put('/:id', requierePermiso('ventas.catalogo.editar'), async (req, res, n
     const monedaNueva = b.moneda ?? actual?.moneda ?? 'ARS';
     if (actual && activaNueva) { const e = await sinDestino(actual.codigo, monedaNueva); if (e) return res.status(409).json({ error: e, codigo: 'SIN_DESTINO_EN_MONEDA' }); }
     const [r] = await pool.query(
-      'UPDATE formas_pago SET nombre = ?, activa = ?, requiere_referencia = ?, admite_vuelto = ?, orden = ?, moneda = ? WHERE id = ?',
-      [b.nombre.trim(), b.activa === false || b.activa === 0 ? 0 : 1, flag(b.requiere_referencia), flag(b.admite_vuelto), Number.isInteger(b.orden) ? b.orden : 0, b.moneda ?? actual?.moneda ?? 'ARS', req.params.id]);
+      'UPDATE formas_pago SET nombre = ?, activa = ?, requiere_referencia = ?, admite_vuelto = ?, orden = ?, moneda = ?, ajuste_porcentaje = ? WHERE id = ?',
+      [b.nombre.trim(), b.activa === false || b.activa === 0 ? 0 : 1, flag(b.requiere_referencia), flag(b.admite_vuelto), Number.isInteger(b.orden) ? b.orden : 0, b.moneda ?? actual?.moneda ?? 'ARS', b.ajuste_porcentaje ?? actual?.ajuste_porcentaje ?? 0, req.params.id]);
     if (!r.affectedRows) return res.status(404).json({ error: 'Forma de pago no encontrada.' });
     res.json((await pool.query(FORMA, [req.params.id]))[0][0]);
   } catch (err) { next(err); }

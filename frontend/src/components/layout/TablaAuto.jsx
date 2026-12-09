@@ -36,5 +36,5 @@ export default function TablaAuto({ filas, titulos = {}, ocultar = [], formato =
     render: formato[k] ?? (f => mostrar(f[k], k)),
     align: typeof filas[0][k] === 'number' ? 'right' : undefined,
   }))
-  return <DataTable filas={filas.map((f, i) => ({ id: f.id ?? i, ...f }))} columnas={columnas} vacio={vacio} acciones={acciones} />
+  return <DataTable filas={filas} columnas={columnas} vacio={vacio} acciones={acciones} />
 }

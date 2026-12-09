@@ -6,6 +6,8 @@ import Modal, { Campo, Tarjeta } from '../layout/Modal'
 import Spinner from '../Spinner'
 import AvisoVentas, { veTodasLasVentas } from './AvisoVentas'
 import FiltrosVentas from './FiltrosVentas'
+import GraficosVentas from './GraficosVentas'
+import ReporteVentasModal from './ReporteVentasModal'
 import RemitosPendientes from './RemitosPendientes'
 import FormaReintegro, { reintegroDe } from './FormaReintegro'
 import ConfirmDialog from '../ConfirmDialog'
@@ -27,6 +29,9 @@ export default function RegistroVentas({ addToast, usuario }) {
   const [detalle, setDetalle] = useState(null)
   const [devolucion, setDevolucion] = useState(null) // { motivo, reingreso } mientras se completa el formulario
   const [devoluciones, setDevoluciones] = useState([])
+  const [graficos, setGraficos] = useState(false)
+  const [reporteFacturadas, setReporteFacturadas] = useState(false)
+  const [conItems, setConItems] = useState(true)
 
   const cargar = useCallback(async () => {
     setCargando(true)
@@ -41,7 +46,7 @@ export default function RegistroVentas({ addToast, usuario }) {
   const buscar = (e) => { e.preventDefault(); setPagina(1); setAplicados(filtros) }
   const limpiar = () => { setFiltros(FILTROS_VACIOS); setPagina(1); setAplicados(FILTROS_VACIOS) }
   const exportar = async (formato) => {
-    try { await descargarArchivo(`/api/ventas/exportar${api.qs({ ...aplicados, formato })}`, `registro-ventas.${formato}`) }
+    try { await descargarArchivo(`/api/ventas/exportar${api.qs({ ...aplicados, formato, items: conItems ? '1' : '' })}`, `registro-ventas.${formato}`) }
     catch (err) { addToast(err.message, 'error') }
   }
   const { confirm, confirmState, resolveConfirm } = useConfirm()
@@ -103,6 +108,11 @@ export default function RegistroVentas({ addToast, usuario }) {
   return (
     <div>
       <AvisoVentas />
+      <div className="flex flex-wrap gap-2 mb-4">
+        <button type="button" onClick={() => setGraficos(g => !g)} aria-pressed={graficos} className="btn btn-azul">📈 Gráficos de ventas</button>
+        {api.can(usuario, 'ventas.historial.exportar') && <button type="button" onClick={() => setReporteFacturadas(true)} className="btn btn-azul">📊 Reporte de ventas facturadas</button>}
+      </div>
+      {graficos && <GraficosVentas addToast={addToast} />}
       {usuario?.sucursales?.length > 1 && (
         <form onSubmit={buscarOtra} className="flex gap-2 items-end mb-3">
           <Campo etiqueta="Venta de otra sucursal (para devolverla acá): ID de la venta"><input value={otraVenta} onChange={e => setOtraVenta(e.target.value)} placeholder="Por ejemplo SUC02-01J…" className="campo w-72" /></Campo>
@@ -140,6 +150,7 @@ export default function RegistroVentas({ addToast, usuario }) {
 
       <div className="flex gap-2 mb-3">
         {['csv', 'xlsx', 'pdf'].map(f => <button key={f} onClick={() => exportar(f)} className="btn bg-marca-600 hover:bg-marca-700 btn-chico uppercase">{f}</button>)}
+        <label className="flex items-center gap-1.5 text-sm ml-2"><input type="checkbox" checked={conItems} onChange={e => setConItems(e.target.checked)} />Incluir detalle de ítems</label>
       </div>
 
       {cargando && !datos ? <div className="flex justify-center py-16"><Spinner size="lg" /></div> : (
@@ -168,6 +179,10 @@ export default function RegistroVentas({ addToast, usuario }) {
               {detalle.pendiente_de_costo && <span className="etiqueta bg-amber-500">Costo pendiente</span>}
               <span className="text-stone-500">{detalle.id_global}</span>
             </div>
+            <div className="flex flex-wrap gap-x-6 gap-y-1 text-stone-600">
+              <p>Apertura de mesa: <strong>{fecha(detalle.apertura_mesa)}</strong></p>
+              <p>Cierre de mesa: <strong>{detalle.cierre_mesa ? fecha(detalle.cierre_mesa) : 'sigue abierta'}</strong></p>
+            </div>
             <div className="flex flex-wrap gap-2">
               <button type="button" onClick={() => reimprimir('ticket')} className="btn btn-azul btn-chico">Reimprimir ticket</button>
               <button type="button" onClick={() => reimprimir('a4')} className="btn btn-azul btn-chico">Reimprimir A4</button>
@@ -178,7 +193,7 @@ export default function RegistroVentas({ addToast, usuario }) {
               <tbody>
                 {detalle.detalle.map((l, i) => (
                   <tr key={i} className="border-b border-stone-100">
-                    <td className="py-1">{l.nombre}{l.serie && <span className="text-xs text-stone-500"> · serie {l.serie}</span>}{l.importe_descuento > 0 && <span className="block text-xs text-emerald-600">Descuento −{dinero(l.importe_descuento)}</span>}</td>
+                    <td className="py-1">{l.nombre}{l.serie && <span className="text-xs text-stone-500"> · serie {l.serie}</span>}{l.importe_descuento > 0 && <span className="block text-xs text-emerald-600">Descuento −{dinero(l.importe_descuento)}</span>}{l.importe_descuento < 0 && <span className="block text-xs text-amber-700">Recargo +{dinero(-l.importe_descuento)}</span>}</td>
                     <td className="text-right">{l.cantidad}</td>
                     <td className="text-right">{dinero(l.precio_unitario)}</td>
                     <td className="text-right">{dinero(l.cantidad * l.precio_unitario - (l.importe_descuento ?? 0))}</td>
@@ -220,6 +235,7 @@ export default function RegistroVentas({ addToast, usuario }) {
           </div>
         </Modal>
       )}
+      {reporteFacturadas && <ReporteVentasModal addToast={addToast} onClose={() => setReporteFacturadas(false)} />}
       <ConfirmDialog state={confirmState} onResolve={resolveConfirm} />
     </div>
   )

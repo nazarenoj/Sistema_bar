@@ -1,5 +1,7 @@
 import Modulo, { limpiar } from '../layout/Modulo'
 import { qs } from '../../api'
+import FacturarRemitos from './FacturarRemitos'
+import { MONEDAS_TODAS } from './monedas'
 
 const PRODUCTOS = { ruta: '/productos', valor: 'id', texto: 'nombre' }
 const MOTIVOS_NOTA = [['intereses_mora', 'Intereses por mora'], ['diferencia_cambio', 'Diferencia de cambio'], ['bonificacion', 'Bonificación'], ['cheque_rechazado', 'Cheque rechazado'], ['error_facturacion', 'Error de facturación'], ['otros', 'Otros']]
@@ -65,14 +67,14 @@ export const FichasCliente = (p) => (
 export const Cobranzas = (p) => (
   <Modulo {...p} tabs={[
     {
-      id: 'cuentas', titulo: 'Cuentas corrientes', ruta: '/cuentas-corrientes', permiso: 'clientes.ver',
+      id: 'cuentas', titulo: 'Cuentas corrientes', ruta: '/cuentas-corrientes', permiso: 'clientes.ver', menu: true,
       ayuda: 'Ingresá el número de cliente (lo ves en la ficha de Clientes y cuentas) para ver sus cuentas.',
       filtros: [{ k: 'cliente_id', etiqueta: 'Cliente', tipo: 'cliente', requerido: true }],
       crear: {
         titulo: 'Abrir cuenta', ruta: '/cuentas-corrientes', permiso: 'clientes.cuentas.gestionar', mensaje: 'Cuenta abierta.',
         campos: [
           { k: 'cliente_id', etiqueta: 'Cliente', tipo: 'cliente', requerido: true }, { k: 'limite_credito', etiqueta: 'Límite de crédito', tipo: 'number', defecto: 0 },
-          { k: 'plazo_dias', etiqueta: 'Plazo de pago (días)', tipo: 'entero' }, { k: 'moneda', etiqueta: 'Moneda', defecto: 'ARS' },
+          { k: 'plazo_dias', etiqueta: 'Plazo de pago (días)', tipo: 'entero' }, { k: 'moneda', etiqueta: 'Moneda', tipo: 'select', requerido: true, defecto: 'ARS', fuente: MONEDAS_TODAS },
         ],
       },
       ver: { titulo: 'Cuenta corriente', ruta: (f) => `/cuentas-corrientes/${f.id}` },
@@ -131,17 +133,13 @@ export const Cobranzas = (p) => (
         ],
         armar: (v) => ({ cliente_id: Number(v.cliente_id), asignar_a_cuenta: !!v.asignar_a_cuenta, items: v.items.filter(i => i.producto_id).map(i => ({ producto_id: Number(i.producto_id), cantidad: Number(i.cantidad) })) }),
       },
-      ver: { titulo: 'Remito', ruta: (f) => `/remitos/${f.id}` },
-      acciones: [{ titulo: 'Anular', estilo: 'rojo', permiso: 'ventas.remitos.emitir', ruta: (f) => `/remitos/${f.id}/anular`, mostrar: (f) => f.estado !== 'anulado', mensaje: 'Remito anulado.', campos: [{ k: 'motivo', etiqueta: 'Motivo', requerido: true }] }],
+      ver: { titulo: 'Remito', ruta: (f) => `/remitos/${f.id_global}` }, // el servidor lo busca por su ID global, no por el número de fila
+      acciones: [{ titulo: 'Anular', estilo: 'rojo', permiso: 'ventas.remitos.emitir', ruta: (f) => `/remitos/${f.id_global}/anular`, mostrar: (f) => f.estado !== 'anulado', mensaje: 'Remito anulado.', campos: [{ k: 'motivo', etiqueta: 'Motivo', requerido: true }] }],
     },
     {
       id: 'pendientes', titulo: 'Remitos por facturar', ruta: '/cuentas-corrientes/remitos-pendientes', permiso: 'clientes.ver',
       ayuda: 'Elegí el cliente para ver sus remitos pendientes.', filtros: [{ k: 'cliente_id', etiqueta: 'Cliente', tipo: 'cliente', requerido: true }],
-      crear: {
-        titulo: 'Facturar remitos de un cliente', ruta: '/remitos/facturar', permiso: 'ventas.remitos.facturar', mensaje: 'Facturación hecha.',
-        campos: [{ k: 'cliente_id', etiqueta: 'Cliente', tipo: 'cliente', requerido: true }, { k: 'remitos', etiqueta: 'N.º de remitos (separados por coma)', requerido: true }, { k: 'previa', etiqueta: 'Solo vista previa, sin emitir', tipo: 'checkbox' }],
-        armar: (v) => ({ cliente_id: Number(v.cliente_id), remitos: String(v.remitos).split(',').map(x => x.trim()).filter(Boolean), previa: !!v.previa }),
-      },
+      crear: { titulo: 'Facturar remitos de un cliente', permiso: 'ventas.remitos.facturar', componente: FacturarRemitos },
     },
   ]} />
 )

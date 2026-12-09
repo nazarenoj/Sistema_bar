@@ -39,6 +39,8 @@ router.get('/', requierePermiso('ventas.historial.ver'), conSucursales('ventas.h
 const COLUMNAS_EXPORTAR = [
   { key: 'fecha', label: 'Fecha', tipo: 'fecha', ancho: 17 },
   { key: 'mesa', label: 'Mesa', tipo: 'texto', ancho: 10 },
+  { key: 'apertura_mesa', label: 'Apertura mesa', tipo: 'fecha', ancho: 17 },
+  { key: 'cierre_mesa', label: 'Cierre mesa', tipo: 'fecha', ancho: 17 },
   { key: 'estado', label: 'Estado', tipo: 'texto', ancho: 14 },
   { key: 'comprobante', label: 'Comprobante', tipo: 'texto', ancho: 16 },
   { key: 'numero', label: 'Número', tipo: 'texto', ancho: 14 },
@@ -48,6 +50,15 @@ const COLUMNAS_EXPORTAR = [
   { key: 'devuelto', label: 'Devuelto', tipo: 'moneda', ancho: 11 },
 ];
 const ETIQUETA_MODALIDAD = { no_fiscal: 'No fiscal' };
+const COLUMNAS_ITEMS = [
+  { key: 'fecha', label: 'Fecha', tipo: 'fecha', ancho: 17 },
+  { key: 'mesa', label: 'Mesa', tipo: 'texto', ancho: 10 },
+  { key: 'numero', label: 'Número', tipo: 'texto', ancho: 14 },
+  { key: 'producto', label: 'Producto', tipo: 'texto', ancho: 28 },
+  { key: 'cantidad', label: 'Cantidad', tipo: 'numero', ancho: 10 },
+  { key: 'precio_unitario', label: 'Precio unitario', tipo: 'moneda', ancho: 13 },
+  { key: 'subtotal', label: 'Subtotal', tipo: 'moneda', ancho: 11 },
+];
 
 // Exporta lo filtrado (csv, xlsx, pdf o json). Si supera el límite configurado se rechaza en vez de truncar (EX17).
 router.get('/exportar', requierePermiso('ventas.historial.exportar'), conSucursales('ventas.historial.exportar', 'ventas.historial.ver_todas'), async (req, res, next) => {
@@ -60,13 +71,31 @@ router.get('/exportar', requierePermiso('ventas.historial.exportar'), conSucursa
       comprobante: v.condicion_fiscal === 'no_fiscal' ? ETIQUETA_MODALIDAD.no_fiscal : v.factura_id ? etiqueta(TIPO_COMPROBANTE_LABEL, v.tipo_comprobante) : 'Sin comprobante',
       numero: v.numero ? `${String(v.punto_venta).padStart(4, '0')}-${String(v.numero).padStart(8, '0')}` : v.numero_no_fiscal ? `NF ${v.numero_no_fiscal}` : '',
       formas: v.formas_nombres || '', usuario: v.usuario || '', total: v.total, devuelto: v.devuelto,
+      apertura_mesa: v.apertura_mesa, cierre_mesa: v.cierre_mesa,
     }));
+    const columnas = req.query.sucursal ? [{ key: 'sucursal', label: 'Sucursal', tipo: 'texto', ancho: 16 }, ...COLUMNAS_EXPORTAR] : COLUMNAS_EXPORTAR;
+    const hojas = [{ nombre: 'Ventas', columnas, filas }];
+    if (req.query.items === '1' && ventas.length) {
+      const detalles = ventas.map((v) => JSON.parse(v.detalle));
+      // En Excel la pestaña «Ítems» pasa desapercibida: el detalle va además al lado de cada venta.
+      if (formato === 'xlsx') {
+        hojas[0].columnas = [...columnas, { key: 'detalle', label: 'Detalle de ítems', tipo: 'texto', ancho: 45 }];
+        filas.forEach((fila, i) => { fila.detalle = detalles[i].map((l) => `${l.cantidad} × ${l.nombre}`).join(', '); });
+      }
+      hojas.push({
+        nombre: 'Ítems', columnas: COLUMNAS_ITEMS,
+        filas: detalles.flatMap((lineas, i) => lineas.map((l) => ({
+          fecha: filas[i].fecha, mesa: filas[i].mesa, numero: filas[i].numero, producto: l.nombre, cantidad: l.cantidad,
+          precio_unitario: l.precio_unitario, subtotal: l.cantidad * l.precio_unitario - (l.importe_descuento ?? 0),
+        }))),
+      });
+    }
     await enviarReporte(res, {
       titulo: 'Registro de ventas', subtitulo: `${req.query.desde || 'inicio'} a ${req.query.hasta || 'hoy'}`,
-      filtros: Object.entries(req.query).filter(([k, v]) => v !== '' && !['formato'].includes(k)).map(([label, valor]) => ({ label, valor: String(valor) })),
+      filtros: Object.entries(req.query).filter(([k, v]) => v !== '' && !['formato', 'items'].includes(k)).map(([label, valor]) => ({ label, valor: String(valor) })),
       resumen: [{ label: 'Ventas', valor: totales.cantidad, tipo: 'numero' }, { label: 'Total vendido (neto de devoluciones)', valor: totales.total, tipo: 'moneda' },
         ...totales.por_forma_pago.map((p) => ({ label: `Por forma de pago: ${p.nombre}`, valor: p.total, tipo: 'moneda' }))],
-      hojas: [{ nombre: 'Ventas', columnas: req.query.sucursal ? [{ key: 'sucursal', label: 'Sucursal', tipo: 'texto', ancho: 16 }, ...COLUMNAS_EXPORTAR] : COLUMNAS_EXPORTAR, filas }],
+      hojas,
     }, formato, `registro-ventas-${req.query.desde || 'inicio'}_a_${req.query.hasta || 'hoy'}`);
   } catch (err) {
     if (err instanceof Registro.FiltroInvalido) return res.status(400).json({ error: err.message, limite: err.limite });

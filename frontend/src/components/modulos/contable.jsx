@@ -1,4 +1,5 @@
 import Modulo, { limpiar } from '../layout/Modulo'
+import { MONEDAS_TODAS } from './monedas'
 
 // Contable (Fase J): configuración, plan de cuentas, asientos, pendientes, períodos, reglas, libros, controles y cierre.
 const B = '/contable'
@@ -74,7 +75,7 @@ export const Contable = (p) => (
         { k: 'nombre', etiqueta: 'Nombre', requerido: true },
         { k: 'tipo', etiqueta: 'Tipo', tipo: 'select', requerido: true, opciones: [['activo', 'Activo'], ['pasivo', 'Pasivo'], ['patrimonio', 'Patrimonio'], ['ingreso', 'Ingreso'], ['egreso', 'Egreso']] },
         { k: 'padre_id', etiqueta: 'Cuenta madre', tipo: 'select', fuente: cuentasFuente },
-        { k: 'moneda', etiqueta: 'Moneda (si no es pesos)' },
+        { k: 'moneda', etiqueta: 'Moneda', tipo: 'select', requerido: true, defecto: 'ARS', fuente: MONEDAS_TODAS },
       ] },
       acciones: [
         { titulo: 'Desactivar', permiso: 'contable.plan.editar', ruta: (f) => `${B}/cuentas/${f.id}/estado`, body: () => ({ activa: false }), mostrar: (f) => f.estado !== 'inactiva' && f.activa !== false, confirmar: '¿Desactivar la cuenta?' },

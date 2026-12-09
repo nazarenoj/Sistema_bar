@@ -6,9 +6,10 @@ import BuscadorCliente from '../mesas/BuscadorCliente'
 // Resto de los filtros combinables del registro (Ventas RF20), plegados para que la pantalla siga siendo simple.
 const OPCIONES = {
   modalidad: ['Comprobante fiscal', [['cae', 'CAE'], ['caea', 'CAEA'], ['no_fiscal', 'No fiscal'], ['sin_comprobante', 'Sin comprobante']]],
-  tipo_comprobante: ['Tipo', [['1', 'Factura A'], ['6', 'Factura B'], ['11', 'Factura C'], ['ticket', 'Ticket'], ['presupuesto', 'Presupuesto'], ['remito', 'Remito']]],
+  tipo_comprobante: ['Tipo', [['1', 'Factura A'], ['6', 'Factura B'], ['11', 'Factura C'], ['ticket', 'Ticket']]],
   canal: ['Modalidad', [['salon', 'Salón'], ['mostrador', 'Mostrador'], ['para_llevar', 'Para llevar'], ['delivery', 'Delivery'], ['retiro', 'Retiro']]],
   origen: ['Origen', [['local', 'Local'], ['ventas_online', 'Ventas Online'], ['plataforma', 'Plataforma']]],
+  estado_arca: ['Estado en ARCA', [['aprobada', 'Aprobada'], ['pendiente', 'Pendiente'], ['rechazada', 'Rechazada'], ['error', 'Error'], ['indeterminada', 'Emisión en resolución']]],
   turno: ['Turno', [['manana', 'Mañana'], ['tarde', 'Tarde']]],
   garantia: ['Garantía', [['vigente', 'Vigente'], ['vencida', 'Vencida']]],
 }

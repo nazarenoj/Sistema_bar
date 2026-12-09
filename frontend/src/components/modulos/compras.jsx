@@ -1,4 +1,5 @@
 import Modulo, { limpiar, aItem } from '../layout/Modulo'
+import { MONEDAS_TODAS } from './monedas'
 
 // Compras (Fase H): proveedores, comprobantes, cuenta corriente, órdenes de pago, costos, pedidos, Libro IVA, controles ARCA, devoluciones e informes.
 const B = '/compras'
@@ -62,7 +63,7 @@ const TABS = [
         { k: 'tipo', etiqueta: 'Letra', tipo: 'select', requerido: true, defecto: 'A', opciones: [['A', 'A'], ['B', 'B'], ['C', 'C'], ['M', 'M']] },
         { k: 'punto_venta', etiqueta: 'Punto de venta', tipo: 'entero', requerido: true }, { k: 'numero', etiqueta: 'Número', requerido: true },
         { k: 'fecha', etiqueta: 'Fecha', tipo: 'date', defecto: hoy, requerido: true }, { k: 'cae', etiqueta: 'CAE' }, { k: 'cae_vencimiento', etiqueta: 'Vencimiento del CAE', tipo: 'date' },
-        { k: 'moneda', etiqueta: 'Moneda (si no es la del proveedor)' }, num('cotizacion', 'Cotización'),
+        { k: 'moneda', etiqueta: 'Moneda (vacío = la del proveedor)', tipo: 'select', fuente: MONEDAS_TODAS }, num('cotizacion', 'Cotización'),
         { k: 'alicuotas', etiqueta: 'IVA por alícuota', tipo: 'filas', columnas: [
           { k: 'alicuota', etiqueta: 'Alícuota', tipo: 'select', numerico: true, defecto: '21', opciones: [['21', '21 %'], ['10.5', '10,5 %'], ['27', '27 %'], ['5', '5 %'], ['2.5', '2,5 %'], ['0', '0 %']] },
           num('neto', 'Neto'), num('iva', 'IVA')] },

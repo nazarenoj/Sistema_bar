@@ -1,7 +1,7 @@
 const PDFDocument = require('pdfkit');
 const { nombreMesa } = require('../utils/etiquetas');
 
-const NEGOCIO_NOMBRE = process.env.TICKET_NEGOCIO_NOMBRE || 'Cafetería';
+const NEGOCIO_NOMBRE = require('../utils/negocio');
 
 const MM_TO_PT = 2.83465;
 const ANCHO = Math.round(80 * MM_TO_PT); // ticket de 80mm, ancho típico de impresora térmica
@@ -29,19 +29,33 @@ const imprimirItem = (doc, item) => {
   const detalle = item.peso ? `${pesoConUnidad(item)} x ${formatMoneda(item.precio_medida)}/${item.unidad ?? 'kg'}` : `${item.cantidad} x ${formatMoneda(item.precio_unitario)}`;
   doc.text(detalle, izq, y, { width: util * 0.55 });
   doc.text(formatMoneda(item.subtotal), izq, y, { width: util, align: 'right' });
-  if (Number(item.importe_descuento) > 0) doc.font('Helvetica-Oblique').fontSize(7.5).text(`Descuento -${formatMoneda(item.importe_descuento)}`, izq + 6, doc.y, { width: util - 6 });
+  if (Number(item.importe_descuento) !== 0) doc.font('Helvetica-Oblique').fontSize(7.5).text(Number(item.importe_descuento) > 0 ? `Descuento -${formatMoneda(item.importe_descuento)}` : `Recargo +${formatMoneda(-item.importe_descuento)}`, izq + 6, doc.y, { width: util - 6 });
   if (item.modificadores?.length) doc.font('Helvetica-Oblique').fontSize(7.5).text(item.modificadores.map((m) => m.nombre).join(', '), izq + 6, doc.y, { width: util - 6 });
   if (item.alergenos?.length) doc.font('Helvetica-Bold').fontSize(7.5).text(`Alérgenos: ${item.alergenos.map((a) => a.nombre).join(', ')}`, izq + 6, doc.y, { width: util - 6 });
   if (item.alergenos_pendientes) doc.font('Helvetica-Oblique').fontSize(7).text('(alérgenos derivados pendientes de calcular)', izq + 6, doc.y, { width: util - 6 });
   doc.moveDown(0.4);
 };
 
+const LEYENDA = 'Comprobante interno, no válido como factura';
+
+// El ticket no fiscal elegido al cobrar sale numerado; sin él (cuenta todavía sin venta no fiscal) va solo la leyenda.
+const encabezado = (doc, comprobante, copia = false) => {
+  doc.font('Helvetica-Bold').fontSize(13).text(NEGOCIO_NOMBRE, { align: 'center' });
+  if (comprobante?.numero_no_fiscal) doc.fontSize(12).text(`${comprobante.tipo_no_fiscal.toUpperCase()} N° ${comprobante.numero_no_fiscal}`, { align: 'center' });
+  if (copia) doc.font('Helvetica-Bold').fontSize(9).text('COPIA', { align: 'center' });
+  doc.font('Helvetica').fontSize(7.5).text(LEYENDA, { align: 'center' });
+  doc.moveDown(0.6);
+  linea(doc);
+};
+
+const gracias = (doc) => doc.moveDown(1).font('Helvetica').fontSize(8).text('¡Gracias por su visita!', { align: 'center' });
+
 const lineaMesa = (numero, canal) => (String(numero) === '0' ? nombreMesa(numero, canal) : `Mesa: ${numero}`);
 
 // Genera el PDF del ticket (comprobante interno, no fiscal) de una silla/pedido y lo escribe
 // directamente en el stream de la respuesta HTTP. La altura de página se estima según la
 // cantidad de productos; si algún ticket es más largo de lo previsto, pdfkit agrega otra página.
-const generarTicketPedido = (res, { pedido, items, sillaNumero, sillasTotales }) => {
+const generarTicketPedido = (res, { pedido, items, sillaNumero, sillasTotales, comprobante }) => {
   const alto = Math.max(320, 210 + items.length * 30);
   const doc = new PDFDocument({ size: [ANCHO, alto], margin: MARGEN });
 
@@ -49,10 +63,7 @@ const generarTicketPedido = (res, { pedido, items, sillaNumero, sillasTotales })
   res.setHeader('Content-Disposition', `inline; filename="ticket-pedido-${pedido.id}.pdf"`);
   doc.pipe(res);
 
-  doc.font('Helvetica-Bold').fontSize(13).text(NEGOCIO_NOMBRE, { align: 'center' });
-  doc.font('Helvetica').fontSize(7.5).text('Comprobante interno, no válido como factura', { align: 'center' });
-  doc.moveDown(0.6);
-  linea(doc);
+  encabezado(doc, comprobante);
 
   doc.fontSize(9);
   doc.text(lineaMesa(pedido.numero_mesa_grupo ?? pedido.numero_mesa, pedido.modalidad));
@@ -73,16 +84,14 @@ const generarTicketPedido = (res, { pedido, items, sillaNumero, sillasTotales })
   linea(doc);
 
   doc.font('Helvetica-Bold').fontSize(11).text(`TOTAL: ${formatMoneda(pedido.total)}`, { align: 'right' });
-
-  doc.moveDown(1);
-  doc.font('Helvetica').fontSize(8).text('¡Gracias por su visita!', { align: 'center' });
+  gracias(doc);
 
   doc.end();
 };
 
 // Genera el PDF del ticket consolidado de toda la cuenta de una mesa (todas las sillas de una
 // misma sesión), agrupando los productos por silla y con el total general al final.
-const generarTicketCuenta = (res, { mesa, pedidos, items }) => {
+const generarTicketCuenta = (res, { mesa, pedidos, items, comprobante }) => {
   const alto = Math.max(360, 220 + pedidos.length * 40 + items.length * 26);
   const doc = new PDFDocument({ size: [ANCHO, alto], margin: MARGEN });
 
@@ -90,10 +99,7 @@ const generarTicketCuenta = (res, { mesa, pedidos, items }) => {
   res.setHeader('Content-Disposition', `inline; filename="ticket-mesa-${mesa.id}.pdf"`);
   doc.pipe(res);
 
-  doc.font('Helvetica-Bold').fontSize(13).text(NEGOCIO_NOMBRE, { align: 'center' });
-  doc.font('Helvetica').fontSize(7.5).text('Comprobante interno, no válido como factura', { align: 'center' });
-  doc.moveDown(0.6);
-  linea(doc);
+  encabezado(doc, comprobante);
 
   doc.fontSize(9);
   doc.text(lineaMesa(mesa.numero_mesa_grupo ?? mesa.numero_mesa, pedidos[0]?.modalidad));
@@ -126,9 +132,7 @@ const generarTicketCuenta = (res, { mesa, pedidos, items }) => {
   doc.moveDown(0.2);
   linea(doc);
   doc.font('Helvetica-Bold').fontSize(12).text(`TOTAL: ${formatMoneda(granTotal)}`, { align: 'right' });
-
-  doc.moveDown(1);
-  doc.font('Helvetica').fontSize(8).text('¡Gracias por su visita!', { align: 'center' });
+  gracias(doc);
 
   doc.end();
 };
@@ -225,13 +229,8 @@ const generarTicketVenta = (res, { venta, numeroMesa, formato = 'ticket' }) => {
   res.setHeader('Content-Type', 'application/pdf');
   res.setHeader('Content-Disposition', `inline; filename="venta-${venta.id_global}.pdf"`);
   doc.pipe(res);
-  doc.font('Helvetica-Bold').fontSize(13).text(NEGOCIO_NOMBRE, { align: 'center' });
-  doc.font('Helvetica-Bold').fontSize(9).text('COPIA', { align: 'center' });
-  doc.font('Helvetica').fontSize(7.5).text('Comprobante interno, no válido como factura', { align: 'center' });
-  doc.moveDown(0.6);
-  linea(doc);
+  encabezado(doc, venta, true);
   doc.fontSize(9);
-  if (venta.numero_no_fiscal) doc.text(`Comprobante N°: ${venta.numero_no_fiscal} (${venta.tipo_no_fiscal ?? 'no fiscal'})`);
   doc.text(lineaMesa(numeroMesa, venta.modalidad));
   doc.text(`Fecha: ${formatFecha(venta.created_at)}`);
   doc.moveDown(0.5);

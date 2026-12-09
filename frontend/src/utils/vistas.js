@@ -4,7 +4,6 @@ export const PERMISO_VISTA = {
   mostrador: 'ventas.pedidos.operar',
   productos: 'ventas.catalogo.ver',
   insumos: 'stock.insumos.ver',
-  historial: 'ventas.historial.ver',
   usuarios: 'usuarios.gestionar',
   ventas: 'ventas.historial.ver',
   facturacion: 'facturacion.ver',

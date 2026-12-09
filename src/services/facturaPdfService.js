@@ -2,7 +2,7 @@ const PDFDocument = require('pdfkit');
 const QRCode = require('qrcode');
 const afipConfig = require('../config/afipConfig');
 
-const NEGOCIO_NOMBRE = process.env.TICKET_NEGOCIO_NOMBRE || 'Cafetería';
+const NEGOCIO_NOMBRE = require('../utils/negocio');
 
 const MM_TO_PT = 2.83465;
 const ANCHO = Math.round(80 * MM_TO_PT); // mismo ancho térmico 80mm que ticketService.js

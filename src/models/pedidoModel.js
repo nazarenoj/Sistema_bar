@@ -219,14 +219,14 @@ const getHistorialCompleto = async (filtros = {}, maxFilas = 5000) => {
 // contiene, para 'mes' el mes calendario que la contiene. Se arma con componentes locales de Date
 // (no parseo de ISO string, que interpreta en UTC) para no correr el día por husos horarios.
 const getEstadisticas = async (tipo, fecha, alcance = null) => {
-  const c = alcance ? cuentaEnAlcance('p', alcance) : null;
+  const c = alcance?.('v');
   const [anio, mes, dia] = fecha.split('-').map(Number);
   const fmt = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
   let desde, hasta, agruparPor;
   if (tipo === 'dia') {
     desde = hasta = fecha;
-    agruparPor = 'HOUR(p.fecha_cierre)';
+    agruparPor = 'HOUR(v.created_at)';
   } else if (tipo === 'semana') {
     const base = new Date(anio, mes - 1, dia);
     const offsetLunes = (base.getDay() + 6) % 7; // lunes=0 ... domingo=6
@@ -234,19 +234,20 @@ const getEstadisticas = async (tipo, fecha, alcance = null) => {
     const domingo = new Date(lunes.getFullYear(), lunes.getMonth(), lunes.getDate() + 6);
     desde = fmt(lunes);
     hasta = fmt(domingo);
-    agruparPor = "DATE_FORMAT(p.fecha_cierre, '%Y-%m-%d')";
+    agruparPor = "DATE_FORMAT(v.created_at, '%Y-%m-%d')";
   } else {
     const primerDia = new Date(anio, mes - 1, 1);
     const ultimoDia = new Date(anio, mes, 0);
     desde = fmt(primerDia);
     hasta = fmt(ultimoDia);
-    agruparPor = "DATE_FORMAT(p.fecha_cierre, '%Y-%m-%d')";
+    agruparPor = "DATE_FORMAT(v.created_at, '%Y-%m-%d')";
   }
 
   const [rows] = await pool.query(
-    `SELECT ${agruparPor} AS clave, COUNT(*) AS cantidad, COALESCE(SUM(p.total), 0) AS total
-     FROM pedidos p
-     WHERE p.estado = 'finalizado' AND p.sucursal_id = ? AND p.fecha_cierre >= ? AND p.fecha_cierre <= ?${c ? ` AND ${c.sql}` : ''}
+    `SELECT ${agruparPor} AS clave, COUNT(*) AS cantidad,
+            COALESCE(SUM(v.total - COALESCE((SELECT SUM(d.total) FROM devoluciones d WHERE d.venta_id = v.id), 0)), 0) AS total
+     FROM ventas v
+     WHERE v.sucursal_id = ? AND v.created_at >= ? AND v.created_at <= ?${c ? ` AND ${c.sql}` : ''}
      GROUP BY clave`,
     [await Sucursal.id(), `${desde} 00:00:00`, `${hasta} 23:59:59`, ...(c?.params ?? [])]
   );

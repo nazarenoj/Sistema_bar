@@ -11,7 +11,8 @@ import { FichasCliente } from '../modulos/clientesExtra'
 const PESTANAS = [['clientes', 'Clientes'], ['deudores', 'Deudores'], ['antiguedad', 'Antigüedad de deuda'], ['cobranzas', 'Cobranzas'], ['fichas', 'Administrar fichas']]
 const CONDICIONES = [['Responsable Inscripto', 1], ['Exento', 4], ['Consumidor Final', 5], ['Monotributo', 6], ['No Categorizado', 7]]
 
-function FormCliente({ cliente, onClose, onGuardado, addToast }) {
+function FormCliente({ cliente, onClose, onGuardado, addToast, puedeAbrirCuenta }) {
+  const [cuenta, setCuenta] = useState(null) // { limite_credito, plazo_dias } si se pide abrirla junto con el alta
   const [f, setF] = useState({ tipo_documento: 'DNI', nro_documento: '', razon_social: '', telefono: '', email: '', domicilio_fiscal: '', condicion_iva: '', tipo_cliente: 'minorista', lista_precio_id: '', ...cliente })
   const [listas, setListas] = useState([])
   useEffect(() => { api.llamar('/listas-precio').then(l => setListas(Array.isArray(l) ? l : l.listas ?? [])).catch(() => {}) }, [])
@@ -19,7 +20,7 @@ function FormCliente({ cliente, onClose, onGuardado, addToast }) {
   const completar = async () => {
     try {
       const p = await api.llamar(`/padron/${String(f.nro_documento).replace(/\D/g, '')}`)
-      if (p.estado && p.estado !== 'ok') return addToast('ARCA no devolvió datos: cargalos a mano.', 'error')
+      if (p.estado && p.estado !== 'ok') return addToast(`ARCA no devolvió datos: cargalos a mano. ${p.motivo ?? ''}`, 'error')
       setF(x => ({ ...x, razon_social: p.razon_social ?? x.razon_social, condicion_iva: p.condicion_iva ?? x.condicion_iva, domicilio_fiscal: p.domicilio ?? x.domicilio_fiscal }))
     } catch (err) { addToast(`${err.message} Podés cargar los datos a mano.`, 'error') }
   }
@@ -32,9 +33,17 @@ function FormCliente({ cliente, onClose, onGuardado, addToast }) {
       const body = { razon_social: f.razon_social, telefono: f.telefono || undefined, email: f.email || undefined, domicilio_fiscal: f.domicilio_fiscal || undefined, condicion_iva: f.condicion_iva || undefined,
         ...(CONDICIONES.some(c => c[0] === f.condicion_iva) && { condicion_iva_receptor_id: CONDICIONES.find(c => c[0] === f.condicion_iva)[1] }),
         tipo_cliente: f.tipo_cliente || 'minorista', ...(listas.length > 0 && { lista_precio_id: f.lista_precio_id ? Number(f.lista_precio_id) : null }) }
-      if (cliente) await api.llamar(`/clientes/${cliente.id}`, { method: 'PUT', body })
-      else await api.llamar('/clientes', { method: 'POST', body: { ...body, tipo_documento: f.tipo_documento, nro_documento: f.nro_documento } })
-      addToast(cliente ? 'Cliente actualizado.' : 'Cliente creado.')
+      if (cliente) {
+        await api.llamar(`/clientes/${cliente.id}`, { method: 'PUT', body })
+        addToast('Cliente actualizado.')
+      } else {
+        const nuevo = await api.llamar('/clientes', { method: 'POST', body: { ...body, tipo_documento: f.tipo_documento, nro_documento: f.nro_documento } })
+        if (!cuenta) addToast('Cliente creado.')
+        // El cliente ya quedó guardado: si la cuenta falla se avisa y se cierra, para no cargarlo dos veces.
+        else await api.llamar('/cuentas-corrientes', { method: 'POST', body: { cliente_id: nuevo.id, limite_credito: Number(cuenta.limite_credito) || 0, ...(cuenta.plazo_dias !== '' && { plazo_dias: Number(cuenta.plazo_dias) }) } })
+          .then(() => addToast('Cliente y cuenta corriente creados.'))
+          .catch(err => addToast(`El cliente se creó, pero la cuenta corriente no: ${err.message} Abrila desde Recibos y remitos › Cuentas corrientes.`, 'error'))
+      }
       onGuardado()
     } catch (err) { addToast(err.message, 'error') } finally { setGuardando(false) }
   }
@@ -55,6 +64,20 @@ function FormCliente({ cliente, onClose, onGuardado, addToast }) {
         <Campo etiqueta="Condición frente al IVA" className="col-span-2"><select value={f.condicion_iva ?? ''} onChange={set('condicion_iva')} className="campo w-full"><option value="">—</option>{f.condicion_iva && !CONDICIONES.some(c => c[0] === f.condicion_iva) && <option>{f.condicion_iva}</option>}{CONDICIONES.map(([c]) => <option key={c}>{c}</option>)}</select></Campo>
         <Campo etiqueta="Tipo de cliente"><select value={f.tipo_cliente ?? 'minorista'} onChange={set('tipo_cliente')} className="campo w-full"><option value="minorista">Minorista</option><option value="mayorista">Mayorista (requiere CUIT)</option></select></Campo>
         {listas.length > 0 && <Campo etiqueta="Lista de precios"><select value={f.lista_precio_id ?? ''} onChange={set('lista_precio_id')} className="campo w-full"><option value="">La general</option>{listas.map(l => <option key={l.id} value={l.id}>{l.nombre}</option>)}</select></Campo>}
+        {!cliente && puedeAbrirCuenta && (
+          <>
+            <label className="col-span-2 flex items-center gap-2 text-sm text-stone-700">
+              <input type="checkbox" className="accent-cafe-800" checked={!!cuenta} onChange={e => setCuenta(e.target.checked ? { limite_credito: '', plazo_dias: '' } : null)} />
+              ¿Crear también una cuenta corriente?
+            </label>
+            {cuenta && (
+              <>
+                <Campo etiqueta="Límite de crédito"><input type="number" min="0" step="0.01" required value={cuenta.limite_credito} onChange={e => setCuenta({ ...cuenta, limite_credito: e.target.value })} className="campo w-full" /></Campo>
+                <Campo etiqueta="Plazo de pago (días)"><input type="number" min="0" step="1" placeholder="El habitual" value={cuenta.plazo_dias} onChange={e => setCuenta({ ...cuenta, plazo_dias: e.target.value })} className="campo w-full" /></Campo>
+              </>
+            )}
+          </>
+        )}
         <div className="col-span-2 flex justify-end gap-2">
           <button type="button" onClick={onClose} className="btn bg-stone-400 hover:bg-stone-500">Cancelar</button>
           <button disabled={guardando} className="btn btn-azul">{guardando ? 'Guardando…' : 'Guardar'}</button>
@@ -149,7 +172,7 @@ function Buscador({ addToast, usuario }) {
           acciones={c => <button onClick={() => setFicha(c)} className="btn btn-azul btn-chico">Ver</button>} />
       )}
       {ficha && <Ficha cliente={ficha} onClose={() => setFicha(null)} puedeEditar={puedeEditar} addToast={addToast} onEditar={() => { setForm(ficha); setFicha(null) }} />}
-      {form !== undefined && <FormCliente cliente={form} onClose={() => setForm(undefined)} addToast={addToast} onGuardado={() => { setForm(undefined); buscar() }} />}
+      {form !== undefined && <FormCliente puedeAbrirCuenta={api.can(usuario, 'clientes.cuentas.gestionar')} cliente={form} onClose={() => setForm(undefined)} addToast={addToast} onGuardado={() => { setForm(undefined); buscar() }} />}
     </div>
   )
 }

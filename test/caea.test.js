@@ -106,7 +106,7 @@ test('Ventas.RF12/RN84: el no fiscal tiene numeración propia por tipo y no se i
   Modulos.estaInstalado = async (m) => m === 'contable' || instalado(m);
   try {
     const nf = [];
-    for (const [clave, tipo] of [['nf-ticket-01', 'ticket'], ['nf-ticket-02', 'ticket'], ['nf-presup-01', 'presupuesto']]) {
+    for (const [clave, tipo] of [['nf-ticket-01', 'ticket'], ['nf-ticket-02', 'ticket'], ['nf-ticket-03', 'ticket']]) {
       const r = await cobrar(await cuentaAbierta(), clave, { modalidad: 'no_fiscal', tipo_no_fiscal: tipo });
       assert.equal(r.status, 200);
       assert.equal(r.json.factura, null);
@@ -115,7 +115,7 @@ test('Ventas.RF12/RN84: el no fiscal tiene numeración propia por tipo y no se i
       assert.equal(v.condicion_fiscal, 'no_fiscal');
       assert.equal((await pool.query("SELECT COUNT(*) n FROM mensajes_integracion WHERE doc_id_global = ? AND modulo_destino = 'contable'", [v.id_global]))[0][0].n, 0);
     }
-    assert.deepEqual(nf, [['ticket', 1], ['ticket', 2], ['presupuesto', 1]]);
+    assert.deepEqual(nf, [['ticket', 1], ['ticket', 2], ['ticket', 3]]);
     // En cambio una venta fiscal sí genera su evento contable.
     const fiscal = await cobrar(await cuentaAbierta(), 'fiscal-evento-1', {});
     assert.equal((await pool.query("SELECT COUNT(*) n FROM mensajes_integracion WHERE doc_id_global = ? AND modulo_destino = 'contable'", [fiscal.json.venta_id_global]))[0][0].n, 1);

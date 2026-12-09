@@ -42,13 +42,15 @@ const exigido = async (user) => {
   return roles.some((r) => exigidos.has(r));
 };
 
+const NEGOCIO = require('../utils/negocio');
+
 // Enlazar: el servidor genera el secreto; la aplicación lo escanea y el usuario confirma con un código para activarlo (RF21).
 const iniciar = async (user) => {
   const f = await fila(user.id);
   if (f?.confirmado) throw invalida('Ya tenés el segundo factor enlazado. Pedí a otro Administrador que lo restablezca para enlazarlo de nuevo.', 409);
   const secreto = base32(crypto.randomBytes(20));
   await pool.query('INSERT INTO usuario_2fa (user_id, secreto, confirmado) VALUES (?, ?, 0) ON DUPLICATE KEY UPDATE secreto = VALUES(secreto), confirmado = 0, ultimo_paso = NULL', [user.id, secreto]);
-  return { secreto, uri: `otpauth://totp/Chepola:${encodeURIComponent(user.username)}?secret=${secreto}&issuer=Chepola&digits=6&period=${PASO_S}` };
+  return { secreto, uri: `otpauth://totp/${encodeURIComponent(NEGOCIO)}:${encodeURIComponent(user.username)}?secret=${secreto}&issuer=${encodeURIComponent(NEGOCIO)}&digits=6&period=${PASO_S}` };
 };
 const confirmar = async (user, codigo) => {
   const f = await fila(user.id);

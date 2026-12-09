@@ -50,7 +50,7 @@ test('Financiero.RF02: cada forma de pago tiene su destino; las que no mueven fo
   assert.deepEqual([d.json.cuenta_nombre, d.json.plazo_acreditacion_dias, d.json.comision_pct], ['Posnet', 2, 1.5]);
   await destino({ forma: 'tarjeta_credito', cuenta_id: procesador.id, plazo_acreditacion_dias: 18, comision_pct: 3 });
   const r = (await api('GET', '/api/financiero/destinos', { token: adm.token })).json;
-  assert.deepEqual(r.sin_destino.map((f) => f.codigo).sort(), ['otro', 'transferencia']); // sus cobros se rechazan hasta asignarles uno
+  assert.deepEqual(r.sin_destino.map((f) => f.codigo).sort(), ['otro', 'qr', 'transferencia']); // sus cobros se rechazan hasta asignarles uno
 });
 
 test('Financiero.RF17/RN02: un cobro de Ventas entra a la caja de la terminal; el vuelto no es ingreso y un cobro mixto se reparte', async () => {

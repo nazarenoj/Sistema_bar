@@ -206,7 +206,7 @@ const armarHojaResumen = (workbook, documento) => {
 
 const armarXlsx = async (documento, res) => {
   const workbook = new ExcelJS.Workbook();
-  workbook.creator = 'Sistema Chepola';
+  workbook.creator = require('../utils/negocio');
   workbook.created = new Date();
 
   armarHojaResumen(workbook, documento);

@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback } from 'react'
 import * as api from '../../api'
 import Spinner from '../Spinner'
 
-const hoyISO = () => new Date().toISOString().slice(0, 10)
+const hoyISO = () => new Date().toLocaleDateString('en-CA') // el día local: en UTC, de noche ya es mañana
 
 const TIPOS = [
   { value: 'dia', label: 'Día (por hora)' },

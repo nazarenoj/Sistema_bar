@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback, useId } from 'react'
 import * as api from '../../api'
 import TablaAuto, { interna, legible, mostrar } from './TablaAuto'
 import Modal, { Campo, Tarjeta } from './Modal'
@@ -13,9 +13,12 @@ import BuscadorCliente from '../mesas/BuscadorCliente'
 //      `funcion` oculta la pestaña si esa función está apagada. Sin `ruta` la pestaña solo tiene botones. `componente` reemplaza todo el contenido por una pantalla propia.
 // campo: { k, etiqueta, tipo?: text|number|entero|date|datetime-local|time|password|email|select|sugerencia (texto libre con opciones "valor - nombre")|multi|checkbox|textarea|archivo|filas,
 //          item (insumo o producto) | opciones?: [[valor, texto]], fuente?: { ruta, valor, texto, filas? }, columnas? (de `filas`: campos de cada renglón), numerico?, requerido?, defecto?, ayuda? }
-// crear: { titulo, ruta | ruta(valores), metodo?, campos, armar?(valores), permiso?, resultado? } o una lista de ellos (un botón cada uno)
-// acciones: [{ titulo, ruta(fila, valores), metodo?, campos?, inicial?(fila, detalle), detalle?(fila): ruta a pedir antes de editar, body?(fila, valores),
+// crear: { titulo, ruta | ruta(valores), metodo?, campos, armar?(valores), permiso?, resultado? } o una lista de ellos (un botón cada uno).
+//        `despues?(respuesta, valores)`: llamadas que siguen al alta (si fallan avisa y el alta queda hecha).
+//        Con `componente` en vez de campos, el botón abre esa ventana propia (recibe addToast, usuario, onClose y onHecho).
+// acciones: [{ titulo, ruta(fila, valores), metodo?, campos?, inicial?(fila, detalle), detalle?(fila): ruta a pedir antes de editar, cargar?(fila): lo mismo con varias llamadas, despues?(respuesta, valores), body?(fila, valores),
 //              descarga?(fila): { ruta, nombre }, descargaCon?(fila, valores), hacer?(fila), confirmar?, mostrar?(fila), permiso?, estilo?, resultado? (muestra la respuesta), mensaje?(texto o función de la respuesta) }]
+// `menu: true` en la pestaña junta las acciones de cada fila en un botón «Acciones».
 // ver: { titulo?, ruta(fila) }   descargas: [{ titulo, ruta(filtros), nombre }]
 
 export const primeraLista = (d) => (Array.isArray(d) ? d : Object.values(d ?? {}).find(Array.isArray) ?? [])
@@ -117,7 +120,7 @@ function Renglones({ campo, valor, onChange }) {
       {campo.ayuda && <p className="text-xs text-stone-400 mb-2">{campo.ayuda}</p>}
       {filas.map((f, i) => (
         <div key={i} className="flex flex-wrap items-end gap-2 mb-2">
-          {campo.columnas.map(c => <div key={c.k} className="flex-1 min-w-[7rem]"><Entrada campo={c} valor={f[c.k]} onChange={x => poner(i, c.k, x)} /></div>)}
+          {campo.columnas.map(c => <div key={c.k} className={`flex-1 ${c.tipo === 'filas' ? 'basis-full' : 'min-w-[7rem]'}`}><Entrada campo={c} valor={f[c.k]} onChange={x => poner(i, c.k, x)} /></div>)}
           {(!campo.requerido || filas.length > 1) && <button type="button" aria-label="Quitar renglón" onClick={() => onChange(filas.filter((_, j) => j !== i))} className="btn btn-rojo btn-chico">×</button>}
         </div>
       ))}
@@ -169,6 +172,29 @@ export function Detalle({ datos }) {
   )
 }
 
+// El popover del navegador se dibuja por encima de la tabla (que recorta lo que sobresale) y se cierra solo al tocar fuera o con Escape.
+function MenuAcciones({ opciones }) {
+  const id = useId()
+  const [lugar, setLugar] = useState({})
+  // Se abre hacia donde haya más pantalla, con desplazamiento propio si no entra entero.
+  const ubicar = (e) => {
+    const r = e.currentTarget.getBoundingClientRect()
+    const arriba = r.top > window.innerHeight - r.bottom
+    setLugar({ right: window.innerWidth - r.right, left: 'auto', ...(arriba ? { bottom: window.innerHeight - r.top + 4, top: 'auto' } : { top: r.bottom + 4, bottom: 'auto' }), maxHeight: (arriba ? r.top : window.innerHeight - r.bottom) - 12 })
+  }
+  return (
+    <>
+      <button type="button" popoverTarget={id} onClick={ubicar} className="btn btn-azul btn-chico">Acciones ▾</button>
+      <div id={id} popover="auto" style={lugar} className="fixed m-0 min-w-44 overflow-y-auto rounded-xl border border-stone-200 bg-white p-1 shadow-xl text-left">
+        {opciones.map(o => (
+          <button key={o.titulo} type="button" popoverTarget={id} popoverTargetAction="hide" onClick={o.hacer}
+            className={`block w-full text-left px-3 py-1.5 text-sm rounded-lg hover:bg-stone-100 ${o.rojo ? 'text-rose-600' : 'text-stone-700'}`}>{o.titulo}</button>
+        ))}
+      </div>
+    </>
+  )
+}
+
 function Pestana({ tab, addToast, usuario, confirm }) {
   const [filtros, setFiltros] = useState(() => Object.fromEntries((tab.filtros ?? []).filter(f => f.defecto !== undefined).map(f => [f.k, f.defecto])))
   const [aplicados, setAplicados] = useState(filtros)
@@ -197,6 +223,7 @@ function Pestana({ tab, addToast, usuario, confirm }) {
       const archivo = a.campos?.find(c => c.tipo === 'archivo')
       const body = metodo === 'GET' ? undefined : a.body ? a.body(f, valores) : (a.campos ? limpiar(valores, a.campos) : undefined)
       const r = await api.llamar(a.ruta(f, valores), { method: metodo, ...(archivo ? { archivo: valores[archivo.k] } : body !== undefined && { body }) })
+      if (a.despues) await a.despues(r, valores).catch(err => addToast(err.message, 'error')) // lo que sigue a la acción; si falla, ya quedó hecha y se avisa
       if (metodo !== 'GET') addToast(typeof a.mensaje === 'function' ? a.mensaje(r) : (a.mensaje ?? 'Listo.'))
       setModal(a.resultado || metodo === 'GET' ? { tipo: 'ver', datos: r, titulo: a.titulo } : null)
       if (metodo !== 'GET') cargar()
@@ -207,7 +234,7 @@ function Pestana({ tab, addToast, usuario, confirm }) {
     if (a.descarga) return descargarArchivo(a.descarga(f).ruta, a.descarga(f).nombre).catch(e => addToast(e.message, 'error'))
     if (!a.campos) return ejecutar(a, f, {})
     try {
-      const detalle = a.detalle ? await api.llamar(a.detalle(f)) : undefined
+      const detalle = a.cargar ? await a.cargar(f) : a.detalle ? await api.llamar(a.detalle(f)) : undefined
       setModal({ tipo: 'accion', a, f, inicial: a.inicial?.(f, detalle) })
     } catch (err) { addToast(err.message, 'error') }
   }
@@ -217,6 +244,7 @@ function Pestana({ tab, addToast, usuario, confirm }) {
       const archivo = c.campos.find(x => x.tipo === 'archivo')
       const body = metodo === 'GET' ? undefined : c.armar ? c.armar(v) : limpiar(v, c.campos)
       const r = await api.llamar(typeof c.ruta === 'function' ? c.ruta(v) : c.ruta, { method: metodo, ...(archivo ? { archivo: v[archivo.k] } : body !== undefined && { body }) })
+      if (c.despues) await c.despues(r, v).catch(err => addToast(err.message, 'error')) // lo que sigue al alta; si falla, el alta ya está hecha y se avisa
       if (metodo !== 'GET') addToast(typeof c.mensaje === 'function' ? c.mensaje(r) : (c.mensaje ?? 'Guardado.'))
       setModal(c.resultado || metodo === 'GET' ? { tipo: 'ver', datos: r, titulo: c.titulo } : null)
       if (metodo !== 'GET') cargar()
@@ -234,19 +262,19 @@ function Pestana({ tab, addToast, usuario, confirm }) {
       {tab.ayuda && <p className="text-sm text-stone-500 mb-3">{tab.ayuda}</p>}
       <div className="flex flex-wrap items-end gap-3 mb-4">
         {(tab.filtros ?? []).map(f => (f.tipo === 'select' || f.tipo === 'item' || f.tipo === 'cliente'
-          ? <Entrada key={f.k} campo={f} valor={filtros[f.k]} onChange={x => setFiltros(v => ({ ...v, [f.k]: x }))} />
+          ? <Entrada key={f.k} campo={f} valor={filtros[f.k]} onChange={x => { const nuevo = { ...filtros, [f.k]: x }; setFiltros(nuevo); if (f.tipo === 'cliente') setAplicados(nuevo) }} /> // al elegir un cliente se busca solo
           : (
             <Campo key={f.k} etiqueta={f.etiqueta}>
               <input type={f.tipo ?? 'text'} value={filtros[f.k] ?? ''} onChange={e => setFiltros(x => ({ ...x, [f.k]: e.target.value }))} className="campo w-40" />
             </Campo>
           )))}
-        {(tab.filtros ?? []).length > 0 && <button onClick={() => setAplicados(filtros)} className="btn btn-azul">Buscar</button>}
+        {(tab.filtros ?? []).some(f => f.tipo !== 'cliente') && <button onClick={() => setAplicados(filtros)} className="btn btn-azul">Buscar</button>}
         <div className="ml-auto flex flex-wrap gap-2">
           {(tab.descargas ?? []).map(d => (
             <button key={d.titulo} onClick={() => descargarArchivo(d.ruta(aplicados), d.nombre).catch(e => addToast(e.message, 'error'))} className="btn bg-marca-600 hover:bg-marca-700 btn-chico">{d.titulo}</button>
           ))}
           {[].concat(tab.crear ?? []).filter(c => puede(c.permiso)).map(c => (
-            <button key={c.titulo} onClick={() => (c.campos.length ? setModal({ tipo: 'crear', c }) : enviarAlta(c, {}))} className="btn btn-azul">+ {c.titulo}</button>
+            <button key={c.titulo} onClick={() => (c.componente ? setModal({ tipo: 'componente', c }) : c.campos.length ? setModal({ tipo: 'crear', c }) : enviarAlta(c, {}))} className="btn btn-azul">+ {c.titulo}</button>
           ))}
         </div>
       </div>
@@ -264,17 +292,23 @@ function Pestana({ tab, addToast, usuario, confirm }) {
         : (
           <TablaAuto
             filas={filas} ocultar={['created_at', 'updated_at', ...(tab.ocultar ?? [])]} titulos={tab.titulos} formato={tab.formato} vacio={tab.vacio ?? 'No hay registros.'}
-            acciones={hayFilaAcciones ? (f => (
+            acciones={hayFilaAcciones ? (f => (tab.menu ? (
+              <MenuAcciones opciones={[
+                ...(tab.ver ? [{ titulo: 'Ver', hacer: () => ver(f) }] : []),
+                ...acciones.filter(a => !a.mostrar || a.mostrar(f)).map(a => ({ titulo: a.titulo, rojo: a.estilo === 'rojo', hacer: () => abrirAccion(a, f) })),
+              ]} />
+            ) : (
               <>
                 {tab.ver && <button onClick={() => ver(f)} className="btn btn-azul btn-chico mr-1">Ver</button>}
                 {acciones.filter(a => !a.mostrar || a.mostrar(f)).map(a => (
                   <button key={a.titulo} onClick={() => abrirAccion(a, f)} className={`btn btn-chico mr-1 ${a.estilo === 'rojo' ? 'btn-rojo' : 'bg-marca-600 hover:bg-marca-700'}`}>{a.titulo}</button>
                 ))}
               </>
-            )) : undefined}
+            ))) : undefined}
           />
         )}
 
+      {modal?.tipo === 'componente' && <modal.c.componente addToast={addToast} usuario={usuario} onClose={() => setModal(null)} onHecho={() => { setModal(null); cargar() }} />}
       {modal?.tipo === 'crear' && <Formulario titulo={modal.c.titulo} campos={modal.c.campos} onClose={() => setModal(null)} onEnviar={(v) => enviarAlta(modal.c, v)} />}
       {modal?.tipo === 'accion' && <Formulario titulo={modal.a.titulo} campos={modal.a.campos} inicial={modal.inicial} boton={modal.a.titulo} onClose={() => setModal(null)} onEnviar={(v) => ejecutar(modal.a, modal.f, v)} />}
       {modal?.tipo === 'ver' && <Modal titulo={modal.titulo} onClose={() => setModal(null)} ancho="max-w-3xl"><Detalle datos={modal.datos} /></Modal>}

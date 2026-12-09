@@ -177,6 +177,7 @@ app.use('/api', instancia);
 app.get('/api', (req, res) => {
   res.json({
     api: 'Sistema Chepola',
+    negocio: require('./utils/negocio'),
     version: VERSION,
     endpoints: {
       health:   'GET  /health',

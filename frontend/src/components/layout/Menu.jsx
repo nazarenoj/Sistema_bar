@@ -1,3 +1,4 @@
+import { negocio } from '../../utils/negocio'
 import { useState, useEffect } from 'react'
 import { can, getFunciones } from '../../api'
 import { PERMISO_VISTA } from '../../utils/vistas'
@@ -7,7 +8,7 @@ const Ico = ({ d }) => (
 )
 const ICONOS = {
   mesas: <Ico d={<><rect x="3" y="8" width="18" height="3" rx="1" /><path d="M5 11v6M19 11v6M8 17h8" /></>} />,
-  historial: <Ico d={<><path d="M3 12a9 9 0 1 0 3-6.7" /><path d="M3 4v5h5M12 7v5l3.5 3.5" /></>} />,
+  ventas: <Ico d={<><path d="M3 12a9 9 0 1 0 3-6.7" /><path d="M3 4v5h5M12 7v5l3.5 3.5" /></>} />,
   productos: <Ico d={<><path d="M20 7H4a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2Z" /><path d="M16 7V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v2" /></>} />,
   insumos: <Ico d={<><path d="M4 4h5l1 4h9l-2 8H8L5 6" /><circle cx="9" cy="19" r="1.5" /><circle cx="17" cy="19" r="1.5" /></>} />,
   usuarios: <Ico d={<><circle cx="9" cy="8" r="3.2" /><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6M16 11.5a3 3 0 1 0 0-6M18 14.4c1.7.7 3 2.4 3 4.6" /></>} />,
@@ -18,7 +19,7 @@ const PUNTO = <Ico d={<circle cx="12" cy="12" r="3" />} />
 
 // Una sola lista define el menú, el título de cada pantalla y sus migas de pan.
 const GRUPOS = [
-  { grupo: 'Operaciones', items: [{ id: 'inicio', titulo: 'Inicio' }, { id: 'mesas', titulo: 'Panel de Mesas' }, { id: 'mostrador', titulo: 'Mostrador y para llevar' }, { id: 'movil', titulo: 'Pedido desde el celular' }, { id: 'historial', titulo: 'Historial de Pedidos' }, { id: 'ventas', titulo: 'Registro de ventas' }, { id: 'facturacion', titulo: 'Facturación' }, { id: 'cocina', titulo: 'Cocina' }, { id: 'reservas', titulo: 'Reservas' }, { id: 'comisiones', titulo: 'Comisiones' }] },
+  { grupo: 'Operaciones', items: [{ id: 'inicio', titulo: 'Inicio' }, { id: 'mesas', titulo: 'Panel de Mesas' }, { id: 'mostrador', titulo: 'Mostrador y para llevar' }, { id: 'movil', titulo: 'Pedido desde el celular' }, { id: 'ventas', titulo: 'Registro de ventas' }, { id: 'facturacion', titulo: 'Facturación' }, { id: 'cocina', titulo: 'Cocina' }, { id: 'reservas', titulo: 'Reservas' }, { id: 'comisiones', titulo: 'Comisiones' }] },
   { grupo: 'Catálogo e inventario', items: [{ id: 'productos', titulo: 'Productos' }, { id: 'insumos', titulo: 'Insumos' }, { id: 'stock', titulo: 'Stock' }, { id: 'stock-config', titulo: 'Configuración de stock' }, { id: 'inventario', titulo: 'Inventario' }, { id: 'produccion', titulo: 'Producción' }, { id: 'proveedores', titulo: 'Proveedores' }, { id: 'ingreso-foto', titulo: 'Ingreso por foto' }, { id: 'alergenos', titulo: 'Alérgenos por artículo' }, { id: 'calidad', titulo: 'Calidad y trazabilidad' }, { id: 'config-ventas', titulo: 'Precios y pagos' }, { id: 'carta', titulo: 'Carta y modificadores' }, { id: 'precios', titulo: 'Actualizar precios' }] },
   { grupo: 'Clientes', items: [{ id: 'clientes', titulo: 'Clientes y cuentas' }, { id: 'cobranzas', titulo: 'Recibos y remitos' }, { id: 'fidelizacion', titulo: 'Fidelización' }] },
   { grupo: 'Finanzas', items: [{ id: 'fin-cajas', titulo: 'Cajas y turnos' }, { id: 'fin-pagos', titulo: 'Gastos y pagos' }, { id: 'fin-cobros', titulo: 'Cobros y conciliación' }, { id: 'fin-informes', titulo: 'Informes financieros' }] },
@@ -38,7 +39,7 @@ const FUNCION_VISTA = {
 
 // Pantallas de módulos opcionales: solo se muestran si el módulo está instalado. Las que no figuran son de Usuarios, que es obligatorio.
 const MODULO_VISTA = {
-  mesas: 'ventas', mostrador: 'ventas', historial: 'ventas', ventas: 'ventas', facturacion: 'ventas', cocina: 'ventas', reservas: 'ventas', comisiones: 'ventas',
+  mesas: 'ventas', mostrador: 'ventas', ventas: 'ventas', facturacion: 'ventas', cocina: 'ventas', reservas: 'ventas', comisiones: 'ventas',
   productos: 'ventas', 'config-ventas': 'ventas', carta: 'ventas', padron: 'ventas',
   movil: 'ventas', precios: 'ventas', insumos: 'stock', stock: 'stock', 'stock-config': 'stock', inventario: 'stock', produccion: 'stock', proveedores: 'stock', 'ingreso-foto': 'stock', alergenos: 'stock', calidad: 'stock',
   clientes: 'clientes', cobranzas: 'clientes', fidelizacion: 'clientes',
@@ -63,7 +64,7 @@ export default function Menu({ vista, setVista, usuario, enLinea, nuevasNotif })
     && (!activas || !FUNCION_VISTA[id] || FUNCION_VISTA[id].some(f => activas.has(f)))
   return (
     <aside className="fixed inset-y-0 left-0 z-40 w-64 max-w-[85vw] md:static md:z-auto md:w-60 shrink-0 bg-cafe-800 text-stone-300 flex flex-col">
-      <div className="h-[50px] text-arena-300 font-semibold tracking-[0.25em] grid place-items-center border-b border-white/10">CHEPOLA</div>
+      <div className="h-[50px] text-arena-300 font-semibold tracking-[0.25em] grid place-items-center border-b border-white/10 uppercase truncate px-3">{negocio}</div>
 
       <div className="flex items-center gap-3 px-4 py-4">
         <span className="w-10 h-10 rounded-full bg-arena-300 text-cafe-800 grid place-items-center font-bold uppercase">{nombre?.[0]}</span>

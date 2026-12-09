@@ -107,7 +107,9 @@ const construir = (q = {}) => {
 };
 
 const COLUMNAS = `v.sucursal_id, v.modalidad AS canal, v.id_global, v.mesa_id, m.numero_mesa, v.total, v.created_at, v.condicion_fiscal, v.tipo_no_fiscal, v.numero_no_fiscal,
-  u.username AS usuario, COALESCE(dv.devuelto, 0) AS devuelto, ${ESTADO_SQL} AS estado,
+  u.username AS usuario, v.sesion_apertura AS apertura_mesa,
+  (SELECT CASE WHEN SUM(pm.estado = 'activo') > 0 THEN NULL ELSE MAX(pm.fecha_cierre) END FROM pedidos pm WHERE pm.mesa_id = v.mesa_id AND pm.sesion_apertura = v.sesion_apertura) AS cierre_mesa,
+  COALESCE(dv.devuelto, 0) AS devuelto, ${ESTADO_SQL} AS estado,
   f.id AS factura_id, f.tipo_comprobante, f.punto_venta, f.numero, f.estado AS estado_arca, f.modalidad, f.cae,
   (SELECT GROUP_CONCAT(pv.metodo_pago ORDER BY pv.id) FROM pago_venta pv WHERE pv.venta_id = v.id) AS formas,
   (SELECT GROUP_CONCAT(COALESCE(fp.nombre, pv.metodo_pago) ORDER BY pv.id SEPARATOR ' + ') FROM pago_venta pv LEFT JOIN formas_pago fp ON fp.codigo = pv.metodo_pago WHERE pv.venta_id = v.id) AS formas_nombres,
@@ -144,7 +146,7 @@ const listar = async (q = {}, sucursales = null) => {
 const paraExportar = async (q = {}, sucursales = null) => {
   const f = await armar(q, sucursales);
   const max = (await Parametro.todos()).exportar_max_filas ?? 10000;
-  const [ventas] = await pool.query(`SELECT ${COLUMNAS} ${DESDE_SQL} ${f.where} ${f.orden} LIMIT ?`, [...f.params, max + 1]);
+  const [ventas] = await pool.query(`SELECT ${COLUMNAS}, v.detalle ${DESDE_SQL} ${f.where} ${f.orden} LIMIT ?`, [...f.params, max + 1]);
   if (ventas.length > max) throw Object.assign(new FiltroInvalido(`El resultado supera el límite de ${max} filas: acotá el filtro o dividí por períodos.`), { limite: max });
   return { ventas: conNombre(ventas, sucursales), totales: await totales(f) };
 };

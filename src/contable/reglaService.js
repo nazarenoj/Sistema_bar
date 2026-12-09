@@ -115,7 +115,7 @@ const sembrar = async (db = pool, vigencia = fechaLocal()) => {
   }
   // Reglas por criterio: la modalidad de la venta elige la cuenta de ingreso y la forma de pago, la de cobro.
   const INGRESO = { mostrador: 'ventas_mostrador', 'para llevar': 'ventas_mostrador', retiro: 'ventas_mostrador', delivery: 'ventas_delivery', mayorista: 'ventas_mayorista' };
-  const COBRO = { tarjeta_debito: 'bancos', tarjeta_credito: 'bancos', transferencia: 'bancos', cobro_online: 'bancos', cobro_plataforma: 'plataformas_a_cobrar', vale: 'gift_cards', 'vale:gift_card': 'gift_cards', 'vale:vale': 'vales' };
+  const COBRO = { tarjeta_debito: 'bancos', tarjeta_credito: 'bancos', transferencia: 'bancos', qr: 'bancos', cobro_online: 'bancos', cobro_plataforma: 'plataformas_a_cobrar', vale: 'gift_cards', 'vale:gift_card': 'gift_cards', 'vale:vale': 'vales' };
   const disp = new Set(Form.disponibles((m) => modulos.get(m), funciones).map((f) => f.id));
   for (const [form, lado] of [['venta', 'debe'], ['venta_regularizada', 'debe'], ['nota_credito_venta', 'haber'], ['factura_de_remitos', 'debe']]) {
     if (!disp.has(form)) continue;
@@ -134,7 +134,7 @@ const sembrar = async (db = pool, vigencia = fechaLocal()) => {
   const POR_CRITERIO = [
     ['gasto', 'gasto', 'bancos', null, 'bancos'], ['gasto', 'iva', 'bancos', null, 'bancos'], ['pago_comision', 'pago', 'bancos', null, 'bancos'], ['orden_pago', 'pago', 'bancos', null, 'bancos'],
     ['vencimiento_saldo', 'vencimiento', 'vale', 'vales', null], ['transferencia_cuentas', 'traspaso', 'bancos>caja', 'caja', 'bancos'], ['transferencia_cuentas', 'traspaso', 'caja>bancos', 'bancos', 'caja'],
-    ...['tarjeta_debito', 'tarjeta_credito', 'transferencia', 'cobro_online'].map((f) => ['recibo_cobro', 'cobro', f, 'bancos', null]),
+    ...['tarjeta_debito', 'tarjeta_credito', 'transferencia', 'qr', 'cobro_online'].map((f) => ['recibo_cobro', 'cobro', f, 'bancos', null]),
     ...['cheque', 'echeq'].map((f) => ['recibo_cobro', 'cobro', f, 'valores_a_depositar', null]),
   ];
   for (const [form, comp, criterio, claveDebe, claveHaber] of POR_CRITERIO) {
@@ -148,7 +148,7 @@ const sembrar = async (db = pool, vigencia = fechaLocal()) => {
   // La gift card se cobra con la forma de pago de la venta que la vende.
   if (disp.has('emision_gift_card')) {
     const base = await general('emision_gift_card', 'emision');
-    for (const criterio of ['tarjeta_debito', 'tarjeta_credito', 'transferencia', 'cobro_online']) {
+    for (const criterio of ['tarjeta_debito', 'tarjeta_credito', 'transferencia', 'qr', 'cobro_online']) {
       const banco = !base || await contar('emision_gift_card', 'emision', criterio) ? null : await Cuentas.porClave('bancos', db);
       if (!banco) continue;
       await agregar('emision_gift_card', 'emision', criterio, banco.id, base.cuenta_haber_id);

@@ -1,5 +1,6 @@
 import Modulo, { limpiar } from '../layout/Modulo'
 import * as api from '../../api'
+import { MONEDAS_TODAS } from './monedas'
 
 // Financiero (Fase G): cajas y cuentas, turnos, gastos, transferencias, liquidaciones, cheques, divisas e informes.
 const B = '/financiero'
@@ -37,7 +38,7 @@ const TABS = [
       crear: { titulo: 'Cuenta', ruta: `${B}/cuentas`, permiso: 'financiero.cajas.configurar', campos: [
         { k: 'nombre', etiqueta: 'Nombre', requerido: true },
         { k: 'tipo', etiqueta: 'Tipo', tipo: 'select', requerido: true, opciones: [['caja_efectivo', 'Caja de efectivo'], ['caja_reparto', 'Caja de reparto'], ['caja_fuerte', 'Caja fuerte'], ['banco', 'Banco'], ['billetera', 'Billetera'], ['procesador', 'Procesador de pagos'], ['pasarela', 'Pasarela']] },
-        { k: 'moneda', etiqueta: 'Moneda (si no es pesos)' },
+        { k: 'moneda', etiqueta: 'Moneda', tipo: 'select', requerido: true, defecto: 'ARS', fuente: MONEDAS_TODAS },
         { k: 'saldo_inicial', etiqueta: 'Saldo inicial', tipo: 'number' },
         { k: 'limite_descubierto', etiqueta: 'Límite de descubierto', tipo: 'number' },
         terminal, ciego,
