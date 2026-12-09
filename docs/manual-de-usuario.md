@@ -266,7 +266,7 @@ Cambia muchos precios de una vez.
 3. **Aplicar o programar** para una fecha. Los pedidos ya abiertos **no cambian**.
 4. Si te arrepentís, usá **Revertir**.
 
-Las **Promociones** (crear, editar, **Solo socios**, pausar) y su **Uso** (cuántas veces se aplicó cada una y cuánto descontó) están en **Precios y pagos**. En los días de una promoción tocás los días que vale; sin ninguno, vale todos. La **Lista por terminal** (asignar una lista de precios a una terminal) está acá.
+Las **Promociones** (crear, editar, pausar; «Solo para clientes socios» se tilda al crear o editar) y su **Uso** (cuántas veces se aplicó cada una y cuánto descontó) están en **Precios y pagos**. En los días de una promoción tocás los días que vale; sin ninguno, vale todos. La **Lista por terminal** (asignar una lista de precios a una terminal) está acá.
 
 ### 3.4 Precios y pagos
 

@@ -37,6 +37,16 @@ export default function ModalPedido({ mesa, productos, onClose, onMesaUpdate, ad
     const m = preciosLista[pedido.lista_precio_id]
     return m ? productos.map(p => (m.has(p.id) ? { ...p, precio: m.get(p.id) } : p)) : productos
   }
+  // Promociones que aplicarían hoy a cada pedido (las mismas que verá el cobro). Sin permiso de cobrar o con VEN-PROMOS apagada, no se muestran.
+  const [promosPedido, setPromosPedido] = useState({})
+  const firmaPedidos = cuentaData.pedidos.map(p => `${p.id}:${p.cliente_id ?? ''}:${p.items.map(i => `${i.producto_id}x${i.cantidad}`).join('.')}`).join('|')
+  useEffect(() => {
+    let vigente = true
+    Promise.all(cuentaData.pedidos.filter(p => p.items.length).map(p => api.llamar(`/mesas/${mesa.id}/total-cobro${api.qs({ pedido_id: p.id })}`)
+      .then(r => [p.id, r.promociones ?? []]).catch(() => [p.id, []])))
+      .then(r => vigente && setPromosPedido(Object.fromEntries(r)))
+    return () => { vigente = false }
+  }, [firmaPedidos]) // eslint-disable-line react-hooks/exhaustive-deps
   const cambiarLista = async (pedido_id, lista_precio_id) => {
     try { await api.llamar(`/listas-precio/pedidos/${pedido_id}`, { method: 'PUT', body: { lista_precio_id } }); await fetchPedidosActivos(); addToast('Lista cambiada: vale para lo que agregues desde ahora.') }
     catch (err) { addToast(err.message, 'error') }
@@ -471,6 +481,7 @@ export default function ModalPedido({ mesa, productos, onClose, onMesaUpdate, ad
                         </div>
 
                         <div className="p-3 border-t">
+                          {promosPedido[pedido.id]?.length > 0 && <p className="text-xs text-emerald-700 mb-2">🏷 Promoción: {promosPedido[pedido.id].map(x => `${x.nombre} −$${Number(x.importe).toFixed(2)}`).join(', ')}</p>}
                           {listas.length > 1 && (
                             <label className="flex items-center gap-2 text-xs text-stone-500 mb-2">Lista de precios
                               <select value={pedido.lista_precio_id ?? ''} onChange={e => cambiarLista(pedido.id, Number(e.target.value))} className="campo">

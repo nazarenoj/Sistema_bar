@@ -97,7 +97,7 @@ Las cuatro que se habían detectado leyendo el código se corrigieron en las pan
 - [ ] **RF34 · Listas de precios** (VEN-LISTAS): crear una lista con precios. ⚠ No se asigna a cliente ni a terminal en pantalla. 🆕 Pantalla creada: Ficha del cliente (lista) y Actualizar precios › Lista por terminal.
 - [ ] **RF35 · Aplicación de la lista:** elegir la lista en el pedido → lo que se agrega toma ese precio; sin precio usa el base y avisa. ⚠ El pedido no muestra la lista usada. 🆕 Pantalla creada: El pedido muestra la lista de cada ítem y permite cambiarla.
 - [ ] **RF36 · Promociones automáticas** (VEN-PROMOS): cumplir una promoción y cobrar → descuento visible en la venta y el ticket. ⚠ El formulario no marca "solo socios". 🆕 Pantalla creada: Actualizar precios › Promociones: editar › «Solo socios».
-- [ ] **RF37 · Gestión de promociones:** crear y pausar → la pausada no aplica. ⚠ Sin editar ni informe de uso en pantalla. 🆕 Pantalla creada: Precios y pagos › Promociones (editar, Solo socios, pausar) y Uso de promociones.
+- [ ] **RF37 · Gestión de promociones:** crear y pausar → la pausada no aplica. ⚠ Sin editar ni informe de uso en pantalla. 🆕 Pantalla creada: Precios y pagos › Promociones (editar con «Solo socios», pausar) y Uso de promociones.
 - [ ] **RF38 · Pantalla de cocina** (VEN-KDS): enviar un pedido → aparece, pasa a preparando, listo y entregado; marcar agotado.
 - [ ] **RF39 · Pedidos desde celular** (VEN-MOVIL, por API): operar desde dos dispositivos → no se pisan y el conflicto queda listado. ⚠ Sin pantalla móvil. 🆕 Pantalla creada: Pedido desde el celular (con la terminal registrada como tablet/celular).
 - [ ] **RF40 · Comisiones** (VEN-COMISIONES): vender con un vendedor → calcula su comisión; devolver la revierte.

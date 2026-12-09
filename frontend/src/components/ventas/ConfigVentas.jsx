@@ -112,7 +112,6 @@ export default function ConfigVentas({ addToast, usuario, confirm }) {
             </>)
             : pestana === 'promos' && puedePromos ? (f => <>
               <button onClick={() => setModal({ tipo: 'promo', valor: f })} className="btn btn-azul btn-chico mr-1">Editar</button>
-              <button onClick={() => alternar(`/promociones/${f.id}/solo-socios`, { solo_socios: !f.solo_socios })} className="btn bg-marca-600 hover:bg-marca-700 btn-chico mr-1">{f.solo_socios ? 'Para todos' : 'Solo socios'}</button>
               <button onClick={() => alternar(`/promociones/${f.id}/pausa`, { pausada: f.estado !== 'pausada' })} className="btn bg-marca-600 hover:bg-marca-700 btn-chico">{f.estado === 'pausada' ? 'Reanudar' : 'Pausar'}</button>
             </>)
             : undefined}
