@@ -39,7 +39,8 @@ const neto = (lineas) => {
 const linea = (regla, importe, detalle) => [
   { cuenta_id: regla.cuenta_debe_id, debe: importe, haber: 0, detalle }, { cuenta_id: regla.cuenta_haber_id, debe: 0, haber: importe, detalle }];
 
-// El cobro del comprobante, por forma de pago y en el orden en que Ventas las informa: lo que excede el total del comprobante corresponde a gift cards (RF25) y la cuenta corriente no es cobro.
+// El cobro del comprobante, por forma de pago y en el orden en que Ventas las informa: lo que excede el total del comprobante corresponde a gift cards (RF25).
+// Ni la cuenta corriente ni la compensación por cambio (Ventas RF50: la cancela la nota de crédito de lo devuelto) son cobro.
 const cobros = (pagos, totalComprobante) => {
   let resto = cts(totalComprobante);
   const out = [];
@@ -47,7 +48,7 @@ const cobros = (pagos, totalComprobante) => {
     const forma = p.forma ?? p.metodo_pago;
     const toma = Math.min(cts(p.importe), resto);
     resto -= toma;
-    if (toma > 0 && forma !== 'cuenta_corriente') out.push({ forma, importe: toma / 100 });
+    if (toma > 0 && !['cuenta_corriente', 'compensacion_cambio'].includes(forma)) out.push({ forma, importe: toma / 100 });
   }
   return out;
 };

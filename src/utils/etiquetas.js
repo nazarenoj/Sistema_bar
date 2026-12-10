@@ -18,6 +18,7 @@ const METODO_PAGO_LABEL = {
   vale: 'Vale / Gift card / Puntos',
   cobro_online: 'Cobro online (pasarela)',
   cobro_plataforma: 'Cobro por plataforma',
+  compensacion_cambio: 'Compensación por cambio',
 };
 
 // El número 0 es la mesa propia de un pedido sin salón: se nombra por su canal.

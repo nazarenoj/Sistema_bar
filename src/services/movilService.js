@@ -4,6 +4,7 @@ const Pedido = require('../models/pedidoModel');
 const Terminal = require('../models/terminalModel');
 const Notificacion = require('../models/notificacionModel');
 const Comandas = require('./comandaService');
+const LoteVenta = require('./loteVentaService');
 const Sucursal = require('../sucursales/contexto');
 const PedidoCtl = require('../controllers/pedidoController');
 const MesaCtl = require('../controllers/mesaController');
@@ -81,6 +82,10 @@ const operaciones = {
     if (cantidad !== undefined && (!Number.isInteger(cantidad) || cantidad <= 0)) throw invalida('La cantidad debe ser un entero mayor a cero.');
     if (cantidad !== undefined && it.peso && cantidad !== it.cantidad) throw invalida('Un pesable va por su peso: quitá el ítem y agregalo con el peso nuevo.');
     if (observaciones !== undefined && (typeof observaciones !== 'string' || observaciones.length > 255)) throw invalida('Las observaciones son un texto de hasta 255 caracteres.');
+    if (cantidad > it.cantidad) {
+      const loteNo = await LoteVenta.rechazo(conn, [{ ...it, cantidad: cantidad - it.cantidad }]);
+      if (loteNo) throw new Rechazo(loteNo.error, { estado: 'sin_lote' });
+    }
     await conn.query('UPDATE pedido_productos SET cantidad = ?, observaciones = ? WHERE id = ?', [cantidad ?? it.cantidad, observaciones === undefined ? it.observaciones : observaciones.trim() || null, it.id]);
     const [[n]] = await conn.query('SELECT version FROM pedido_productos WHERE id = ?', [it.id]);
     return { item_id: it.id, version_item: n.version };

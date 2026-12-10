@@ -10,6 +10,7 @@ import GraficosVentas from './GraficosVentas'
 import ReporteVentasModal from './ReporteVentasModal'
 import RemitosPendientes from './RemitosPendientes'
 import FormaReintegro, { reintegroDe } from './FormaReintegro'
+import ModalPedido from '../mesas/ModalPedido'
 import ConfirmDialog from '../ConfirmDialog'
 import useConfirm from '../../hooks/useConfirm'
 import { dinero, fecha, nombreMesa, numeroComprobante } from '../../utils/formato'
@@ -29,6 +30,7 @@ export default function RegistroVentas({ addToast, usuario }) {
   const [detalle, setDetalle] = useState(null)
   const [devolucion, setDevolucion] = useState(null) // { motivo, reingreso } mientras se completa el formulario
   const [devoluciones, setDevoluciones] = useState([])
+  const [canje, setCanje] = useState(null) // { mesa, productos, cambio } mientras se arma lo que el cliente se lleva
   const [graficos, setGraficos] = useState(false)
   const [reporteFacturadas, setReporteFacturadas] = useState(false)
   const [conItems, setConItems] = useState(true)
@@ -87,10 +89,23 @@ export default function RegistroVentas({ addToast, usuario }) {
     try {
       const items = Object.entries(devolucion.cantidades ?? {}).filter(([, c]) => Number(c) > 0).map(([linea, c]) => ({ linea: Number(linea), cantidad: Number(c) }))
       if (devolucion.parcial && !items.length) return addToast('Indicá la cantidad a devolver de al menos un producto.', 'error')
+      if (devolucion.cambio) return await empezarCambio(items)
       await api.llamar('/devoluciones', { method: 'POST', body: { venta_id_global: detalle.id_global, motivo: devolucion.motivo, reingreso: devolucion.reingreso, ...reintegroDe(devolucion), ...(detalle.cliente_id && { cliente_id: detalle.cliente_id }), ...(devolucion.parcial ? { items } : { todo: true }) } })
       addToast(devolucion.parcial ? 'Devolución registrada.' : 'Venta anulada y devolución registrada.')
       setDetalle(null); cargar()
     } catch (err) { addToast(err.message, 'error') }
+  }
+  // Devolución con cambio: se abre una venta de mostrador para lo que se lleva; al cobrarla se registra también la devolución.
+  const empezarCambio = async (items) => {
+    const valor = items.reduce((a, { linea, cantidad }) => { const l = detalle.detalle[linea]; return a + cantidad * l.precio_unitario - (l.importe_descuento ?? 0) * cantidad / l.cantidad }, 0)
+    const productos = await api.getProductos()
+    const p = await api.llamar('/pedidos', { method: 'POST', body: { modalidad: 'mostrador', referencia: 'Cambio' } })
+    setCanje({
+      productos,
+      mesa: { id: p.mesa_id, numero_mesa: 'Cambio', estado: 'ocupado', ticket_pendiente: false, virtual: true },
+      cambio: { venta_id_global: detalle.id_global, motivo: devolucion.motivo, reingreso: devolucion.reingreso, items, valor: Math.round(valor * 100) / 100, pagos: detalle.pagos },
+    })
+    setDetalle(null)
   }
   const set = (k) => (e) => setFiltros(f => ({ ...f, [k]: e.target.value }))
 
@@ -207,10 +222,17 @@ export default function RegistroVentas({ addToast, usuario }) {
               <p className="flex justify-between font-semibold border-t mt-1 pt-1"><span>Total</span><span>{dinero(detalle.total)}</span></p>
               {detalle.devuelto > 0 && <p className="flex justify-between text-rose-500"><span>Devuelto</span><span>−{dinero(detalle.devuelto)}</span></p>}
             </div>
+            {detalle.gift_cards?.length > 0 && (
+              <div>
+                <p className="font-semibold text-stone-700 mb-1">Gift cards</p>
+                {detalle.gift_cards.map(g => <p key={g.codigo} className="flex justify-between gap-3"><span className="font-mono">{g.codigo}</span><span>{dinero(g.importe)} · {g.estado}</span></p>)}
+                {api.can(usuario, 'ventas.cuenta.cobrar') && detalle.gift_cards.some(g => g.estado !== 'anulada') && <button onClick={() => imprimirTicket(`/api/ventas/${detalle.id_global}/gift-cards/ticket`).catch(err => addToast(err.message, 'error'))} className="underline text-cafe-800 mt-1">Imprimir gift card</button>}
+              </div>
+            )}
             {devoluciones.length > 0 && <div><p className="font-semibold text-stone-700 mb-1">Devoluciones</p><Detalle datos={devoluciones} /></div>}
             {api.can(usuario, 'ventas.devoluciones.crear') && detalle.estado !== 'anulada' && (
               devolucion === null
-                ? <div className="flex gap-2"><button onClick={() => setDevolucion({ motivo: '', reingreso: 'reingreso', parcial: false })} className="btn btn-rojo">Anular toda la venta</button><button onClick={() => setDevolucion({ motivo: '', reingreso: 'reingreso', parcial: true, cantidades: {} })} className="btn bg-amber-500 hover:bg-amber-600">Devolver productos</button></div>
+                ? <div className="flex gap-2"><button onClick={() => setDevolucion({ motivo: '', reingreso: 'reingreso', parcial: false })} className="btn btn-rojo">Anular toda la venta</button><button onClick={() => setDevolucion({ motivo: '', reingreso: 'reingreso', parcial: true, cantidades: {} })} className="btn bg-amber-500 hover:bg-amber-600">Devolver productos</button>{api.can(usuario, 'ventas.cuenta.cobrar') && <button onClick={() => setDevolucion({ motivo: '', reingreso: 'reingreso', parcial: true, cambio: true, cantidades: {} })} className="btn btn-azul">Cambiar productos</button>}</div>
                 : (
                   <form onSubmit={devolverTodo} className="grid grid-cols-2 gap-3 border-t pt-3">
                     {devolucion.parcial && (
@@ -226,8 +248,8 @@ export default function RegistroVentas({ addToast, usuario }) {
                     )}
                     <Campo etiqueta="Motivo" className="col-span-2"><input required value={devolucion.motivo} onChange={e => setDevolucion({ ...devolucion, motivo: e.target.value })} className="campo w-full" /></Campo>
                     <Campo etiqueta="Mercadería"><select value={devolucion.reingreso} onChange={e => setDevolucion({ ...devolucion, reingreso: e.target.value })} className="campo w-full"><option value="reingreso">Vuelve al stock</option><option value="merma">Se da de baja (merma)</option></select></Campo>
-                    <FormaReintegro pagos={detalle.pagos} devolucion={devolucion} onChange={setDevolucion} />
-                    <div className="flex items-end gap-2"><button className="btn btn-rojo">Confirmar</button><button type="button" onClick={() => setDevolucion(null)} className="btn bg-stone-400 hover:bg-stone-500">Cancelar</button></div>
+                    {!devolucion.cambio && <FormaReintegro pagos={detalle.pagos} devolucion={devolucion} onChange={setDevolucion} />}
+                    <div className="flex items-end gap-2"><button className="btn btn-rojo">{devolucion.cambio ? 'Elegir lo que se lleva' : 'Confirmar'}</button><button type="button" onClick={() => setDevolucion(null)} className="btn bg-stone-400 hover:bg-stone-500">Cancelar</button></div>
                   </form>
                 )
             )}
@@ -236,6 +258,7 @@ export default function RegistroVentas({ addToast, usuario }) {
         </Modal>
       )}
       {reporteFacturadas && <ReporteVentasModal addToast={addToast} onClose={() => setReporteFacturadas(false)} />}
+      {canje && <ModalPedido mesa={canje.mesa} productos={canje.productos} cambio={canje.cambio} onClose={() => { setCanje(null); cargar() }} onMesaUpdate={cargar} addToast={addToast} confirm={confirm} />}
       <ConfirmDialog state={confirmState} onResolve={resolveConfirm} />
     </div>
   )

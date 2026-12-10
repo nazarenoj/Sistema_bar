@@ -257,3 +257,15 @@ test('Financiero.RF23/RN25: el pago de una liquidación de comisiones sale de la
   assert.deepEqual([contra.importe, contra.vinculo_id], [2500.5, pago.id]);
   assert.equal(await saldo(banco.id), antes);
 });
+
+test('Ventas.RF41: si Financiero rechaza el pago de comisiones, la liquidación sigue cerrada y se puede pagar de nuevo', async () => {
+  const [r] = await pool.query("INSERT INTO comision_liquidaciones (id_global, tipo, desde, hasta, total, sucursal_id) VALUES ('LIQ-REINTENTO', 'mensual', '2026-10-01', '2026-10-31', 300, 1)");
+  const ruta = `/api/comisiones/liquidaciones/${r.insertId}`;
+  const pagar = (body) => api('POST', `${ruta}/pagar`, { token: adm.token, body });
+  const sinCaja = await pagar({});
+  assert.equal(sinCaja.status, 409);
+  assert.match(sinCaja.json.error, /de qué caja o cuenta/);
+  assert.equal((await api('GET', ruta, { token: adm.token })).json.estado, 'cerrada');
+  assert.equal((await pagar({ cuenta_id: banco.id })).json.estado, 'pagada');
+  assert.equal((await movs('venta=LIQ-REINTENTO')).length, 1);
+});

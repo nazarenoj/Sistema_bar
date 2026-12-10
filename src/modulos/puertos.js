@@ -18,6 +18,7 @@ const PUERTOS = {
       disponibleUnidades: async () => ({ cantidad: null }), firmarCompromiso: async () => 0,
       comprometer: async () => ({ ok: true, id_compromiso: null, sin_compromiso: true }), verificar: async () => ({ ok: true }), renovarCompromiso: async () => null, liberarCompromiso: async () => 0,
       alergenosLinea: async () => ({ alergenos: [], incompletos: false, disponible: false }),
+      lotesDeVenta: async () => [], motivoLote: async () => null,
       estadoSerie: async () => ({ controlada: false }), liberarSeries: async () => 0, seriesVigentes: async () => [],
       validarEtiqueta: async () => ({ valida: false, motivo: 'Sin Stock no se validan etiquetas propias.' }) },
   },

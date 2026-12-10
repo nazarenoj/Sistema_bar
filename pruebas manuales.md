@@ -106,10 +106,10 @@ Las cuatro que se habían detectado leyendo el código se corrigieron en las pan
 - [ ] **RF44 · Turnos y pedidos especiales:** cargar un pedido especial con fecha de entrega → aparece en su día y cambia de estado.
 - [ ] **RF45 · Indicadores:** abrir el tablero → total, ticket promedio, hora, turno, más vendidos y mozo cuadran con el registro. ⚠ Sin participación por modalidad ni plataformas.
 - [ ] **RF47 · Emisión concurrente:** facturar a la vez desde dos terminales → números correlativos sin repetir; una emisión dudosa se resuelve sin duplicar. ⚠ Necesita dos terminales y ARCA homologación.
-- [ ] **RF48 · Lote en la venta** (STK-LOTES, por API): vender indicando lote → descuenta de ese lote. ⚠ Sin pantalla. 🆕 Pantalla creada: Al agregar un artículo con lotes aparece el campo «Lote».
+- [ ] **RF48 · Lote en la venta** (STK-LOTES): al agregar un artículo con lotes, elegir uno de la lista → el pedido lo muestra y al cobrar descuenta de ese lote; pedir de más no deja agregarlo.
 - [ ] **RF49 · Forma de reintegro:** devolver en la forma original, en otra y repartido → otra forma pide supervisor y la suma debe igualar lo devuelto.
-- [ ] **RF50 · Devolución con cambio:** ⚠ No está hecho; no se puede probar.
-- [ ] **RF51 · Gift cards** (CLI-FIDEL, por API): vender una → se emite el código y no cuenta como venta. ⚠ Sin pantalla. 🆕 Pantalla creada: Productos › ficha › tipo «Gift card»; se vende como cualquier artículo.
+- [ ] **RF50 · Devolución con cambio:** en una venta, «Cambiar productos» → se lleva algo más caro (cobra la diferencia), más barato (la devuelve) o del mismo precio (no mueve plata).
+- [ ] **RF51 · Gift cards** (CLI-FIDEL): vender una → aparece el código, no entra en la factura ni en las ventas del día; no se paga con otra y, ya usada, no se devuelve. Ver `docs/guia-pruebas-rf47-51.md`.
 
 ## 3. Stock
 

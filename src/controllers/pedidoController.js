@@ -1,6 +1,7 @@
 const pool = require('../config/db');
 const Mesa = require('../models/mesaModel');
 const Pedido = require('../models/pedidoModel');
+const LoteVenta = require('../services/loteVentaService');
 const PorSucursal = require('../models/productoSucursalModel');
 const Sucursal = require('../sucursales/contexto');
 const Venta = require('../services/ventaService');
@@ -119,6 +120,8 @@ const modificarItem = async (req, res) => {
         const fr = await Franjas.disponible(conn, item.producto_id);
         if (!fr.disponible) return await falla(409, `"${item.nombre}" no se ofrece en este horario (${fr.franjas.join(', ')}).`, 'FUERA_DE_FRANJA');
       }
+      const loteNo = await LoteVenta.rechazo(conn, [{ ...item, cantidad: delta }]);
+      if (loteNo) return await falla(409, loteNo.error, 'LOTE_NO_DISPONIBLE');
       const v = await (await puertos.obtener('stock')).verificar([...items, { ...item, cantidad: delta }]).catch(() => ({ ok: true }));
       if (!v.ok) return await falla(409, `Sin disponible: ${v.sin_disponible.map((x) => `${x.nombre}: quedan ${x.disponible}, hacen falta ${x.requerido}`).join('; ')}.`, 'SIN_DISPONIBLE');
     }
@@ -242,6 +245,11 @@ const _resolverYAgregarProductos = async (pedido_id, productosConDatos, res, adv
 
     // Avisa ya, al agregar, si las existencias no alcanzan para la receta; el cierre vuelve a controlar y compromete (RN63).
     // Si Stock no responde no se bloquea acá: el cierre decide.
+    const loteNo = await LoteVenta.rechazo(conn, productosConDatos);
+    if (loteNo) {
+      await conn.rollback();
+      return res.status(409).json({ ...loteNo, codigo: 'LOTE_NO_DISPONIBLE' });
+    }
     const previos = await Pedido.getItems(pedido_id, conn);
     const v = await (await puertos.obtener('stock')).verificar([...previos, ...productosConDatos]).catch(() => ({ ok: true }));
     if (!v.ok) {

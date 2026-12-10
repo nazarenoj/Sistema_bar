@@ -212,20 +212,27 @@ const liquidar = async ({ tipo, desde, hasta }, { userId } = {}) => {
   return obtener(id);
 };
 
-const obtener = async (id) => {
-  const [[l]] = await pool.query('SELECT * FROM comision_liquidaciones WHERE id = ? AND sucursal_id = ?', [id, await Sucursal.id()]);
-  if (!l) return null;
-  // Pagada «pendiente de registro» hasta que Financiero confirma el egreso (Financiero RF23).
-  if (l.estado === 'pagada_pendiente_registro') {
-    const [[m]] = await pool.query("SELECT estado FROM mensajes_integracion WHERE doc_id_global = ? AND tipo = 'pago_comision' ORDER BY id DESC LIMIT 1", [l.id_global]);
-    if (m?.estado === 'confirmado') { await pool.query("UPDATE comision_liquidaciones SET estado = 'pagada' WHERE id = ?", [id]); l.estado = 'pagada'; }
+// Pagada «pendiente de registro» hasta que Financiero confirma el egreso (Financiero RF23). Si lo rechaza vuelve a mostrarse «cerrada», con el motivo, para pagarla de nuevo.
+const alDia = async (l) => {
+  if (l.estado !== 'pagada_pendiente_registro') return l;
+  const [[m]] = await pool.query("SELECT estado, motivo_rechazo FROM mensajes_integracion WHERE doc_id_global = ? AND tipo = 'pago_comision' ORDER BY id DESC LIMIT 1", [l.id_global]);
+  if (m?.estado === 'confirmado') {
+    await pool.query("UPDATE comision_liquidaciones SET estado = 'pagada' WHERE id = ?", [l.id]);
+    return { ...l, estado: 'pagada' };
   }
+  return m?.estado === 'rechazado' ? { ...l, estado: 'cerrada', pagada_at: null, pago_rechazado: m.motivo_rechazo } : l;
+};
+
+const obtener = async (id) => {
+  const [[fila]] = await pool.query('SELECT * FROM comision_liquidaciones WHERE id = ? AND sucursal_id = ?', [id, await Sucursal.id()]);
+  if (!fila) return null;
+  const l = await alDia(fila);
   const [items] = await pool.query('SELECT user_id, tipo, venta_id, devolucion_id, regla_id, base, costo, comision, nota FROM comision_items WHERE liquidacion_id = ? ORDER BY user_id, id', [id]);
   const conv = items.map((i) => ({ ...i, base: Number(i.base), costo: i.costo === null ? null : Number(i.costo), comision: Number(i.comision) }));
   const f = (d) => (d instanceof Date ? d.toISOString().slice(0, 10) : d);
   return { ...l, desde: f(l.desde), hasta: f(l.hasta), total: Number(l.total), vendedores: await porVendedor(conv), items: conv };
 };
-const listar = async () => (await pool.query('SELECT id, id_global, tipo, desde, hasta, estado, total, pagada_at FROM comision_liquidaciones WHERE sucursal_id = ? ORDER BY id DESC LIMIT 200', [await Sucursal.id()]))[0].map((l) => ({ ...l, total: Number(l.total) }));
+const listar = async () => Promise.all((await pool.query('SELECT id, id_global, tipo, desde, hasta, estado, total, pagada_at FROM comision_liquidaciones WHERE sucursal_id = ? ORDER BY id DESC LIMIT 200', [await Sucursal.id()]))[0].map((l) => alDia({ ...l, total: Number(l.total) })));
 
 // Marca la liquidación como pagada. Con Financiero el pago sale como egreso de la caja o cuenta elegida; sin él se marca a mano (RN38).
 const pagar = async (id, { medio_pago, cuenta_id } = {}, { userId } = {}) => {
@@ -236,13 +243,18 @@ const pagar = async (id, { medio_pago, cuenta_id } = {}, { userId } = {}) => {
   let estado = 'pagada';
   try {
     await conn.beginTransaction();
-    const msg = await M.publicar(conn, { origen: 'ventas', destino: 'financiero', tipo: 'pago_comision', docTipo: 'liquidacion_comision', docIdGlobal: l.id_global, userId,
-      contenido: { total: l.total, medio_pago: medio_pago ?? null, cuenta_id: cuenta_id ?? null, desde: l.desde, hasta: l.hasta } });
+    const contenido = { total: l.total, medio_pago: medio_pago ?? null, cuenta_id: cuenta_id ?? null, desde: l.desde, hasta: l.hasta };
+    const msg = (await M.reenviarCorregido(conn, l.id_global, 'pago_comision', contenido))
+      || (await M.publicar(conn, { origen: 'ventas', destino: 'financiero', tipo: 'pago_comision', docTipo: 'liquidacion_comision', docIdGlobal: l.id_global, userId, contenido }));
     if (msg) estado = 'pagada_pendiente_registro'; // Financiero lo registra por la bandeja de salida; se confirma cuando lo aplique
     await conn.query('UPDATE comision_liquidaciones SET estado = ?, medio_pago = ?, pagada_at = NOW() WHERE id = ?', [estado, medio_pago ?? null, id]);
     await conn.commit();
   } catch (err) { await conn.rollback(); throw err; } finally { conn.release(); }
-  return obtener(id);
+  if (estado === 'pagada') return obtener(id);
+  await M.procesarPendientes(); // se entrega ya, para avisar en el momento si Financiero lo rechaza
+  const r = await obtener(id);
+  if (r.pago_rechazado) throw invalida(`El pago no se registró: ${r.pago_rechazado}`, 409);
+  return r;
 };
 
 // Lo que lleva acumulado un vendedor en un período, sin liquidar (para que cada mozo vea lo suyo).

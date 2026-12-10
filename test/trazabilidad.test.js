@@ -18,7 +18,8 @@ after(async () => { await cerrar(); });
 const vender = async (p, cantidad, lote_indicado) => {
   const mesa = (await api('POST', '/api/mesas', { token, body: { numero_mesa: ++n, salon_id: 1 } })).json;
   const pedido = (await api('POST', '/api/pedidos', { token, body: { mesa_id: mesa.id } })).json;
-  await api('POST', `/api/pedidos/${pedido.id}/productos`, { token, body: { productos: [{ producto_id: p.id, cantidad, lote_indicado }] } });
+  const a = await api('POST', `/api/pedidos/${pedido.id}/productos`, { token, body: { productos: [{ producto_id: p.id, cantidad, lote_indicado }] } });
+  if (a.status !== 201) return a; // un lote que no sirve se rechaza al agregarlo
   const r = await api('POST', `/api/mesas/${mesa.id}/cerrar`, { token, headers: { 'X-ID-Solicitud': `cierre-traza-${++k}-abcdef` }, body: { metodo_pago: 'efectivo' } });
   if (r.status === 200) { await esperarMensajes(pool); await esperarMensajes(pool); }
   return r;

@@ -173,13 +173,16 @@ test('Clientes.RF29/EX30/EX31: el vale por devolución se emite con el reintegro
   await esperarMensajes(pool);
   const vale = (await fid(`/instrumentos?tipo=vale&devolucion_id=${dev.json.devolucion.id_global}`)).json[0];
   assert.deepEqual([vale.saldo, vale.cliente_id, vale.estado], [1000, ana.id, 'vigente']);
+  const ver = (await fid(`/instrumentos/${vale.id}`)).json;
+  assert.deepEqual([ver.codigo, ver.movimientos.map((m) => [m.movimiento, m.importe])], [vale.codigo, [['emision', 1000]]]);
+  assert.equal((await fid('/instrumentos/999999')).status, 404);
   // Un vale mayor al importe devuelto se rechaza (mensaje directo).
   const conn = await pool.getConnection();
   await M.publicar(conn, { origen: 'ventas', destino: 'clientes', tipo: 'emision_vale', docTipo: 'devolucion', docIdGlobal: 'DEV-MAL', contenido: { importe: 2000, importe_devuelto: 1000, venta_id_global: 'VTA-X', devolucion_id: 'DEV-MAL' } });
   conn.release();
   await esperarMensajes(pool);
   assert.match((await pool.query("SELECT motivo_rechazo FROM mensajes_integracion WHERE doc_id_global = 'DEV-MAL'"))[0][0].motivo_rechazo, /mayor al importe devuelto/);
-  // Gift card vendida y devuelta: sin canjes se anula; con canjes se rechaza la reversión (a la bandeja de pendientes).
+  // Gift card vendida y devuelta: sin canjes se anula; con canjes Ventas rechaza la devolución antes de reintegrar.
   const g1 = await vender([[tarjeta, 1]], efectivo(10000));
   const g1dev = await api('POST', '/api/devoluciones', { token, headers: { 'X-ID-Solicitud': 'devol-gc-1-abcdef' }, body: { venta_id_global: g1.json.venta_id_global, motivo: 'Se arrepintió', items: [{ linea: 0, cantidad: 1 }], autorizacion: AUT } });
   await esperarMensajes(pool);
@@ -188,7 +191,12 @@ test('Clientes.RF29/EX30/EX31: el vale por devolución se emite con el reintegro
   const g2 = await vender([[tarjeta, 1]], efectivo(10000));
   const gc2 = (await fid('/instrumentos?tipo=gift_card&estado=vigente')).json.find((i) => i.venta_id_global === g2.json.venta_id_global);
   assert.equal((await vender([[torta, 1]], [{ forma: 'vale', importe: 1000, instrumento: gc2.codigo }])).status, 200); // la canjea
-  await api('POST', '/api/devoluciones', { token, headers: { 'X-ID-Solicitud': 'devol-gc-2-abcdef' }, body: { venta_id_global: g2.json.venta_id_global, motivo: 'Se arrepintió', items: [{ linea: 0, cantidad: 1 }], autorizacion: AUT } });
+  const g2dev = await api('POST', '/api/devoluciones', { token, headers: { 'X-ID-Solicitud': 'devol-gc-2-abcdef' }, body: { venta_id_global: g2.json.venta_id_global, motivo: 'Se arrepintió', items: [{ linea: 0, cantidad: 1 }], autorizacion: AUT } });
+  assert.equal(g2dev.status, 400, JSON.stringify(g2dev.json)); // Ventas EX59
+  // Y si el pedido de reversión llegara igual, Clientes lo rechaza (a la bandeja de pendientes).
+  const c2 = await pool.getConnection();
+  await M.publicar(c2, { origen: 'ventas', destino: 'clientes', tipo: 'reversion_emision', docTipo: 'venta', docIdGlobal: g2.json.venta_id_global, docVersion: 99, secuencia: 2, contenido: { venta_id_global: g2.json.venta_id_global, codigos: [gc2.codigo] } });
+  c2.release();
   await esperarMensajes(pool);
   assert.match((await pool.query("SELECT motivo_rechazo FROM mensajes_integracion WHERE tipo = 'reversion_emision' AND estado = 'rechazado'"))[0][0].motivo_rechazo, /instrumento con canjes/);
   assert.equal((await fid(`/consulta?codigo=${gc2.codigo}`)).json[0].estado, 'vigente');

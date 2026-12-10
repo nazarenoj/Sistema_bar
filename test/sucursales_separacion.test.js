@@ -88,6 +88,7 @@ POST /api/pedidos/:id/productos/nombre
 GET /api/pedidos/:id/ticket
 GET /api/pedidos/abiertos
 GET /api/pedidos/estadisticas
+GET /api/pedidos/lotes/:productoId
 GET /api/pedidos/historial
 GET /api/pedidos/reporte
 GET /api/mesas/:id/comanda
@@ -127,6 +128,7 @@ GET /api/ventas/clientes/buscar
 GET /api/ventas/:idGlobal
 GET /api/ventas/:idGlobal/comprobante
 POST /api/ventas/:idGlobal/comprobante/recuperar
+GET /api/ventas/:idGlobal/gift-cards/ticket
 POST /api/ventas/:idGlobal/reimpresiones
 POST /api/ventas/:idGlobal/regularizar
 GET /api/devoluciones
@@ -619,6 +621,7 @@ GET /api/fidelizacion/consulta
 GET /api/fidelizacion/identificar
 GET /api/fidelizacion/informes
 GET /api/fidelizacion/instrumentos
+GET /api/fidelizacion/instrumentos/:id
 POST /api/fidelizacion/instrumentos/:id/anular
 POST /api/fidelizacion/instrumentos/:id/reactivar
 GET /api/fidelizacion/premio
@@ -1236,7 +1239,7 @@ test('ventas: el registro, los totales, las devoluciones y las comisiones son de
   assert.equal((await en1('POST', '/api/comisiones/liquidaciones', { tipo: 'semanal', desde: hoy, hasta: hoy })).status, 409, 'la sucursal 1 no liquida ventas de la 2');
 
   const ajenas = [
-    ['GET', `/api/ventas/${venta}`], ['GET', `/api/ventas/${venta}/comprobante`], ['POST', `/api/ventas/${venta}/comprobante/recuperar`],
+    ['GET', `/api/ventas/${venta}`], ['GET', `/api/ventas/${venta}/comprobante`], ['POST', `/api/ventas/${venta}/comprobante/recuperar`], ['GET', `/api/ventas/${venta}/gift-cards/ticket`],
     ['POST', `/api/ventas/${venta}/reimpresiones`, { formato: 'ticket', motivo: 'x' }],
     ['POST', `/api/ventas/${venta}/regularizar`, { tipo_comprobante: 11, doc_tipo: 99, doc_nro: '0', condicion_iva_receptor_id: 5 }],
     ['GET', `/api/comisiones/liquidaciones/${liquidacion.id}`], ['POST', `/api/comisiones/liquidaciones/${liquidacion.id}/pagar`, {}],
@@ -1590,6 +1593,11 @@ test('stock: depósitos, existencias, costos, lotes, tomas, producción, inocuid
   assert.deepEqual([lotes1.length, Number(lotes1[0].saldo), Number(lote2.saldo)], [1, 2, 6]);
   assert.deepEqual([await bien(en1('GET', '/api/lotes/vencimientos')), await bien(en1('GET', '/api/lotes/merma-fin-dia'))], [[], []]);
   assert.equal((await bien(en2('GET', '/api/lotes/vencimientos'))).length, 1);
+  const yogur = await bien(en1('POST', '/api/productos', { nombre: 'Yogur con lote compartido', precio: 1 }), 201);
+  await bien(en1('PUT', `/api/lotes/configuracion/producto/${yogur.id}`, { controla_lote: true }));
+  await bien(en2('POST', '/api/stock/ingresos', { motivo: 'compra', lineas: [{ item: { tipo: 'producto', id: yogur.id }, cantidad: 3, lote: { codigo: 'P-DOS', fecha_vencimiento: '2031-01-01' } }] }), 201);
+  assert.deepEqual(await bien(en1('GET', `/api/pedidos/lotes/${yogur.id}`)), []);
+  assert.deepEqual((await bien(en2('GET', `/api/pedidos/lotes/${yogur.id}`))).map((l) => l.codigo), ['P-DOS']);
   await ajenas([['PUT', `/api/lotes/${lote2.id}/bloqueo`, { bloqueado: true, motivo: 'x' }], ['POST', '/api/lotes/merma-fin-dia', { lotes: [lote2.id] }], ['GET', `/api/trazabilidad/lotes/${lote2.id}/ascendente`], ['GET', `/api/trazabilidad/lotes/${lote2.id}/descendente`], ['POST', `/api/trazabilidad/lotes/${lote2.id}/retirar`, { motivo: 'x' }]]);
   await bien(en2('GET', `/api/trazabilidad/lotes/${lote2.id}/ascendente`));
   await bien(en2('GET', `/api/trazabilidad/lotes/${lote2.id}/descendente`));
@@ -2167,6 +2175,8 @@ test('clientes y compras: las fichas son de todos; cuentas, fidelización, compr
   await bien(en1('GET', `/api/fidelizacion/consulta?codigo=${vale.codigo}`), 404);
   await limpio(en1('GET', `/api/fidelizacion/consulta?q=41222333`), 'consulta');
   await bien(en3('GET', `/api/fidelizacion/consulta?codigo=${vale.codigo}`));
+  await bien(en1('GET', `/api/fidelizacion/instrumentos/${vale.id}`), 404);
+  assert.equal((await bien(en3('GET', `/api/fidelizacion/instrumentos/${vale.id}`))).codigo, vale.codigo);
   for (const accion of ['anular', 'reactivar']) await bien(en1('POST', `/api/fidelizacion/instrumentos/${vale.id}/${accion}`, { motivo: 'ajeno', dias: 5 }), 404);
   const ajena = await en1('POST', '/api/fidelizacion/retenciones', { codigo: vale.codigo, importe: 5 }, clave());
   assert.ok(ajena.status === 404 || ajena.json.estado !== 'retenida', JSON.stringify(ajena.json));

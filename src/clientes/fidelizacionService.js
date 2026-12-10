@@ -277,6 +277,12 @@ const instrumentoDe = async (id) => {
   if (!i) throw invalida('Instrumento no encontrado.', 404);
   return i;
 };
+// Un instrumento con su historia de movimientos.
+const ver = async (id) => {
+  const i = await instrumentoDe(id);
+  const [movs] = await pool.query('SELECT created_at AS fecha, movimiento, importe, venta_id_global, motivo FROM fid_instrumento_movs WHERE instrumento_id = ? ORDER BY id', [i.id]);
+  return { ...(await detalleInstrumento(i)), movimientos: movs.map((m) => ({ ...m, importe: num(m.importe) })) };
+};
 const anular = async (id, { motivo }, { userId = null } = {}) => {
   if (!String(motivo ?? '').trim()) throw invalida('Anular un instrumento exige el motivo.');
   const i = await instrumentoDe(id);
@@ -313,7 +319,8 @@ const emitirVale = async (conn, c, ctx) => {
 // Revertir la emisión de una gift card: si ya tiene canjes se rechaza (EX31); si no, se anula con un contramovimiento.
 const revertirEmision = async (conn, c, ctx) => {
   conFuncion(ctx);
-  const [insts] = await conn.query('SELECT * FROM fid_instrumentos WHERE venta_id_global = ? AND tipo IN (?, ?) FOR UPDATE', [c.venta_id_global, 'gift_card', 'vale']);
+  const [todos] = await conn.query('SELECT * FROM fid_instrumentos WHERE venta_id_global = ? AND tipo IN (?, ?) FOR UPDATE', [c.venta_id_global, 'gift_card', 'vale']);
+  const insts = c.codigos ? todos.filter((i) => c.codigos.includes(i.codigo)) : todos; // una devolución parcial anula solo las gift cards devueltas
   if (!insts.length) throw new M.RechazoNegocio('No hay instrumentos emitidos por esa venta.');
   for (const i of insts) {
     const [[{ canjes }]] = await conn.query("SELECT COUNT(*) AS canjes FROM fid_instrumento_movs WHERE instrumento_id = ? AND movimiento = 'canje'", [i.id]);
@@ -323,6 +330,7 @@ const revertirEmision = async (conn, c, ctx) => {
     const saldo = await saldoDe(i.id, conn);
     if (saldo > 0) await conn.query("INSERT INTO fid_instrumento_movs (instrumento_id, movimiento, importe, venta_id_global, id_operacion, motivo) VALUES (?, 'anulacion', ?, ?, ?, 'Anulación o devolución de la venta')", [i.id, -saldo, c.venta_id_global, `${ctx.idOperacion}:${i.id}`]);
     await conn.query("UPDATE fid_instrumentos SET estado = 'anulado' WHERE id = ?", [i.id]);
+    await conn.query("UPDATE fid_retenciones SET estado = 'liberada' WHERE instrumento_id = ? AND estado = 'vigente'", [i.id]); // la retención que tomó la devolución
   }
   return { anulados: insts.length };
 };
@@ -483,6 +491,7 @@ const giftCardsPorCobrar = async () => {
 Funciones.registrarComprobacion('CLI-FIDEL', { pendientes: saldosVigentes, datosVigentes: giftCardsPorCobrar });
 
 module.exports = {
+  ver,
   FidelizacionInvalida, programa, configurarPrograma, vigente, crearRegla, reglas, activarRegla, esSocio, adherir, baja, altaRapida, socio, identificar,
   acumular, revertir, saldoPuntos, saldoSellos, premio, canjearSellos, ajustar, saldoDe, consultar, instrumentos, recargarSaldo, anular, reactivar,
   emitirGiftCard, emitirVale, revertirEmision, retener, liberar, renovar, consumir, vencer, informes, hoy,

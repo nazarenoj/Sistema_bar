@@ -164,8 +164,8 @@ export const Fidelizacion = (p) => (
       ] },
     { id: 'instrumentos', titulo: 'Vales y gift cards', ruta: '/fidelizacion/instrumentos', ver: { titulo: 'Instrumento', ruta: (f) => `/fidelizacion/instrumentos/${f.id}` },
       acciones: [
-        { titulo: 'Anular', estilo: 'rojo', permiso: 'clientes.fidelizacion.gestionar', ruta: (f) => `/fidelizacion/instrumentos/${f.id}/anular`, mostrar: (f) => f.estado === 'activo', mensaje: 'Instrumento anulado.', campos: [{ k: 'motivo', etiqueta: 'Motivo', requerido: true }] },
-        { titulo: 'Reactivar', permiso: 'clientes.fidelizacion.gestionar', ruta: (f) => `/fidelizacion/instrumentos/${f.id}/reactivar`, mostrar: (f) => f.estado === 'anulado', mensaje: 'Instrumento reactivado.' },
+        { titulo: 'Anular', estilo: 'rojo', permiso: 'clientes.fidelizacion.gestionar', ruta: (f) => `/fidelizacion/instrumentos/${f.id}/anular`, mostrar: (f) => f.estado === 'vigente', mensaje: 'Instrumento anulado.', campos: [{ k: 'motivo', etiqueta: 'Motivo', requerido: true }] },
+        { titulo: 'Reactivar', permiso: 'clientes.fidelizacion.gestionar', ruta: (f) => `/fidelizacion/instrumentos/${f.id}/reactivar`, mostrar: (f) => f.estado === 'vencido', mensaje: 'Instrumento reactivado.', campos: [{ k: 'motivo', etiqueta: 'Motivo', requerido: true }] },
       ] },
     { id: 'informes', titulo: 'Informes', ruta: '/fidelizacion/informes' },
   ]} />

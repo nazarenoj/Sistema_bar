@@ -75,6 +75,24 @@ const verificar = async (lineas) => {
   return faltan.length ? { ok: false, sin_disponible: faltan } : { ok: true };
 };
 
+// Lotes que se pueden elegir al vender un producto, en orden FEFO. Vacío si no controla lote.
+const lotesDeVenta = async (productoId) => {
+  const item = { tipo: 'producto', id: productoId };
+  if (!(await Lotes.controla(pool, item))) return [];
+  const dep = await Deposito.depositoDeProducto(productoId, pool);
+  const { vencido_politica: politica } = await Lotes.config(pool, item);
+  return (await Lotes.conSaldo(pool, item, dep.id)).filter((l) => Lotes.usable(l, politica))
+    .map((l) => ({ codigo: l.codigo, saldo: l.saldo, fecha_vencimiento: l.fecha_vencimiento && new Date(l.fecha_vencimiento).toISOString().slice(0, 10), vencido: Lotes.vencido(l) }));
+};
+
+// Por qué no sirve el lote indicado para esa cantidad, o null si sirve. Un ítem sin control de lote ignora el lote indicado.
+const motivoLote = async (productoId, codigo, cantidad) => {
+  const item = { tipo: 'producto', id: productoId };
+  if (!(await Lotes.controla(pool, item))) return null;
+  const dep = await Deposito.depositoDeProducto(productoId, pool);
+  return Lotes.motivoNoDisponible(pool, item, dep.id, codigo, cantidad);
+};
+
 // Pide el compromiso. Devuelve { ok: true, id_compromiso, vence_ms } (id nulo si ningún ítem bloquea) o { ok: false, sin_disponible:
 // [{ nombre, deposito, requerido, disponible }] con lo que no alcanza. Con la misma idSolicitud devuelve el mismo compromiso.
 // `reemplazaA`: el compromiso anterior (cambió la cantidad o venció) se libera y se toma el nuevo.
@@ -82,10 +100,7 @@ const comprometer = async ({ idSolicitud, lineas, reemplazaA = null, userId = nu
   // Lote indicado en la línea (Ventas RF48): si no sirve, se rechaza informando el motivo para elegir otro o dejar FEFO (EX57).
   const loteNo = [];
   for (const l of lineas.filter((x) => x.lote_indicado)) {
-    const dep = await Deposito.depositoDeProducto(l.producto_id, pool);
-    const item = { tipo: 'producto', id: l.producto_id };
-    if (!(await Lotes.controla(pool, item))) continue; // un ítem sin control de lote ignora el lote indicado
-    const motivo = await Lotes.motivoNoDisponible(pool, item, dep.id, l.lote_indicado, l.cantidad);
+    const motivo = await motivoLote(l.producto_id, l.lote_indicado, l.cantidad);
     if (motivo) loteNo.push({ linea: l.linea, producto_id: l.producto_id, lote: l.lote_indicado, motivo });
   }
   if (loteNo.length) return { ok: false, lote_no_disponible: loteNo };
@@ -180,4 +195,4 @@ const comprometidos = async () => {
   return new Map(rows.map((r) => [r.recurso, Number(r.t)]));
 };
 
-module.exports = { firmar, disponibleUnidades, verificar, comprometer, renovar, liberar, consumir, comprometidos, recursoDe };
+module.exports = { lotesDeVenta, motivoLote, firmar, disponibleUnidades, verificar, comprometer, renovar, liberar, consumir, comprometidos, recursoDe };

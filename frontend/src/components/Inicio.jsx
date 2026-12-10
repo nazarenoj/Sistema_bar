@@ -64,6 +64,15 @@ export default function Inicio({ addToast }) {
               <p className="text-xs uppercase tracking-wide text-stone-500">{MODULOS[i.modulo] ?? i.modulo}</p>
               <p className="text-sm text-stone-700 mb-1">{i.nombre}</p>
               <p className="text-2xl font-semibold text-cafe-800">{valor(i)}</p>
+              {i.serie?.length > 0 && (
+                <ul className="mt-2 max-h-40 overflow-y-auto text-sm text-stone-700 divide-y divide-stone-200">
+                  {i.serie.map(x => (
+                    <li key={x.clave} className="flex justify-between gap-2 py-0.5">
+                      <span className="truncate">{i.id === 'ventas.por_hora' ? `${x.clave}:00` : x.clave}</span><span className="shrink-0">{valor({ ...i, disponible: true, valor: x.valor })}</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
               {i.comparacion && !i.comparacion.sin_base && (
                 <p className={`text-xs mt-1 ${i.comparacion.diferencia >= 0 ? 'text-marca-700' : 'text-rose-500'}`}>
                   {i.comparacion.diferencia >= 0 ? '▲' : '▼'} {Math.abs(i.comparacion.porcentaje)}% vs. período anterior

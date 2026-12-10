@@ -6,7 +6,7 @@ const Sucursal = require('../sucursales/contexto');
 
 // Qué formas de pago llegan a una caja o cuenta (Financiero RF02). Algunas no mueven fondos: el cobro a cuenta corriente es una deuda del
 // cliente (Clientes) y el vale o gift card es un canje, no un ingreso (Ventas RN77).
-const NO_FONDOS = new Set(['cuenta_corriente', 'vale']);
+const NO_FONDOS = new Set(['cuenta_corriente', 'vale', 'compensacion_cambio']);
 
 const listar = async () => {
   const [filas] = await pool.query(

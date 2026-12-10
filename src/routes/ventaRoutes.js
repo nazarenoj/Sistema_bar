@@ -10,7 +10,7 @@ const { enviarReporte, FORMATOS_VALIDOS, FORMATO_POR_DEFECTO } = require('../ser
 const { TIPO_COMPROBANTE_LABEL, etiqueta, nombreMesa } = require('../utils/etiquetas');
 const Factura = require('../models/facturaModel');
 const { generarFacturaPDF } = require('../services/facturaPdfService');
-const { generarTicketVenta } = require('../services/ticketService');
+const { generarTicketVenta, generarTicketGift } = require('../services/ticketService');
 const { recuperarDesdeArca } = require('../services/recuperarComprobanteService');
 const { requierePermiso, conSucursales } = require('../middleware/requierePermiso');
 const { alcanceVentas, ventaVisible } = require('../middleware/requiereAlcance');
@@ -143,6 +143,17 @@ router.get('/:idGlobal/comprobante', requierePermiso('ventas.reimprimir'), async
     if (factura) return await generarFacturaPDF(res, factura, { items, copia: 'DUPLICADO', formato });
     const [[m]] = await pool.query('SELECT numero_mesa FROM mesas WHERE id = ?', [venta.mesa_id]);
     generarTicketVenta(res, { venta, numeroMesa: m?.numero_mesa ?? '—', formato });
+  } catch (err) { next(err); }
+});
+
+// Ticket de emisión de las gift cards de una venta (RF51): se imprime al cobrar y se puede reimprimir desde el registro.
+router.get('/:idGlobal/gift-cards/ticket', requierePermiso('ventas.cuenta.cobrar'), async (req, res, next) => {
+  try {
+    const venta = await Venta.obtener(req.params.idGlobal);
+    if (!venta || !(await ventaVisible(req, req.params.idGlobal))) return res.status(404).json({ error: 'Venta no encontrada.' });
+    const giftCards = venta.gift_cards.filter((g) => g.estado !== 'anulada');
+    if (!giftCards.length) return res.status(404).json({ error: 'Esta venta no tiene gift cards.' });
+    generarTicketGift(res, { venta, giftCards });
   } catch (err) { next(err); }
 });
 

@@ -24,7 +24,9 @@ router.patch('/:id/posicion', requierePermiso('ventas.salon.configurar'), update
 router.patch('/:id/color', requierePermiso('ventas.salon.configurar'), updateColor);
 router.patch('/:id/tamano', requierePermiso('ventas.salon.configurar'), updateTamano);
 router.get('/:id/total-cobro', requierePermiso('ventas.cuenta.cobrar'), totalCobro);
-router.post('/:id/cerrar', requierePermiso('ventas.cuenta.cobrar'), cerrarCuenta);
+// Un cierre con `cambio` también devuelve mercadería (Ventas RF50): pide además ese permiso.
+const puedeDevolver = requierePermiso('ventas.devoluciones.crear');
+router.post('/:id/cerrar', requierePermiso('ventas.cuenta.cobrar'), (req, res, next) => (req.body?.cambio ? puedeDevolver(req, res, next) : next()), cerrarCuenta);
 router.post('/:id/confirmar-ticket', requierePermiso('ventas.cuenta.cobrar'), confirmarTicket);
 router.post('/:id/sillas', requierePermiso('ventas.salon.configurar'), crearSilla);
 router.delete('/:id', requierePermiso('ventas.salon.configurar'), remove);

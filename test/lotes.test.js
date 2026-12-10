@@ -28,7 +28,8 @@ const saldoLote = async (p, codigo) => (await lotes(p)).filter((l) => l.codigo =
 const vender = async (p, cantidad, lote_indicado) => {
   const mesa = (await api('POST', '/api/mesas', { token, body: { numero_mesa: ++n, salon_id: 1 } })).json;
   const pedido = (await api('POST', '/api/pedidos', { token, body: { mesa_id: mesa.id } })).json;
-  await api('POST', `/api/pedidos/${pedido.id}/productos`, { token, body: { productos: [{ producto_id: p.id, cantidad, lote_indicado }] } });
+  const a = await api('POST', `/api/pedidos/${pedido.id}/productos`, { token, body: { productos: [{ producto_id: p.id, cantidad, lote_indicado }] } });
+  if (a.status !== 201) return a; // un lote que no sirve se rechaza al agregarlo
   const r = await api('POST', `/api/mesas/${mesa.id}/cerrar`, { token, headers: { 'X-ID-Solicitud': `cierre-lote-${++k}-abcdef` }, body: { metodo_pago: 'efectivo' } });
   if (r.status === 200) { await esperarMensajes(pool); await esperarMensajes(pool); }
   return r;
@@ -111,6 +112,39 @@ test('Stock.EX57: un lote indicado no disponible se rechaza en el compromiso; si
   const m = (await pool.query("SELECT l.codigo, m.origen_lote, m.lote_indicado FROM stock_movimientos m JOIN lotes l ON l.id = m.lote_id WHERE m.documento = 'TST01-LOTEFEFO0000000000000001'"))[0];
   assert.deepEqual(m.map((x) => [x.codigo, x.origen_lote, x.lote_indicado]), [['BUENO', 'fefo', 'VIEJO']]);
   assert.equal((await pool.query("SELECT COUNT(*) n FROM notificaciones WHERE tipo = 'lote_indicado_no_respetado'"))[0][0].n, 1);
+});
+
+test('Ventas.RF48/EX57: el lote se controla al agregar, cuenta lo que ya está en pedidos abiertos y se elige de una lista', async () => {
+  const p = await conLote('Ricota L11');
+  await ingreso(p, 10, { codigo: 'R-TARDE', fecha_vencimiento: dia(40) });
+  await ingreso(p, 10, { codigo: 'R-PRONTO', fecha_vencimiento: dia(10) });
+  await ingreso(p, 10, { codigo: 'R-VENCIDO', fecha_vencimiento: dia(-1) });
+  const lista = async () => (await api('GET', `/api/pedidos/lotes/${p.id}`, { token })).json.map((l) => [l.codigo, l.disponible]);
+  assert.deepEqual(await lista(), [['R-PRONTO', 10], ['R-TARDE', 10]]); // el vencido no se ofrece
+
+  const mesa = (await api('POST', '/api/mesas', { token, body: { numero_mesa: ++n, salon_id: 1 } })).json;
+  const pedido = (await api('POST', '/api/pedidos', { token, body: { mesa_id: mesa.id } })).json;
+  const agregar = (...productos) => api('POST', `/api/pedidos/${pedido.id}/productos`, { token, body: { productos: productos.map((x) => ({ producto_id: p.id, ...x })) } });
+  const demas = await agregar({ cantidad: 6, lote_indicado: 'R-TARDE' }, { cantidad: 6, lote_indicado: 'R-TARDE' }); // juntas no entran
+  assert.deepEqual([demas.status, demas.json.codigo], [409, 'LOTE_NO_DISPONIBLE']);
+  assert.equal((await agregar({ cantidad: 7, lote_indicado: 'R-TARDE' })).status, 201);
+  assert.deepEqual(await lista(), [['R-PRONTO', 10], ['R-TARDE', 3]]);
+  const otra = await agregar({ cantidad: 4, lote_indicado: 'R-TARDE' });
+  assert.equal(otra.status, 409);
+  assert.match(otra.json.error, /solo quedan 10, y ya hay 7 en pedidos abiertos/);
+
+  const cuenta = (await api('GET', `/api/mesas/${mesa.id}/pedidos-activos`, { token })).json;
+  const item = cuenta.pedidos[0].items[0];
+  assert.equal(item.lote_indicado, 'R-TARDE');
+  const subir = (cantidad) => api('PATCH', `/api/pedidos/${pedido.id}/productos/${item.id}`, { token, body: { cantidad } });
+  assert.equal((await subir(11)).status, 409); // tampoco se pasa subiendo la cantidad
+  assert.equal((await subir(10)).status, 200);
+
+  // Si se bloquea después de agregado, el cobro lo sigue frenando.
+  const l = (await lotes(p)).find((x) => x.codigo === 'R-TARDE');
+  await api('PUT', `/api/lotes/${l.id}/bloqueo`, { token, body: { bloqueado: true, motivo: 'retiro' } });
+  const cobro = await api('POST', `/api/mesas/${mesa.id}/cerrar`, { token, headers: { 'X-ID-Solicitud': `cierre-lote-${++k}-abcdef` }, body: { metodo_pago: 'efectivo' } });
+  assert.deepEqual([cobro.status, cobro.json.codigo], [409, 'LOTE_NO_DISPONIBLE']);
 });
 
 test('Stock.RN06: un lote vencido no se usa si el ítem lo bloquea; si solo advierte, sí', async () => {

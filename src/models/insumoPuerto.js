@@ -34,6 +34,8 @@ puertos.registrar('stock', {
   },
   disponibleUnidades: (productoId) => Compromiso.disponibleUnidades(productoId),
   verificar: (items) => Compromiso.verificar(items.map((i, linea) => ({ linea, producto_id: i.producto_id, cantidad: aStock(i) }))),
+  lotesDeVenta: (productoId) => Compromiso.lotesDeVenta(productoId),
+  motivoLote: (productoId, codigo, cantidad) => Compromiso.motivoLote(productoId, codigo, cantidad),
   estadoSerie: (productoId, numero) => Series.estadoParaVenta(productoId, numero),
   liberarSeries: (idSolicitud) => Series.liberarPorCompromiso(`SER:${idSolicitud}`),
   seriesVigentes: () => Series.vigentes(),

@@ -11,7 +11,7 @@ import { imprimirTicket, descargarArchivo } from '../../utils/ticket'
 const formatHora = (fecha) =>
   fecha ? new Date(fecha).toLocaleString('es-AR', { hour12: false }) : '—'
 
-export default function ModalPedido({ mesa, productos, onClose, onMesaUpdate, addToast, confirm }) {
+export default function ModalPedido({ mesa, productos, cambio, onClose, onMesaUpdate, addToast, confirm }) {
   useEscape(onClose)
   const [localEstado, setLocalEstado] = useState(mesa.estado)
   const [ticketPendiente, setTicketPendiente] = useState(!!mesa.ticket_pendiente)
@@ -311,14 +311,16 @@ export default function ModalPedido({ mesa, productos, onClose, onMesaUpdate, ad
       delete solicitudes.current[destino]
       setCobro(null)
       setFacturaInfo(result.factura)
-      addToast(`${pedido ? `Silla ${silla} cobrada` : 'Cuenta cerrada'} · Total: $${Number(result.total_acumulado).toFixed(2)}`)
+      addToast(`${pedido ? `Silla ${silla} cobrada` : result.cambio ? 'Cambio registrado' : 'Cuenta cerrada'} · Total: $${Number(result.total_acumulado).toFixed(2)}`)
+      if (result.cambio?.nota_credito && result.cambio.nota_credito.estado !== 'aprobada') addToast('La nota de crédito quedó pendiente: reintentala desde Facturación.', 'error')
+      const gift = result.gift_cards && { codigos: result.gift_cards, url: `/api/ventas/${result.venta_id_global}/gift-cards/ticket` }
       onMesaUpdate()
       if (result.ticket_pendiente) {
         // Era lo último abierto: la mesa sigue ocupada hasta imprimir o descargar el ticket.
         setTicketPendiente(true)
-        setTicketPrompt(pedido ? { ...ticketSilla(pedido, silla), cierre: true, onDismiss: onClose } : ticketCuentaMesa())
+        setTicketPrompt({ ...(pedido ? { ...ticketSilla(pedido, silla), cierre: true, onDismiss: onClose } : ticketCuentaMesa()), gift })
       } else {
-        setTicketPrompt(ticketSilla(pedido, silla))
+        setTicketPrompt({ ...ticketSilla(pedido, silla), gift })
         await fetchPedidosActivos()
       }
     } catch (err) {
@@ -373,6 +375,7 @@ export default function ModalPedido({ mesa, productos, onClose, onMesaUpdate, ad
               {!isLibre && cuentaData.hora_apertura && (
                 <p className="mt-2 text-xs opacity-90">Mesa abierta desde: {formatHora(cuentaData.hora_apertura)}</p>
               )}
+              {cambio && <p className="mt-2 text-sm font-semibold">Devuelve ${cambio.valor.toFixed(2)}: agregá lo que se lleva y tocá «Cerrar Cuenta».</p>}
             </div>
             <button onClick={onClose}
               className="p-2 rounded-full hover:bg-white/20 transition text-xl leading-none mt-1">✕</button>
@@ -443,6 +446,7 @@ export default function ModalPedido({ mesa, productos, onClose, onMesaUpdate, ad
                                     <td className="px-3 py-2 font-medium text-stone-800">
                                       {item.nombre}
                                       {item.lista && <span className="block text-xs text-stone-400">Lista: {item.lista}</span>}
+                                      {item.lote_indicado && <span className="block text-xs text-stone-500">Lote {item.lote_indicado}</span>}
                                       {item.modificadores?.length > 0 && <span className="block text-xs text-stone-500">{item.modificadores.map(m => m.nombre).join(', ')}</span>}
                                       {item.alergenos?.length > 0 && <span className="block text-xs text-amber-700">Contiene: {item.alergenos.map(a => a.nombre).join(', ')}</span>}
                                       {item.alergenos_pendientes && <span className="block text-xs italic text-amber-700">Alérgenos derivados pendientes de calcular</span>}
@@ -563,6 +567,7 @@ export default function ModalPedido({ mesa, productos, onClose, onMesaUpdate, ad
           pedidoId={cobro.pedido?.id}
           titulo={cobro.pedido ? `Cobrar silla ${cobro.silla}` : 'Cerrar cuenta'}
           clienteInicial={(() => { const p = cobro.pedido ?? cuentaData.pedidos.find(x => x.cliente_id); return p?.cliente_id ? { id: p.cliente_id, razon_social: p.cliente } : null })()}
+          cambio={cambio}
           submitting={submitting}
           onCancel={() => setCobro(null)}
           onConfirm={handleConfirmarCierre}
@@ -603,6 +608,15 @@ export default function ModalPedido({ mesa, productos, onClose, onMesaUpdate, ad
                 : '¿Querés imprimir o descargar el ticket?'}
             </p>
             <div className="flex flex-col gap-2">
+              {ticketPrompt.gift && (
+                <>
+                  {ticketPrompt.gift.codigos.map(g => <p key={g.codigo} className="text-sm">Gift card ${Number(g.importe).toFixed(2)}: <b className="font-mono">{g.codigo}</b></p>)}
+                  <button onClick={() => imprimirTicket(ticketPrompt.gift.url).catch(err => addToast(err.message, 'error'))}
+                    className="bg-marca-600 text-white py-2.5 rounded-xl font-semibold hover:bg-marca-700 transition">
+                    🎁 Imprimir gift card
+                  </button>
+                </>
+              )}
               <button onClick={handleImprimirTicket} disabled={ticketBusy}
                 className="bg-cafe-800 text-white py-2.5 rounded-xl font-semibold
                   hover:bg-cafe-700 transition disabled:opacity-50">

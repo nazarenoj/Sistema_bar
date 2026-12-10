@@ -3,6 +3,7 @@ import useEscape from '../../hooks/useEscape'
 import * as api from '../../api'
 import Spinner from '../Spinner'
 import BuscadorCliente from './BuscadorCliente'
+import FormaReintegro, { reintegroDe } from '../ventas/FormaReintegro'
 import { dinero } from '../../utils/formato'
 
 const ICONOS = { efectivo: '💵', tarjeta_debito: '💳', tarjeta_credito: '💳', transferencia: '🏦', qr: '📱', cuenta_corriente: '📒', vale: '🎁' }
@@ -50,7 +51,7 @@ const CONDICIONES_IVA_RECEPTOR = [
 // Paso explícito al cerrar cuenta: método de pago + (opcionalmente) tipo de comprobante ARCA y
 // datos del receptor. "Emitir factura" es una opción, no algo obligatorio: si ARCA está caído o
 // la cuenta no requiere comprobante fiscal, se puede cerrar sin facturar. Ver ModalPedido.jsx.
-export default function CierreCuentaModal({ mesaId, pedidoId, titulo = 'Cerrar cuenta', clienteInicial, onConfirm, onCancel, submitting }) {
+export default function CierreCuentaModal({ mesaId, pedidoId, titulo = 'Cerrar cuenta', clienteInicial, cambio, onConfirm, onCancel, submitting }) {
   useEscape(onCancel)
   const [config, setConfig] = useState(null)
   const [loadingConfig, setLoadingConfig] = useState(true)
@@ -84,7 +85,13 @@ export default function CierreCuentaModal({ mesaId, pedidoId, titulo = 'Cerrar c
   const base = centavos(previa?.total)
   const rebaja = !descuento?.valor ? 0 : descuento.tipo === 'porcentaje' ? Math.round(base * Number(descuento.valor) / 100) : centavos(descuento.valor)
   const total = (base - rebaja) / 100
-  const falta = mixto ? (centavos(total) - mixto.reduce((a, p) => a + centavos(p.importe), 0)) / 100 : 0
+  // Devolución con cambio: lo que trae paga la cuenta nueva; se cobra o se le devuelve solo la diferencia.
+  const compensa = cambio ? Math.min(centavos(cambio.valor), base - rebaja) / 100 : 0
+  const aCobrar = (centavos(total) - centavos(compensa)) / 100
+  const aDevolver = cambio ? (centavos(cambio.valor) - centavos(compensa)) / 100 : 0
+  const nada = !!cambio && !!previa && aCobrar <= 0
+  const [reintegro, setReintegro] = useState({})
+  const falta = mixto ? (centavos(aCobrar) - mixto.reduce((a, p) => a + centavos(p.importe), 0)) / 100 : 0
   const porCodigo = (c) => formas.find(f => f.codigo === c)
   const usaCuenta = (mixto ?? [pago]).some(p => p.forma === 'cuenta_corriente' || p.forma === 'vale')
   const cambiarFila = (i, cambio) => setMixto(m => m.map((p, k) => (k === i ? { ...p, ...cambio } : p)))
@@ -152,14 +159,15 @@ export default function CierreCuentaModal({ mesaId, pedidoId, titulo = 'Cerrar c
       if (!(rebaja !== 0 && rebaja < base)) return setError('El valor no puede ser cero y un descuento tiene que ser menor que el total. Un valor negativo es un recargo.')
       if (!descuento.motivo.trim()) return setError('Indicá el motivo del descuento o recargo.')
     }
-    if (mixto && falta !== 0) return setError(`La suma de los pagos no coincide con el total ${dinero(total)}.`)
-    if (usaCuenta && !cliente && (mixto ?? [pago]).some(p => p.forma === 'cuenta_corriente')) return setError('Para cobrar a cuenta corriente elegí el cliente.')
+    if (!nada && mixto && falta !== 0) return setError(`La suma de los pagos no coincide con el total ${dinero(aCobrar)}.`)
+    if (!nada && usaCuenta && !cliente && (mixto ?? [pago]).some(p => p.forma === 'cuenta_corriente')) return setError('Para cobrar a cuenta corriente elegí el cliente.')
     setError(null)
-    const unico = armarPago(pago, total)
-    const pagos = mixto ? { pagos: mixto.map(p => armarPago(p, Number(p.importe))) }
+    const unico = armarPago(pago, aCobrar)
+    const pagos = nada ? { pagos: [] } : mixto ? { pagos: mixto.map(p => armarPago(p, Number(p.importe))) }
       : Object.keys(unico).length > 2 ? { pagos: [unico] } : { metodo_pago: pago.forma }
     onConfirm({
       ...pagos,
+      ...(cambio && { cambio: { venta_id_global: cambio.venta_id_global, motivo: cambio.motivo, reingreso: cambio.reingreso, items: cambio.items, ...(aDevolver > 0 && reintegroDe(reintegro)) } }),
       ...(cliente && { cliente_id: cliente.id }),
       ...(premio && { premio_sellos: { regla_id: Number(premio) } }),
       ...(descuento && { descuento: { tipo: descuento.tipo, valor: Number(descuento.valor), motivo: descuento.motivo.trim() } }),
@@ -186,10 +194,17 @@ export default function CierreCuentaModal({ mesaId, pedidoId, titulo = 'Cerrar c
         </div>
 
         <div className="p-6">
+          {cambio && previa && (
+            <div className="text-sm text-stone-600 mb-2">
+              <p className="flex justify-between"><span>Lo que se lleva</span><span>{dinero(total)}</span></p>
+              <p className="flex justify-between"><span>Lo que devuelve</span><span>−{dinero(cambio.valor)}</span></p>
+            </div>
+          )}
           <div className="flex justify-between items-center rounded-xl border bg-stone-50 px-4 py-3 mb-4">
-            <span className="text-sm font-semibold text-stone-600">A cobrar</span>
-            <span className="text-2xl font-black text-rose-600">{previa ? dinero(total) : '…'}</span>
+            <span className="text-sm font-semibold text-stone-600">{aDevolver > 0 && previa ? 'A devolverle' : 'A cobrar'}</span>
+            <span className="text-2xl font-black text-rose-600">{previa ? dinero(aDevolver > 0 ? aDevolver : aCobrar) : '…'}</span>
           </div>
+          {previa && aDevolver > 0 && <div className="grid grid-cols-2 gap-2 mb-4"><FormaReintegro pagos={cambio.pagos} devolucion={reintegro} onChange={setReintegro} /></div>}
           {previa?.promociones?.length > 0 && <p className="text-xs text-emerald-600 mb-3">Promociones: {previa.promociones.map(p => `${p.nombre} −${dinero(p.importe)}`).join(', ')}</p>}
 
           {previa?.ajuste_forma_pago && (({ nombre, porcentaje, importe }) => (
@@ -219,6 +234,7 @@ export default function CierreCuentaModal({ mesaId, pedidoId, titulo = 'Cerrar c
             </div>
           )}
 
+          {!nada && (<>
           <p className="text-xs font-bold uppercase tracking-wider text-stone-400 mb-2">Método de pago</p>
           {!mixto ? (
             <div className="mb-3 space-y-2">
@@ -231,7 +247,7 @@ export default function CierreCuentaModal({ mesaId, pedidoId, titulo = 'Cerrar c
                   </button>
                 ))}
               </div>
-              <ExtrasPago forma={porCodigo(pago.forma)} pago={pago} importe={total} onChange={c => setPago(p => ({ ...p, ...c }))} />
+              <ExtrasPago forma={porCodigo(pago.forma)} pago={pago} importe={aCobrar} onChange={c => setPago(p => ({ ...p, ...c }))} />
             </div>
           ) : (
             <div className="mb-3 space-y-3">
@@ -258,6 +274,7 @@ export default function CierreCuentaModal({ mesaId, pedidoId, titulo = 'Cerrar c
             className="text-sm underline text-cafe-800 mb-4 disabled:opacity-40">
             {mixto ? 'Pagar con una sola forma' : 'Pagar con varias formas'}
           </button>
+          </>)}
 
           <div className="mb-4">
             <p className="text-xs font-bold uppercase tracking-wider text-stone-400 mb-2">Cliente {usaCuenta ? '' : '(opcional)'}</p>

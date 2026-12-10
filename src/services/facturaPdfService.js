@@ -62,6 +62,7 @@ const armarUrlQr = (factura) => {
 // `copia`: 'ORIGINAL' para la impresión al cerrar la cuenta, 'DUPLICADO' cuando se reimprime desde
 // el historial (ver facturaController.getPdf vs ticketController.ticketCuentaMesa).
 const generarFacturaPDF = async (res, factura, { items = [], copia = 'ORIGINAL', formato = 'ticket' } = {}) => {
+  items = await require('./giftCardService').sinGift(items); // la gift card no es parte del comprobante fiscal (Ventas RN77)
   const qrBuffer = await QRCode.toBuffer(armarUrlQr(factura), { margin: 1, width: 130 });
 
   const alto = Math.max(520, 390 + items.length * 26);

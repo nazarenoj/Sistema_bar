@@ -11,6 +11,7 @@ const llamar = require('../modulos/llamar');
 const Funciones = require('../funciones/servicio');
 const afipService = require('./afipService');
 const Venta = require('./ventaService');
+const GiftCards = require('./giftCardService');
 const { idGlobal } = require('../utils/idGlobal');
 
 // Anulación y devolución de ventas (Ventas RF15, RF49, RN19, RN76). Cada devolución es un documento propio:
@@ -23,6 +24,26 @@ class DevolucionInvalida extends Error {}
 
 const NC_DE = { 1: 3, 6: 8, 11: 13 }; // Factura A/B/C -> Nota de Crédito A/B/C
 const centavos = (n) => Math.round(Number(n) * 100);
+const COMPENSACION = 'compensacion_cambio'; // lo devuelto en un cambio paga la venta nueva: no mueve dinero (RF50)
+
+// Lo que se reintegra por una cantidad de una línea: el precio efectivamente cobrado, con su descuento en proporción (RN34).
+const importeDeLinea = (l, cantidad) => Math.round((cantidad * l.precio_unitario - (l.importe_descuento ?? 0) * cantidad / l.cantidad) * 100) / 100;
+
+// Cuánto vale lo que el cliente trae a cambiar. Las demás validaciones las hace `devolver`.
+const valorDe = (venta, items) => {
+  if (!Array.isArray(items) || !items.length) throw new DevolucionInvalida('Indicá los productos que devuelve.');
+  return items.reduce((a, { linea, cantidad }) => {
+    const l = venta.detalle[linea];
+    if (!l || !Number.isInteger(cantidad) || cantidad <= 0) throw new DevolucionInvalida('Ítem de devolución inválido.');
+    return a + centavos(importeDeLinea(l, cantidad));
+  }, 0) / 100;
+};
+
+// Las formas por las que entró plata en la venta: lo que se pagó con una compensación no es una forma a la que volver.
+const pagosDelCliente = (venta) => {
+  const p = venta.pagos.filter((x) => x.metodo_pago !== COMPENSACION);
+  return p.length ? p : [{ metodo_pago: 'efectivo', importe: venta.total }];
+};
 
 // Reparto por defecto del reintento: proporcional a lo pagado con cada forma, con el redondeo en la última (RN76).
 const repartoOriginal = (pagos, totalVenta, total) => {
@@ -40,7 +61,7 @@ const repartoOriginal = (pagos, totalVenta, total) => {
 const necesitaAutorizacion = async (venta, reintegro) => {
   if (!Array.isArray(reintegro) || !reintegro.length) return false;
   if (!((await Parametro.todos()).reintegro_otra_forma_requiere_supervisor ?? 1)) return false;
-  const originales = new Set(venta.pagos.map((p) => p.metodo_pago));
+  const originales = new Set(pagosDelCliente(venta).map((p) => p.metodo_pago));
   return reintegro.some((r) => !originales.has(r.forma));
 };
 
@@ -50,18 +71,19 @@ const yaDevuelto = async (conn, ventaId) => {
   return new Map(rows.map((r) => [r.linea, Number(r.cantidad)]));
 };
 
-// items: [{ linea, cantidad }] o `todo: true` para anular lo que quede.
-const devolver = async (idGlobalVenta, { items, todo, motivo, reingreso = 'reingreso', reintegro, series = [], cliente_id: clienteVale = null }, { idSolicitud, userId, autorizadoPor, terminalId = null, autorizar = null } = {}) => {
+// items: [{ linea, cantidad }] o `todo: true` para anular lo que quede. Devolución con cambio (RF50): `externa` es la transacción de la venta nueva
+// (acá no se confirma ni se emite la nota de crédito: la devuelve `emitirNotaCredito`) y `cambio` = { venta_id_global, compensacion }.
+const devolver = async (idGlobalVenta, { items, todo, motivo, reingreso = 'reingreso', reintegro, series = [], cliente_id: clienteVale = null }, { idSolicitud, userId, autorizadoPor, terminalId = null, autorizar = null, conn: externa = null, cambio = null } = {}) => {
   if (typeof motivo !== 'string' || !motivo.trim()) throw new DevolucionInvalida('El motivo es obligatorio.');
   if (!['reingreso', 'merma'].includes(reingreso)) throw new DevolucionInvalida('"reingreso" debe ser reingreso o merma.');
   const venta = await Venta.obtener(idGlobalVenta, { deLaEmpresa: true });
   if (!venta) throw Object.assign(new DevolucionInvalida('Venta no encontrada.'), { status: 404 });
 
-  const conn = await pool.getConnection();
-  let devolucion, itemsDev, reintegros, nc;
+  const conn = externa ?? await pool.getConnection();
+  let devolucion, itemsDev, reintegros, nc, gift = { codigos: [], importe: 0, retenciones: [] };
   const advertencias = [];
   try {
-    await conn.beginTransaction();
+    if (!externa) await conn.beginTransaction();
     // Se serializa sobre la venta: dos devoluciones simultáneas no pueden devolver dos veces lo mismo.
     await conn.query('SELECT id FROM ventas WHERE id = ? FOR UPDATE', [venta.id]);
     const devuelto = await yaDevuelto(conn, venta.id);
@@ -75,8 +97,7 @@ const devolver = async (idGlobalVenta, { items, todo, motivo, reingreso = 'reing
       const l = venta.detalle[linea];
       if (!l || !Number.isInteger(cantidad) || cantidad <= 0) throw new DevolucionInvalida('Ítem de devolución inválido.');
       if (cantidad > l.cantidad - (devuelto.get(linea) ?? 0)) throw new DevolucionInvalida(`No se puede devolver más de lo vendido y no devuelto de "${l.nombre}".`);
-      // Lo devuelto es el precio efectivamente cobrado: el importe de la línea menos su descuento de promoción, en proporción (RN34).
-      const importe = Math.round((cantidad * l.precio_unitario - (l.importe_descuento ?? 0) * cantidad / l.cantidad) * 100) / 100;
+      const importe = importeDeLinea(l, cantidad);
       const base = { linea, producto_id: l.producto_id, nombre: l.nombre, cantidad, precio_unitario: Math.round(importe / cantidad * 100) / 100, importe };
       if (!l.serie) return base;
       // Un artículo con número de serie: Ventas pide indicar si tiene falla y, con falla, el motivo (Ventas RN79).
@@ -90,16 +111,23 @@ const devolver = async (idGlobalVenta, { items, todo, motivo, reingreso = 'reing
 
     // Reintegro: el reparto original salvo que el usuario elija otro (RF49).
     // Una sola forma sin importe recibe todo lo devuelto.
-    reintegros = reintegro?.length ? reintegro.map((r) => (reintegro.length === 1 && r.importe === undefined ? { ...r, importe: total } : r)) : repartoOriginal(venta.pagos, venta.total, total);
-    const originales = new Set(venta.pagos.map((p) => p.metodo_pago));
-    const otras = reintegros.filter((r) => !originales.has(r.forma));
+    // En un cambio solo se reintegra la diferencia: el resto compensa la venta nueva.
+    if (reintegro?.some((r) => r.forma === COMPENSACION)) throw new DevolucionInvalida('La compensación por cambio la arma el sistema.');
+    const compensado = cambio ? Math.min(cambio.compensacion, total) : 0;
+    const resto = (centavos(total) - centavos(compensado)) / 100;
+    const pagados = pagosDelCliente(venta);
+    const elegido = !(resto > 0) ? [] : reintegro?.length ? reintegro.map((r) => (reintegro.length === 1 && r.importe === undefined ? { ...r, importe: resto } : r))
+      : repartoOriginal(pagados, pagados.reduce((a, p) => a + Number(p.importe), 0), resto);
+    reintegros = compensado > 0 ? [{ forma: COMPENSACION, importe: compensado }, ...elegido] : elegido;
+    const originales = new Set(pagados.map((p) => p.metodo_pago));
+    const otras = elegido.filter((r) => !originales.has(r.forma));
     // Online y plataformas se reintegran por donde se cobraron (RN76.6); a la cuenta corriente solo vuelve lo que salió de ella (RN76.2).
     if (otras.length && (originales.has('cobro_online') || originales.has('cobro_plataforma'))) throw new DevolucionInvalida('Esta venta se reintegra por la pasarela o la plataforma: no se elige otra forma.');
     if (otras.some((r) => r.forma === 'cuenta_corriente')) throw new DevolucionInvalida('Solo vuelve a cuenta corriente lo que se pagó con cuenta corriente.');
-    if (reintegros.some((r) => r.forma === 'vale') && !(await Funciones.estaActiva('CLI-FIDEL', conn))) throw new DevolucionInvalida('El vale necesita la función CLI-FIDEL.');
+    if (elegido.some((r) => r.forma === 'vale') && !(await Funciones.estaActiva('CLI-FIDEL', conn))) throw new DevolucionInvalida('El vale necesita la función CLI-FIDEL.');
     const [formas] = await conn.query("SELECT codigo FROM formas_pago WHERE activa = 1 OR codigo IN ('cobro_online', 'cobro_plataforma')");
     const activas = new Set(formas.map((f) => f.codigo));
-    for (const r of reintegros) {
+    for (const r of elegido) {
       if (!activas.has(r.forma)) throw new DevolucionInvalida(`La forma de reintegro "${r.forma}" no existe o está desactivada.`);
       if (!(Number(r.importe) > 0)) throw new DevolucionInvalida('Cada importe de reintegro debe ser mayor a cero.');
     }
@@ -123,6 +151,8 @@ const devolver = async (idGlobalVenta, { items, todo, motivo, reingreso = 'reing
       }
     }
 
+    gift = await GiftCards.retenerParaDevolver(conn, idGlobalVenta, itemsDev, (m) => new DevolucionInvalida(m));
+
     const restante = venta.detalle.reduce((a, l, i) => a + l.cantidad - (devuelto.get(i) ?? 0), 0);
     for (const i of itemsDev.filter((x) => x.serie)) {
       const r = await SerieVenta.devolver(conn, { producto_id: i.producto_id, serie: i.serie, venta_id_global: idGlobalVenta, falla: i.condicion === 'con_falla', motivo: i.motivo_falla });
@@ -131,8 +161,8 @@ const devolver = async (idGlobalVenta, { items, todo, motivo, reingreso = 'reing
     const tipo = itemsDev.reduce((a, i) => a + i.cantidad, 0) === restante ? 'total' : 'parcial';
     const id_global = await idGlobal();
     const [r] = await conn.query(
-      'INSERT INTO devoluciones (id_global, venta_id, tipo, total, motivo, reingreso, id_solicitud, creado_por, autorizado_por, sucursal_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-      [id_global, venta.id, tipo, total, motivo.trim(), reingreso, idSolicitud ?? null, userId ?? null, autorizadoPor ?? null, await Sucursal.id()]);
+      'INSERT INTO devoluciones (id_global, venta_id, tipo, total, motivo, reingreso, id_solicitud, creado_por, autorizado_por, sucursal_id, importe_gift, venta_cambio_id_global) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      [id_global, venta.id, tipo, total, motivo.trim(), reingreso, idSolicitud ?? null, userId ?? null, autorizadoPor ?? null, await Sucursal.id(), gift.importe, cambio?.venta_id_global ?? null]);
     for (const i of itemsDev)
       await conn.query('INSERT INTO devolucion_items (devolucion_id, linea, producto_id, nombre, cantidad, precio_unitario) VALUES (?, ?, ?, ?, ?, ?)',
         [r.insertId, i.linea, i.producto_id, i.nombre, i.cantidad, i.precio_unitario]);
@@ -153,11 +183,13 @@ const devolver = async (idGlobalVenta, { items, todo, motivo, reingreso = 'reing
     // Venta a cuenta corriente: el débito se anula (devolución total) o baja (parcial) en la cuenta del cliente. Con la misma ID_Global de la venta y una
     // secuencia posterior, Clientes lo retiene hasta que el débito original esté confirmado (Clientes RN37).
     const [[debitoCC]] = await conn.query("SELECT JSON_EXTRACT(contenido, '$.importe') AS importe FROM mensajes_integracion WHERE doc_id_global = ? AND tipo = 'debito_venta' LIMIT 1", [idGlobalVenta]);
-    if (debitoCC) {
-      const aCuenta = Number(debitoCC.importe);
-      await Mensajeria.publicar(conn, tipo === 'total' || total >= Number(venta.total)
+    // En un cambio lo compensado se sigue debiendo (paga la venta nueva): la cuenta baja solo por la diferencia que vuelve a ella.
+    const aCuenta = Number(debitoCC?.importe ?? 0);
+    const baja = cambio ? elegido.filter((x) => x.forma === 'cuenta_corriente').reduce((a, x) => a + Number(x.importe), 0) : Math.min(total, aCuenta);
+    if (debitoCC && baja > 0) {
+      await Mensajeria.publicar(conn, !cambio && (tipo === 'total' || total >= Number(venta.total))
         ? { origen: 'ventas', destino: 'clientes', tipo: 'anulacion_debito', docTipo: 'venta', docIdGlobal: idGlobalVenta, docVersion: r.insertId, secuencia: 2, userId, solicitud: idSolicitud, contenido: { venta_id_global: idGlobalVenta } }
-        : { origen: 'ventas', destino: 'clientes', tipo: 'devolucion_debito', docTipo: 'venta', docIdGlobal: idGlobalVenta, docVersion: r.insertId, secuencia: 2, userId, solicitud: idSolicitud, contenido: { venta_id_global: idGlobalVenta, importe: Math.min(total, aCuenta) } });
+        : { origen: 'ventas', destino: 'clientes', tipo: 'devolucion_debito', docTipo: 'venta', docIdGlobal: idGlobalVenta, docVersion: r.insertId, secuencia: 2, userId, solicitud: idSolicitud, contenido: { venta_id_global: idGlobalVenta, importe: baja } });
     }
 
     // Fidelización: la devolución revierte lo acumulado y los canjes de la venta; devolver la venta de una gift card anula el instrumento (o se rechaza si tiene canjes);
@@ -166,22 +198,23 @@ const devolver = async (idGlobalVenta, { items, todo, motivo, reingreso = 'reing
       const dev = { origen: 'ventas', destino: 'clientes', docTipo: 'venta', docIdGlobal: idGlobalVenta, docVersion: r.insertId, secuencia: 2, userId, solicitud: idSolicitud };
       const [[acum]] = await conn.query("SELECT 1 AS si FROM mensajes_integracion WHERE doc_id_global = ? AND tipo = 'acumulacion_fidelizacion' LIMIT 1", [idGlobalVenta]);
       if (acum) await Mensajeria.publicar(conn, { ...dev, tipo: 'reversion_fidelizacion', contenido: { venta_id_global: idGlobalVenta } });
-      const [[gift]] = await conn.query("SELECT 1 AS si FROM mensajes_integracion WHERE doc_id_global = ? AND tipo = 'emision_gift_card' LIMIT 1", [idGlobalVenta]);
-      if (gift) await Mensajeria.publicar(conn, { ...dev, tipo: 'reversion_emision', contenido: { venta_id_global: idGlobalVenta } });
+      if (gift.codigos.length) await Mensajeria.publicar(conn, { ...dev, tipo: 'reversion_emision', contenido: { venta_id_global: idGlobalVenta, codigos: gift.codigos } }); // solo las devueltas
       for (const x of reintegros.filter((v) => v.forma === 'vale'))
         await Mensajeria.publicar(conn, { ...dev, tipo: 'emision_vale', docVersion: r.insertId * 100 + 1, contenido: { cliente_id: clienteVale ?? null, importe: x.importe, venta_id_global: idGlobalVenta, devolucion_id: id_global, importe_devuelto: total } });
     }
 
     // Nota de crédito: solo si la venta tenía una factura aprobada que corregir.
     const original = await Factura.getBySesion(venta.mesa_id, venta.sesion_apertura, conn);
-    if (original?.estado === 'aprobada') {
+    const importeNc = (centavos(total) - centavos(gift.importe)) / 100; // la gift card no estaba en la factura (RN77)
+    if (original?.estado === 'aprobada' && importeNc > 0) {
       nc = await Factura.create({
         mesa_id: venta.mesa_id, sesion_apertura: venta.sesion_apertura, metodo_pago: reintegros.length > 1 ? 'mixto' : reintegros[0].forma,
         tipo_comprobante: NC_DE[original.tipo_comprobante], punto_venta: afipConfig.puntoVenta, doc_tipo: original.doc_tipo, doc_nro: original.doc_nro,
         condicion_iva_receptor_id: original.condicion_iva_receptor_id, receptor_nombre: original.receptor_nombre, domicilio_receptor: original.domicilio_receptor,
-        importe_total: total, entorno: afipConfig.entorno, creado_por: userId, devolucion_id: r.insertId, comprobante_origen_id: original.id,
+        importe_total: importeNc, entorno: afipConfig.entorno, creado_por: userId, devolucion_id: r.insertId, comprobante_origen_id: original.id,
       }, conn);
       nc.original = original;
+      nc.importe = importeNc;
     }
 
     // Efectos en otros módulos: el contramovimiento del cobro y el evento contable (no para una venta no fiscal, RN84).
@@ -193,33 +226,38 @@ const devolver = async (idGlobalVenta, { items, todo, motivo, reingreso = 'reing
       contenido: { ...contenido, motivo: motivo.trim(), devolucion_id_global: id_global, saldo_autorizado_por: saldoAutorizadoPor, saldo_no_verificado: saldoNoVerificado, terminal_id: terminalId } });
     if (venta.condicion_fiscal !== 'no_fiscal') await Mensajeria.publicar(conn, { origen: 'ventas', destino: 'contable', tipo: 'venta_devuelta', docTipo: 'devolucion', docIdGlobal: id_global, userId, solicitud: idSolicitud,
       contenido: { ...contenido, modalidad: venta.modalidad, lineas_contables: await lineasContables(conn, itemsDev), fecha_ms: Date.now() } });
-    await conn.commit();
+    if (!externa) await conn.commit();
     devolucion = { id: r.insertId, id_global, tipo, total, reingreso };
   } catch (err) {
-    await conn.rollback();
+    if (!externa) await conn.rollback();
+    await GiftCards.liberar(gift.retenciones);
     if (err.code === 'ER_DUP_ENTRY' && /solicitud/.test(err.message)) throw new DevolucionInvalida('Esta devolución ya fue registrada con esa clave de solicitud.');
     throw err;
   } finally {
-    conn.release();
+    if (!externa) conn.release();
   }
-  Mensajeria.despertar();
 
   // Fuera de la transacción: si ARCA falla, la devolución ya está y la nota de crédito queda para reintentar.
-  let notaCredito = null;
-  if (nc) {
+  // `pendiente`: en un cambio, mientras la factura nueva no esté autorizada la nota de crédito no se pide (RF50, EX61).
+  const emitirNotaCredito = async ({ pendiente = null, idIntento = idSolicitud } = {}) => {
+    if (!nc) return null;
     try {
+      if (pendiente) throw new Error(pendiente);
       const resultado = await afipService.emitirFactura({
         tipoComprobante: nc.tipo_comprobante, docTipo: nc.doc_tipo, docNro: nc.doc_nro, condicionIvaReceptorId: nc.condicion_iva_receptor_id,
-        importeTotal: devolucion.total, idIntento: idSolicitud, facturaId: nc.id,
+        importeTotal: nc.importe, idIntento, facturaId: nc.id,
         comprobanteAsociado: { Tipo: nc.original.tipo_comprobante, PtoVta: nc.original.punto_venta, Nro: nc.original.numero },
       });
       await Factura.updateResultado(nc.id, resultado);
     } catch (err) {
-      await Factura.updateResultado(nc.id, { estado: 'error', importeTotal: devolucion.total, observaciones: err.message });
+      await Factura.updateResultado(nc.id, { estado: 'error', importeTotal: nc.importe, observaciones: err.message });
     }
-    notaCredito = await Factura.getById(nc.id);
-  }
-  return { devolucion, reintegros, nota_credito: notaCredito, ...(advertencias.length && { advertencias }) };
+    return Factura.getById(nc.id);
+  };
+  const salida = { devolucion, reintegros, ...(advertencias.length && { advertencias }) };
+  if (externa) return { ...salida, emitirNotaCredito };
+  Mensajeria.despertar();
+  return { ...salida, nota_credito: await emitirNotaCredito() };
 };
 
 // La sucursal de la venta ve todas sus devoluciones; otra sucursal, solo las que hizo ella.
@@ -235,4 +273,4 @@ const listar = async (idGlobalVenta) => {
   return devs;
 };
 
-module.exports = { devolver, listar, necesitaAutorizacion, DevolucionInvalida, NC_DE };
+module.exports = { devolver, listar, necesitaAutorizacion, valorDe, DevolucionInvalida, NC_DE };

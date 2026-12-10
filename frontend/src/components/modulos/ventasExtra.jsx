@@ -24,19 +24,21 @@ export const Reservas = (p) => (
           { k: 'cliente_email', etiqueta: 'Correo', tipo: 'email' }, { k: 'personas', etiqueta: 'Personas', tipo: 'entero', requerido: true, defecto: 2 },
           { k: 'fecha_hora', etiqueta: 'Fecha y hora', tipo: 'datetime-local', requerido: true },
           { k: 'duracion_min', etiqueta: 'Duración (minutos)', tipo: 'entero' },
+          { k: 'mesa_id', etiqueta: 'Mesa (se puede asignar después solo si queda en lista de espera)', tipo: 'select', fuente: MESAS },
           { k: 'en_espera', etiqueta: 'Anotar en lista de espera', tipo: 'checkbox' },
         ],
         armar: (v) => ({
           cliente_nombre: v.cliente_nombre, personas: parseInt(v.personas, 10), fecha_hora: String(v.fecha_hora).replace('T', ' ') + ':00',
           ...(v.cliente_telefono && { cliente_telefono: v.cliente_telefono }), ...(v.cliente_email && { cliente_email: v.cliente_email }),
-          ...(v.duracion_min && { duracion_min: parseInt(v.duracion_min, 10) }), ...(v.en_espera && { en_espera: true }),
+          ...(v.duracion_min && { duracion_min: parseInt(v.duracion_min, 10) }), ...(v.en_espera ? { en_espera: true } : v.mesa_id && { mesa_id: Number(v.mesa_id) }),
         }),
       },
       ver: { titulo: 'Reserva', ruta: (f) => `/reservas/${f.id}` },
       acciones: [
         { titulo: 'Asignar mesa', ruta: (f) => `/reservas/${f.id}/asignar`, mostrar: (f) => !!f.en_espera && f.estado === 'pendiente', mensaje: 'Mesa asignada.',
           campos: [{ k: 'mesa_id', etiqueta: 'Mesa', tipo: 'select', fuente: MESAS, requerido: true }],
-          body: (f, v) => ({ mesa_id: Number(v.mesa_id), fecha_hora: f.fecha_hora }) },
+          // El servidor quiere la hora local «AAAA-MM-DD HH:MM:SS» (el formato sv-SE); si la hora pedida ya pasó, la mesa se asigna desde ahora.
+          body: (f, v) => ({ mesa_id: Number(v.mesa_id), ...(new Date(f.fecha_hora) > new Date() && { fecha_hora: new Date(f.fecha_hora).toLocaleString('sv-SE') }) }) },
         { titulo: 'Confirmar', ruta: (f) => `/reservas/${f.id}/confirmar`, mostrar: (f) => f.estado === 'pendiente', mensaje: 'Reserva confirmada.' },
         { titulo: 'Cumplida', ruta: (f) => `/reservas/${f.id}/cumplir`, mostrar: (f) => f.estado === 'confirmada', mensaje: 'Reserva cumplida.' },
         { titulo: 'No vino', ruta: (f) => `/reservas/${f.id}/no-presento`, mostrar: (f) => f.estado === 'confirmada', mensaje: 'Registrada como no presentada.' },
@@ -65,14 +67,14 @@ export const Reservas = (p) => (
         campos: [
           { k: 'cliente_nombre', etiqueta: 'Nombre del cliente', requerido: true }, { k: 'cliente_telefono', etiqueta: 'Teléfono' },
           { k: 'producto_id', etiqueta: 'Producto', tipo: 'select', fuente: { ruta: '/productos', valor: 'id', texto: 'nombre' }, requerido: true }, { k: 'cantidad', etiqueta: 'Cantidad', tipo: 'entero', requerido: true, defecto: 1 },
-          { k: 'fecha_hora', etiqueta: 'Para el día y hora', tipo: 'datetime-local' },
+          { k: 'fecha_entrega', etiqueta: 'Para el día y hora', tipo: 'datetime-local', requerido: true },
         ],
-        armar: (v) => ({ cliente_nombre: v.cliente_nombre, ...(v.cliente_telefono && { cliente_telefono: v.cliente_telefono }), ...(v.fecha_hora && { fecha_hora: String(v.fecha_hora).replace('T', ' ') + ':00' }), items: [{ producto_id: Number(v.producto_id), cantidad: parseInt(v.cantidad, 10) }] }),
+        armar: (v) => ({ cliente_nombre: v.cliente_nombre, ...(v.cliente_telefono && { cliente_telefono: v.cliente_telefono }), fecha_entrega: String(v.fecha_entrega).replace('T', ' ') + ':00', items: [{ producto_id: Number(v.producto_id), cantidad: parseInt(v.cantidad, 10) }] }),
       },
       acciones: [
         { titulo: 'A cocina', ruta: (f) => `/reservas/especiales/${f.id}/comanda`, mostrar: (f) => f.estado === 'pendiente', mensaje: 'Enviado a cocina.' },
-        { titulo: 'Entregado', ruta: (f) => `/reservas/especiales/${f.id}/entregar`, mostrar: (f) => f.estado !== 'entregado' && f.estado !== 'cancelado', mensaje: 'Pedido entregado.' },
-        { titulo: 'Cancelar', estilo: 'rojo', ruta: (f) => `/reservas/especiales/${f.id}/cancelar`, mostrar: (f) => f.estado !== 'entregado' && f.estado !== 'cancelado', confirmar: '¿Cancelar el pedido?', mensaje: 'Pedido cancelado.' },
+        { titulo: 'Entregado', ruta: (f) => `/reservas/especiales/${f.id}/entregar`, mostrar: (f) => f.estado === 'comanda_generada', mensaje: 'Pedido entregado.' },
+        { titulo: 'Cancelar', estilo: 'rojo', ruta: (f) => `/reservas/especiales/${f.id}/cancelar`, mostrar: (f) => f.estado === 'pendiente', confirmar: '¿Cancelar el pedido?', mensaje: 'Pedido cancelado.' },
       ],
       ver: { titulo: 'Pedido especial', ruta: (f) => `/reservas/especiales/${f.id}` } },
   ]} />

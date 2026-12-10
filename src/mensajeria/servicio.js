@@ -62,6 +62,16 @@ const despertar = () => {
   setImmediate(() => registro.dentroDe(inst, () => procesarPendientes().catch((e) => logger.error(`[mensajeria] ${e.message}`))));
 };
 
+// El origen corrige un mensaje rechazado y lo reenvía con la misma ID_Operacion (publicarlo de nuevo se ignoraría). false = no había rechazo.
+const reenviarCorregido = async (conn, docIdGlobal, tipo, contenido) => {
+  const [[m]] = await conn.query("SELECT id FROM mensajes_integracion WHERE doc_id_global = ? AND tipo = ? AND estado = 'rechazado' FOR UPDATE", [docIdGlobal, tipo]);
+  if (!m) return false;
+  await conn.query("UPDATE mensajes_integracion SET estado = 'pendiente', descartado = 0, contenido = ?, intentos = 0, primer_intento_ms = NULL, proximo_intento_ms = ?, motivo_rechazo = NULL WHERE id = ?",
+    [JSON.stringify(contenido), Date.now(), m.id]);
+  await conn.query("UPDATE bandeja_pendientes SET estado = 'reintentado', accion_ms = ? WHERE mensaje_id = ? AND estado = 'abierto'", [Date.now(), m.id]);
+  return true;
+};
+
 // ---- Entrega (lado del receptor) ----
 
 const proximoIntento = (intentos, ahora) => ahora + (RETARDOS_MS[intentos - 1] ?? CADA_MS);
@@ -356,7 +366,7 @@ const conciliar = async (tipoEjecucion, actor) => {
 };
 
 module.exports = {
-  RechazoNegocio, confirmarResuelto, registrarReceptor, publicar, despertar, procesarPendientes, estadoIntegracion,
+  RechazoNegocio, confirmarResuelto, registrarReceptor, publicar, reenviarCorregido, despertar, procesarPendientes, estadoIntegracion,
   pendientes, reintentar, descartar, reenviarDesde, escalarVencidos, archivarConfirmados, conciliar,
   proximoIntento, RETARDOS_MS, CADA_MS,
 };

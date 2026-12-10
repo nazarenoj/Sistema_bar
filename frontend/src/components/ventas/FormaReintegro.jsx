@@ -10,7 +10,8 @@ export const reintegroDe = ({ forma, reparto }) => {
   return { reintegro: Object.entries(reparto ?? {}).filter(([, v]) => Number(v) > 0).map(([f, v]) => ({ forma: f, importe: Number(v) })) }
 }
 
-export default function FormaReintegro({ pagos, devolucion, onChange }) {
+export default function FormaReintegro({ pagos: todos, devolucion, onChange }) {
+  const pagos = todos.filter(p => p.metodo_pago !== 'compensacion_cambio') // lo pagado con un cambio no es una forma a la que volver
   const [formas, setFormas] = useState([])
   const originales = pagos.map(p => p.metodo_pago)
   const porPasarela = originales.some(f => ['cobro_online', 'cobro_plataforma'].includes(f))

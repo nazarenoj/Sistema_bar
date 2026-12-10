@@ -13,6 +13,7 @@ export default function BuscadorProducto({ productos, onAdd, disabled }) {
   const [peso, setPeso] = useState('') // un pesable se vende por peso, en la unidad de medida del producto
   const [serie, setSerie] = useState('')
   const [lote, setLote] = useState('')
+  const [lotes, setLotes] = useState([])
   const [categoria, setCategoria] = useState(null) // menú por categorías
   const [categorias, setCategorias] = useState([])
   const [fueraDeHora, setFueraDeHora] = useState(null) // ids que hoy se ofrecen; null = sin franjas (VEN-FRANJA apagada)
@@ -36,6 +37,15 @@ export default function BuscadorProducto({ productos, onAdd, disabled }) {
     if (!seleccionado) return
     let vigente = true
     api.llamar(`/modificadores/producto/${seleccionado.id}`).then(g => vigente && setGrupos(g)).catch(() => {})
+    return () => { vigente = false }
+  }, [seleccionado])
+
+  useEffect(() => {
+    setLotes([])
+    setLote('')
+    if (!seleccionado?.controla_lote) return
+    let vigente = true
+    api.llamar(`/pedidos/lotes/${seleccionado.id}`).then(l => vigente && setLotes(l)).catch(() => {})
     return () => { vigente = false }
   }, [seleccionado])
 
@@ -188,7 +198,17 @@ export default function BuscadorProducto({ productos, onAdd, disabled }) {
           className="w-16 border rounded-lg px-2 py-2 text-sm text-center
             focus:outline-none focus:ring-2 focus:ring-marca-500" />
       )}
-      {!!seleccionado?.controla_lote && <input type="text" maxLength={60} value={lote} placeholder="Lote (vacío = el que vence antes)" aria-label="Lote" disabled={disabled} onChange={e => setLote(e.target.value)} className="w-44 border rounded-lg px-2 py-2 text-sm" />}
+      {!!seleccionado?.controla_lote && (
+        <select value={lote} aria-label="Lote" disabled={disabled} onChange={e => setLote(e.target.value)}
+          className="order-last basis-full border rounded-lg px-2 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-marca-500">
+          <option value="">Lote: el que vence antes (automático)</option>
+          {lotes.map(l => (
+            <option key={l.codigo} value={l.codigo}>
+              Lote {l.codigo} · quedan {l.disponible}{l.fecha_vencimiento ? ` · ${l.vencido ? 'venció' : 'vence'} el ${l.fecha_vencimiento.split('-').reverse().join('/')}` : ''}
+            </option>
+          ))}
+        </select>
+      )}
       <button type="submit" disabled={disabled || (!seleccionado && !texto) || incompleto}
         className="bg-cafe-800 text-white px-4 py-2 rounded-lg text-sm font-semibold
           hover:bg-cafe-700 transition disabled:opacity-50">

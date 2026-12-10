@@ -92,3 +92,25 @@ test('Usuarios.EX19: un indicador que falla muestra "No disponible" y los demás
   assert.deepEqual([item(t, 'roto.indicador').disponible, item(t, 'roto.indicador').error], [false, 'No disponible']);
   assert.equal(item(t, 'ventas.total').valor, 1500);
 });
+
+test('Ventas.RN47/Stock.RF33: más vendidos resta lo devuelto en parte y las mermas se miden contra todo lo que salió, ventas incluidas', async () => {
+  const p = (await api('POST', '/api/productos', { token, body: { nombre: 'Medialuna devuelta', precio: 100 } })).json;
+  const item = { tipo: 'producto', id: p.id };
+  assert.equal((await api('POST', '/api/stock/ingresos', { token, body: { motivo: 'compra', lineas: [{ item, cantidad: 100, costo_unitario: 10 }] } })).status, 201);
+  const mesa = (await api('POST', '/api/mesas', { token, body: { numero_mesa: 500, salon_id: 1 } })).json;
+  const pedido = (await api('POST', '/api/pedidos', { token, body: { mesa_id: mesa.id } })).json;
+  await api('POST', `/api/pedidos/${pedido.id}/productos`, { token, body: { productos: [{ producto_id: p.id, cantidad: 50 }] } });
+  const v = await api('POST', `/api/mesas/${mesa.id}/cerrar`, { token, headers: { 'X-ID-Solicitud': 'cierre-tab-devuelta-1' }, body: { pagos: [{ forma: 'efectivo', importe: 5000 }] } });
+  assert.equal(v.status, 200, JSON.stringify(v.json));
+  await esperarMensajes(pool);
+  const d = await api('POST', '/api/devoluciones', { token, headers: { 'X-ID-Solicitud': 'devol-tab-devuelta-1' }, body: { venta_id_global: v.json.venta_id_global, motivo: 'prueba', items: [{ linea: 0, cantidad: 20 }] } });
+  assert.ok(d.status < 300, JSON.stringify(d.json));
+  assert.equal((await api('POST', '/api/stock/egresos', { token, body: { motivo: 'merma_fin_dia', lineas: [{ item, cantidad: 5 }] } })).status, 201);
+  await esperarMensajes(pool);
+  await api('PUT', '/api/tablero', { token, body: { indicadores: ['ventas.mas_vendidos', 'stock.mermas'], periodo: 'dia' } });
+  Tablero.limpiarCache();
+  const t = await tablero();
+  const de = (id) => t.json.indicadores.find((i) => i.id === id);
+  assert.equal(de('ventas.mas_vendidos').serie.find((x) => x.clave === 'Medialuna devuelta').valor, 30);
+  assert.deepEqual([de('stock.mermas').detalle.valor_mermas, de('stock.mermas').detalle.valor_salidas], [50, 550]); // 5 de merma sobre 5 + 50 vendidas, a $10
+});

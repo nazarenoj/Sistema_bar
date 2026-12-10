@@ -78,7 +78,7 @@ Es el plano del local. Cada mesa tiene un color según su estado (libre, con ped
 1. En **Panel de Mesas**, elegí el **salón** y tocá la **mesa libre**.
 2. Elegí quién **atiende** (mozo) si el sistema lo pide, y tocá **Abrir pedido**.
 3. Buscá los productos: por **categoría**, por **nombre** o con el lector de código de barras. Tocá cada producto para agregarlo.
-4. Si el producto tiene **opciones** (por ejemplo tipo de leche), elegí las que pide el cliente. Si es obligatorio, el sistema no deja seguir sin elegir.
+4. Si el producto tiene **opciones** (por ejemplo tipo de leche), elegí las que pide el cliente. Si es obligatorio, el sistema no deja seguir sin elegir. Si el producto **controla lotes**, podés elegir de cuál sale en la lista **Lote** (si no elegís, sale el que vence antes); si no alcanza, avisa en el momento.
 5. Para agregar una **nota** (por ejemplo «sin azúcar»), usá el campo de **Observaciones**. El total se ve abajo en **Total Acumulado**.
 6. Tocá **Enviar a cocina**. A cocina llega solo lo nuevo; lo ya enviado no se repite.
 
@@ -180,6 +180,8 @@ Arriba, **📈 Gráficos de ventas** muestra lo vendido por hora o por día (res
 
 **Filtro «sucursal / todas»:** si podés ver varias sucursales, el filtro **Sucursal** (al lado de Desde/Hasta) permite sumar las ventas de todas o de una sola.
 
+**Cambiar por otro producto:** en la venta, tocá **Cambiar productos**, poné cuántos devuelve y el motivo, y tocá **Elegir lo que se lleva**. Agregá los productos nuevos y cerrá la cuenta: se cobra o se devuelve solo la diferencia.
+
 ### 2.7 Facturación
 
 Muestra las facturas electrónicas emitidas (con CAE) y su estado frente a ARCA. Los tipos A, B y C se eligen según la condición del cliente.
@@ -201,7 +203,7 @@ Muestra las facturas electrónicas emitidas (con CAE) y su estado frente a ARCA.
 
 ### 2.8 Reservas
 
-1. **Nueva reserva:** fecha, hora, cantidad de personas y datos de contacto.
+1. **Nueva reserva:** fecha, hora, cantidad de personas, datos de contacto y la **mesa**. Si la mesa ya está reservada a esa hora, avisa. Sin mesa libre, tildá **lista de espera** y asignala después con **Asignar mesa**.
 2. **Asignar mesa** y **Confirmar**.
 3. El día de la reserva, el plano de mesas marca la mesa como *Reservada hh:mm*.
 4. Cuando llegan, marcá **Cumplida**; si no vinieron, **No vino**; si cancelan, **Cancelar**.
@@ -212,7 +214,7 @@ Muestra las facturas electrónicas emitidas (con CAE) y su estado frente a ARCA.
 Calcula lo que corresponde a cada vendedor por sus ventas.
 - **Reglas:** definí el porcentaje (**Nueva regla**).
 - **Mis comisiones:** cada vendedor ve las suyas.
-- **Liquidaciones:** **Vista previa** → **Liquidar** un período → **Marcar pagada** (pide la caja de la que sale el dinero). Un período no se liquida dos veces. **CSV** para exportar.
+- **Liquidaciones:** **Vista previa** → **Liquidar** un período → **Marcar pagada** (pide la caja de la que sale el dinero; si la caja no tiene turno abierto o saldo, avisa y la liquidación queda sin pagar). Un período no se liquida dos veces. **CSV** para exportar.
 
 ---
 
@@ -233,7 +235,7 @@ La **carta**: todo lo que se vende.
    - *Fraccionable:* se vende por porciones de una unidad (una torta de 8 porciones). Al crearlo indicá las **porciones por unidad**; el **precio** es por porción y el **stock** va en unidades. Al venderlo, el pedido pide cuántas **porciones** (admite decimales, por ejemplo 2,5) y el stock descuenta esa fracción de la unidad (2,5 de 8 porciones = 0,313 de unidad).
    - *Combo:* conjunto de productos a un precio cerrado. No se crea sin al menos un producto (los elegís en el mismo formulario). No tiene stock propio: la lista muestra un estimado (≈) según el stock de sus productos, y al venderlo se descuentan los de cada uno.
    - *Variante:* versión de otro producto (tamaño, sabor). Hay que elegir el artículo del que deriva; por omisión hereda su categoría, sector, IVA y descripción (podés desmarcarlo y cargarlos a mano). En el menú de ventas aparece agrupada debajo de su artículo base.
-   - *Gift card:* al venderla emite un código (no cuenta como venta). Solo se puede crear y vender con la función **Fidelización y vales** (CLI-FIDEL) activa, y esa función no se puede desactivar mientras haya gift cards con saldo por cobrar.
+   - *Gift card:* al venderla emite un código (no cuenta como venta). Solo se puede crear y vender con la función **Fidelización y vales** (CLI-FIDEL) activa, y esa función no se puede desactivar mientras haya gift cards con saldo por cobrar. El código aparece al cobrar, con el botón **Imprimir gift card**, y se puede reimprimir desde el registro de ventas. No entra en la factura, no se paga con otra gift card y solo se puede devolver si no se usó.
    - *Con número de serie:* cada unidad lleva su serie.
 4. Elegí **categoría** y **sector de comanda** (a dónde va el pedido: cocina, barra…). Completá la alícuota de IVA, el SKU o el código de barras si lo usás.
 5. **Guardar.**

@@ -6,6 +6,8 @@ const Producto = require('../models/productoModel');
 const puertos = require('../modulos/puertos');
 const Factura = require('../models/facturaModel');
 const Venta = require('../services/ventaService');
+const Devolucion = require('../services/devolucionService');
+const GiftCards = require('../services/giftCardService');
 const Promociones = require('../services/promocionService');
 const { validarAutorizacion, permisosDe } = require('../middleware/requierePermiso');
 const Descuentos = require('../services/descuentoService');
@@ -106,7 +108,11 @@ const cerrar = async (req, res, id, pedidoId = null) => {
   // Facturar es opcional: si "tipo_comprobante" viene null/undefined, la cuenta se cierra sin
   // emitir comprobante fiscal (sin fila en `facturas` ni llamado a ARCA), para no bloquear el
   // cierre si el dueño/empleado decide no facturar esa cuenta o si ARCA está fuera de servicio.
-  const facturar = modalidad !== 'no_fiscal' && tipo_comprobante !== null && tipo_comprobante !== undefined;
+  let facturar = modalidad !== 'no_fiscal' && tipo_comprobante !== null && tipo_comprobante !== undefined;
+
+  // Devolución con cambio (Ventas RF50): lo que trae el cliente paga esta venta; se cobra o se reintegra solo la diferencia.
+  const cambio = req.body.cambio ?? null;
+  if (cambio && pedidoId !== null) return res.status(400).json({ error: 'Un cambio se cobra cerrando la cuenta completa.' });
 
   if (facturar) {
     const tiposValidos = afipService.TIPOS_VALIDOS_POR_CONDICION[afipConfig.condicionIvaEmisor];
@@ -137,6 +143,7 @@ const cerrar = async (req, res, id, pedidoId = null) => {
   const conn = await pool.getConnection();
   let quedanAbiertos = false, descuento = null;
   let mesa, pedidoIds, totalAcumulado, factura, venta, metodoPago, idCompromiso, credito, canjes = [], premioAplicado = null, turnoVerif = { turnoNoVerificado: false };
+  let importeFiscal, devCambio = null;
   try {
     await conn.beginTransaction();
 
@@ -190,19 +197,40 @@ const cerrar = async (req, res, id, pedidoId = null) => {
     await Descuentos.aplicarForma(conn, pedidoIds, formaPromo); // antes del descuento manual, igual que en la vista previa; con pago mixto no rige
     if (req.body.descuento) descuento = await Descuentos.aplicar(conn, pedidoIds, req.body.descuento);
     totalAcumulado = await Pedido.getTotalAcumulado(pedidoIds, conn);
+    const items = await Pedido.getItemsByPedidoIds(pedidoIds, conn);
+    // Las gift cards no entran en la factura (Ventas RN77): una cuenta que es solo gift cards no se factura.
+    const importeGift = await GiftCards.importeDe(conn, items);
+    importeFiscal = Math.round((totalAcumulado - importeGift) * 100) / 100;
+    if (importeGift > 0 && importeFiscal <= 0) facturar = false;
+
+    let original = null, autorizadoCambio = null, compensacion = 0;
+    if (cambio) {
+      if (importeGift > 0) throw new Venta.PagoInvalido('Una gift card no se entrega como cambio: vendela aparte.');
+      original = await Venta.obtener(String(cambio.venta_id_global ?? ''), { deLaEmpresa: true });
+      if (!original) throw new Devolucion.DevolucionInvalida('La venta de lo que se devuelve no existe.');
+      if (await Devolucion.necesitaAutorizacion(original, cambio.reintegro)) {
+        const a = await validarAutorizacion(req, 'ventas.devoluciones.crear');
+        if (!a.ok) throw Object.assign(new Devolucion.DevolucionInvalida('Devolver con otra forma de pago exige la autorización de un supervisor.'), { status: a.status, codigo: a.codigo });
+        autorizadoCambio = a.supervisor.id;
+      }
+      compensacion = Math.min(Devolucion.valorDe(original, cambio.items), totalAcumulado);
+    }
+    const aCobrar = Math.round((totalAcumulado - compensacion) * 100) / 100;
+
     // Las reglas del receptor (tipo A, tope de consumidor final) se miran antes de cerrar la cuenta, no después.
     if (facturar && modalidad === 'caea' && !(await Caea.vigente(afipConfig.puntoVenta)))
       throw Object.assign(new Error('No hay un CAEA vigente: emití como no fiscal o esperá a recuperar la conexión.'), { status: 409, codigo: 'SIN_CAEA' });
-    if (facturar) await afipService.validarReceptor({ tipoComprobante: tipo_comprobante, docTipo: doc_tipo, condicionIvaReceptorId: condicion_iva_receptor_id, importeTotal: totalAcumulado });
-
-    const items = await Pedido.getItemsByPedidoIds(pedidoIds, conn);
+    if (facturar) await afipService.validarReceptor({ tipoComprobante: tipo_comprobante, docTipo: doc_tipo, condicionIvaReceptorId: condicion_iva_receptor_id, importeTotal: importeFiscal });
 
     // "Sin disponible" no se cierra (RN63); si Stock no responde en 3 s, solo con la autorización de un supervisor.
     idCompromiso = await Venta.comprometerStock(items, { idSolicitud: req.get('X-ID-Solicitud'), userId: req.usuario?.sub ?? null, autorizar: () => validarAutorizacion(req, 'ventas.cuenta.cobrar') });
 
     if (pedidoId === null) await Pedido.cerrarPedidosMesa(id, conn);
     else await Pedido.cerrarPedidoIndividual(pedidoId, conn);
-    const pagos = await Venta.validarPagos(conn, Array.isArray(req.body.pagos) ? req.body.pagos : [{ forma: metodo_pago, importe: totalAcumulado }], totalAcumulado);
+    // En un cambio sin diferencia a favor del local no hay nada que cobrar.
+    const pagos = cambio && aCobrar <= 0 ? [] : await Venta.validarPagos(conn, Array.isArray(req.body.pagos) ? req.body.pagos : [{ forma: metodo_pago, importe: aCobrar }], aCobrar);
+    if (importeGift > 0 && pagos.some((p) => p.forma === 'vale')) throw new Venta.PagoInvalido('Una gift card no se puede pagar con «Vale / Gift card / Puntos».');
+    if (compensacion > 0) pagos.unshift({ forma: 'compensacion_cambio', importe: compensacion, referencia: null, recibido: null, vuelto: 0 });
     turnoVerif = await Venta.verificarTurno(pagos, { terminalId: req.usuario?.terminal_id ?? null, autorizar: () => validarAutorizacion(req, 'ventas.cuenta.cobrar') }); // turno de caja para cobrar en efectivo (Financiero RN04)
     // Venta a cuenta corriente: veredicto y reserva de crédito de Clientes antes de cerrar (Ventas RF16, Clientes RF12, RF26); el débito viaja con la venta.
     credito = await Venta.reservarCredito(pagos, { clienteId: clienteId, idSolicitud: req.get('X-ID-Solicitud') ?? `cuenta:${id}:${pedidosActivos[0].sesion_apertura}`, userId: req.usuario?.sub ?? null,
@@ -238,12 +266,18 @@ const cerrar = async (req, res, id, pedidoId = null) => {
         condicion_iva_receptor_id,
         receptor_nombre: receptor_nombre || null,
         domicilio_receptor: domicilio_receptor || null,
-        importe_total: totalAcumulado,
+        importe_total: importeFiscal,
         entorno: afipConfig.entorno,
         creado_por: req.usuario?.sub ?? null,
         modalidad: modalidad === 'caea' ? 'CAEA' : 'CAE',
       }, conn);
     }
+
+    // La devolución de lo que trae va en la misma transacción: si no se puede devolver, tampoco queda la venta nueva.
+    if (cambio) devCambio = await Devolucion.devolver(original.id_global,
+      { items: cambio.items, motivo: cambio.motivo, reingreso: cambio.reingreso, reintegro: cambio.reintegro, series: cambio.series, cliente_id: clienteId },
+      { idSolicitud: req.get('X-ID-Solicitud'), userId: req.usuario?.sub, autorizadoPor: autorizadoCambio ?? req.autorizadoPor?.id ?? null, terminalId: req.usuario?.terminal_id ?? null,
+        autorizar: () => validarAutorizacion(req, 'ventas.devoluciones.crear'), conn, cambio: { venta_id_global: venta.id_global, compensacion } });
 
     await conn.commit();
     Mensajeria.despertar();
@@ -255,6 +289,7 @@ const cerrar = async (req, res, id, pedidoId = null) => {
     await Venta.liberarSeries(req.get('X-ID-Solicitud')); // la venta no se confirmó: lo comprometido se libera
     if (['SIN_DISPONIBLE', 'STOCK_NO_RESPONDE', 'LOTE_NO_DISPONIBLE', 'SERIE_NO_DISPONIBLE'].includes(err.codigo)) return res.status(409).json({ error: err.message, codigo: err.codigo, detalle: err.detalle });
     if (['CREDITO_BLOQUEADO', 'CREDITO_REQUIERE_AUTORIZACION', 'CREDITO_NO_RESPONDE', 'CLIENTE_NO_IDENTIFICADO', 'CUENTA_CORRIENTE_NO_DISPONIBLE', 'CANJE_NO_DISPONIBLE', 'SALDO_INSUFICIENTE', 'INSTRUMENTO_RECHAZADO', 'PREMIO_NO_DISPONIBLE', 'COTIZACION_NO_DISPONIBLE', 'SIN_TURNO_ABIERTO', 'TURNO_NO_VERIFICADO'].includes(err.codigo)) return res.status(err.status ?? 409).json({ error: err.message, codigo: err.codigo, detalle: err.detalle });
+    if (err instanceof Devolucion.DevolucionInvalida) return res.status(err.status ?? 400).json({ error: err.message, codigo: err.codigo ?? 'DEVOLUCION_INVALIDA' });
     if (err instanceof Descuentos.DescuentoInvalido) return res.status(400).json({ error: err.message, codigo: 'DESCUENTO_INVALIDO' });
     if (err instanceof Venta.PagoInvalido) return res.status(400).json({ error: err.message, codigo: err.codigo ?? 'PAGO_INVALIDO' });
     if (['SIN_CAEA', 'ARCA_SIN_CONFIGURAR'].includes(err.codigo)) return res.status(409).json({ error: err.message, codigo: err.codigo });
@@ -276,7 +311,7 @@ const cerrar = async (req, res, id, pedidoId = null) => {
         docTipo: doc_tipo,
         docNro: String(doc_nro),
         condicionIvaReceptorId: condicion_iva_receptor_id,
-        importeTotal: totalAcumulado,
+        importeTotal: importeFiscal,
         idIntento: req.get('X-ID-Solicitud'),
         facturaId: factura.id,
       });
@@ -290,11 +325,18 @@ const cerrar = async (req, res, id, pedidoId = null) => {
         caeVencimiento: null,
         importeNeto: 0,
         importeIva: 0,
-        importeTotal: totalAcumulado,
+        importeTotal: importeFiscal,
         observaciones: err.message,
       });
     }
   }
+
+  // Primero la factura de la venta nueva y, con ella autorizada, la nota de crédito de lo devuelto (RF50, EX61).
+  let notaCredito = null;
+  if (devCambio) notaCredito = await devCambio.emitirNotaCredito({
+    idIntento: `nc:${req.get('X-ID-Solicitud') ?? venta.id_global}`.slice(0, 64),
+    pendiente: facturar && (await Factura.getById(factura.id)).estado !== 'aprobada' ? 'Nota de crédito pendiente: primero tiene que autorizarse la factura de la venta nueva.' : null,
+  });
 
   if (descuento) await auditar(req, { modulo: 'ventas', accion: descuento.importe < 0 ? 'recargo_manual' : 'descuento_manual', entidad: 'venta', entidad_id: venta.id_global, detalle: `$${Math.abs(descuento.importe).toFixed(2)}: ${descuento.motivo}` });
 
@@ -308,6 +350,8 @@ const cerrar = async (req, res, id, pedidoId = null) => {
     ...(descuento && (descuento.importe < 0 ? { recargo: -descuento.importe } : { descuento: descuento.importe })),
     ticket_pendiente: !quedanAbiertos,
     venta_id_global: venta.id_global,
+    ...(venta.gift_cards.length && { gift_cards: venta.gift_cards }),
+    ...(devCambio && { cambio: { devolucion: devCambio.devolucion, reintegros: devCambio.reintegros, nota_credito: notaCredito } }),
     ...(tipoNoFiscal && { no_fiscal: { tipo: tipoNoFiscal, numero: venta.numero_no_fiscal } }),
     factura: factura ? await Factura.getById(factura.id) : null,
   });

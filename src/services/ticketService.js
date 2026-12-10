@@ -241,4 +241,25 @@ const generarTicketVenta = (res, { venta, numeroMesa, formato = 'ticket' }) => {
   doc.end();
 };
 
-module.exports = { generarTicketVenta, generarTicketPedido, generarTicketCuenta, generarComandaMesa, generarComandaSector };
+// Ticket no fiscal de emisión (Ventas RF51, RN77): el código de cada gift card, para entregárselo a quien la recibe.
+const generarTicketGift = (res, { venta, giftCards }) => {
+  const doc = new PDFDocument({ size: [ANCHO, Math.max(300, 190 + giftCards.length * 80)], margin: MARGEN });
+  res.setHeader('Content-Type', 'application/pdf');
+  res.setHeader('Content-Disposition', `inline; filename="gift-card-${venta.id_global}.pdf"`);
+  doc.pipe(res);
+  encabezado(doc);
+  doc.font('Helvetica-Bold').fontSize(14).text('GIFT CARD', { align: 'center' });
+  doc.font('Helvetica').fontSize(7.5).text(formatFecha(venta.created_at), { align: 'center' });
+  for (const g of giftCards) {
+    doc.moveDown(0.8);
+    doc.font('Helvetica-Bold').fontSize(16).text(formatMoneda(g.importe), { align: 'center' });
+    doc.font('Courier-Bold').fontSize(10).text(g.codigo, { align: 'center' });
+    if (g.estado === 'pendiente de activación') doc.font('Helvetica-Oblique').fontSize(7.5).text('Pendiente de activación', { align: 'center' });
+  }
+  doc.moveDown(0.8);
+  linea(doc);
+  doc.font('Helvetica').fontSize(8).text('Presentá este código al pagar.', { align: 'center' });
+  doc.end();
+};
+
+module.exports = { generarTicketGift, generarTicketVenta, generarTicketPedido, generarTicketCuenta, generarComandaMesa, generarComandaSector };

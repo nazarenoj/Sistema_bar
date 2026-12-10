@@ -10,6 +10,7 @@ const { alcanceVentas } = require('../middleware/requiereAlcance');
 const Pedido = require('../models/pedidoModel');
 const pool = require('../config/db');
 const Listas = require('../services/listaPrecioService');
+const LoteVenta = require('../services/loteVentaService');
 const { guardar } = require('../sucursales/guardia');
 const router = Router();
 router.param('id', guardar(Pedido.sucursalDe, 'Pedido'));
@@ -19,6 +20,12 @@ router.get('/historial', requierePermiso('ventas.historial.ver'), getHistorial);
 router.get('/estadisticas', requierePermiso('ventas.historial.ver'), getEstadisticas);
 router.get('/reporte', requierePermiso('ventas.historial.exportar'), getReporte);
 router.get('/abiertos', requierePermiso('ventas.pedidos.operar'), abiertos);
+// Lotes para elegir al agregar un producto (Ventas RF48): los ve quien toma pedidos, sin permisos de Stock.
+router.get('/lotes/:productoId', requierePermiso('ventas.pedidos.operar'), async (req, res, next) => {
+  const id = Number(req.params.productoId);
+  if (!Number.isInteger(id) || id <= 0) return res.status(400).json({ error: 'El producto debe ser un entero positivo.' });
+  try { res.json(await LoteVenta.disponibles(pool, id)); } catch (err) { next(err); }
+});
 // Un pedido ya cobrado fuera del alcance no se abre; los abiertos se siguen operando.
 const dentroDelAlcance = async (req, res, next) => {
   try {

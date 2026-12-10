@@ -7,6 +7,7 @@ const Mensajeria = require('../mensajeria/servicio');
 const llamar = require('../modulos/llamar');
 const puertos = require('../modulos/puertos');
 const Funciones = require('../funciones/servicio');
+const GiftCards = require('./giftCardService');
 const { idGlobal } = require('../utils/idGlobal');
 const { aStock } = require('../utils/cantidadStock');
 const Caea = require('./caeaService');
@@ -52,7 +53,7 @@ const validarPagos = async (conn, pagos, total) => {
   const porCodigo = new Map(formas.map((f) => [f.codigo, f]));
   const normalizados = [];
   for (const p of pagos) {
-    const f = porCodigo.get(p.forma);
+    const f = p.forma === 'compensacion_cambio' ? null : porCodigo.get(p.forma); // la compensación la arma el cambio (RF50), nunca la elige quien cobra
     if (!f) throw new PagoInvalido(`La forma de pago "${p.forma}" no existe o está desactivada.`);
     if (p.forma === 'vale' && !(await Funciones.estaActiva('CLI-FIDEL', conn))) throw new PagoInvalido('La forma de pago "Vale / Gift card / Puntos" necesita la función CLI-FIDEL.');
     if (p.forma === 'cuenta_corriente' && !(await Funciones.estaActiva('VEN-CC', conn))) throw new PagoInvalido('La forma de pago "Cuenta Corriente" necesita la función VEN-CC.');
@@ -256,9 +257,10 @@ const registrar = async (conn, { mesa_id, sesion_apertura, items, total, pagos, 
   items = await SerieVenta.registrarVenta(conn, items, id_global);
   const detalle = items.map((i) => ({ producto_id: i.producto_id, nombre: i.nombre, cantidad: i.cantidad, precio_unitario: Number(i.precio_unitario), ...(i.peso && { peso: Number(i.peso), unidad: i.unidad, precio_medida: Number(i.precio_medida), ...(i.porciones_por_unidad && { porciones_por_unidad: Number(i.porciones_por_unidad) }) }), ...(i.silla && { silla: i.silla }), ...(i.serie && { serie: i.serie, fecha_fin_garantia: i.fecha_fin_garantia }), ...(i.modificadores && { modificadores: i.modificadores }), ...(i.alergenos && { alergenos: i.alergenos }), ...(i.lista && { lista: i.lista }),
     ...(Number(i.importe_descuento) !== 0 && { importe_descuento: Number(i.importe_descuento), promociones: promos.filter((p) => p.item_id === i.id).map((p) => ({ nombre: p.nombre, importe: Number(p.importe) })) }) }));
+  const importeGift = await GiftCards.importeDe(conn, detalle);
   const [r] = await conn.query(
-    'INSERT INTO ventas (id_global, mesa_id, sesion_apertura, total, detalle, id_solicitud, config_version, creado_por, condicion_fiscal, tipo_no_fiscal, numero_no_fiscal, modalidad, mozo_id, cliente_id, sucursal_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-    [id_global, mesa_id, sesion_apertura, total, JSON.stringify(detalle), idSolicitud ?? null, snap.version, userId ?? null, tipoNoFiscal ? 'no_fiscal' : 'fiscal', tipoNoFiscal, numeroNoFiscal, modalidad, mozoId, clienteId ?? fid?.clienteId ?? credito?.clienteId ?? null, await Sucursal.id()]
+    'INSERT INTO ventas (id_global, mesa_id, sesion_apertura, total, detalle, id_solicitud, config_version, creado_por, condicion_fiscal, tipo_no_fiscal, numero_no_fiscal, modalidad, mozo_id, cliente_id, sucursal_id, importe_gift) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    [id_global, mesa_id, sesion_apertura, total, JSON.stringify(detalle), idSolicitud ?? null, snap.version, userId ?? null, tipoNoFiscal ? 'no_fiscal' : 'fiscal', tipoNoFiscal, numeroNoFiscal, modalidad, mozoId, clienteId ?? fid?.clienteId ?? credito?.clienteId ?? null, await Sucursal.id(), importeGift]
   );
   for (const p of pagos) {
     await conn.query('INSERT INTO pago_venta (venta_id, metodo_pago, importe, referencia, recibido, vuelto, moneda, importe_divisa, cotizacion, cotizacion_id, instrumento, retencion_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
@@ -279,6 +281,7 @@ const registrar = async (conn, { mesa_id, sesion_apertura, items, total, pagos, 
   const [tiposProd] = items.length ? await conn.query('SELECT id, tipo, categoria_id FROM productos WHERE id IN (?)', [[...new Set(items.map((i) => i.producto_id))]]) : [[]];
   const prod = new Map(tiposProd.map((t) => [t.id, t]));
   const giftCards = items.filter((i) => prod.get(i.producto_id)?.tipo === 'gift_card');
+  const emitidas = [];
   if (giftCards.length && !fidActiva) throw falla(409, 'FUNCION_DESACTIVADA', 'Una gift card se vende solo con la función CLI-FIDEL (Fidelización y vales) activa: sin ella no se emite el vale.');
   if (fidActiva) {
     for (const [i, p] of pagos.filter((x) => x.retencion_id).entries())
@@ -293,14 +296,17 @@ const registrar = async (conn, { mesa_id, sesion_apertura, items, total, pagos, 
     }
     const [[inst]] = giftCards.length ? await conn.query('SELECT codigo_instancia AS c FROM configuracion_instancia WHERE id = 1') : [[null]];
     let n = 0;
-    for (const g of giftCards) for (let u = 0; u < Number(g.cantidad); u++)
+    for (const g of giftCards) for (let u = 0; u < Number(g.cantidad); u++) {
+      const codigo = `${inst?.c ?? 'LOCAL'}-GC-${require('crypto').randomBytes(5).toString('hex').toUpperCase()}`;
+      emitidas.push({ codigo, importe: Number(g.precio_unitario) });
       await Mensajeria.publicar(conn, { origen: 'ventas', destino: 'clientes', tipo: 'emision_gift_card', docTipo: 'venta', docIdGlobal: id_global, docVersion: ++n, userId, solicitud: idSolicitud,
-        contenido: { codigo: `${inst?.c ?? 'LOCAL'}-GC-${require('crypto').randomBytes(5).toString('hex').toUpperCase()}`, importe: Number(g.precio_unitario), cliente_id: fid?.clienteId ?? null, venta_id_global: id_global, linea: items.indexOf(g) } });
+        contenido: { codigo, importe: Number(g.precio_unitario), cliente_id: fid?.clienteId ?? null, venta_id_global: id_global, linea: items.indexOf(g) } });
+    }
   }
   // El débito a la cuenta viaja por el protocolo de integración, en esta misma transacción; la reserva de crédito se convierte en deuda en el mismo registro (Clientes RF04).
   if (credito) await Mensajeria.publicar(conn, { origen: 'ventas', destino: 'clientes', tipo: 'debito_venta', docTipo: 'venta', docIdGlobal: id_global, userId, solicitud: idSolicitud,
     contenido: { cliente_id: credito.clienteId, moneda: credito.moneda, importe: credito.importe, importe_pesos: credito.importePesos ?? credito.importe, cotizacion: credito.cotizacion ?? null, venta_id_global: id_global, fecha: new Date().toLocaleDateString('en-CA'), reserva_id: credito.reservaId, contingencia: credito.contingencia, concepto: credito.contingencia ? `Contingencia: ${credito.motivo}` : null } });
-  return { id: r.insertId, id_global, numero_no_fiscal: numeroNoFiscal };
+  return { id: r.insertId, id_global, numero_no_fiscal: numeroNoFiscal, gift_cards: emitidas };
 };
 
 // La venta con su estado de integración (Completa / Parcial, con la lista de efectos).
@@ -323,7 +329,7 @@ const obtener = async (id_global, { deLaEmpresa = false } = {}) => {
   const [reimpresiones] = await pool.query('SELECT username, formato, motivo, created_at FROM reimpresiones WHERE venta_id = ? ORDER BY id', [venta.id]);
   // La mesa se da por cerrada cuando no le queda ninguna silla activa en esa cuenta.
   const [[mesa]] = await pool.query("SELECT CASE WHEN SUM(estado = 'activo') > 0 THEN NULL ELSE MAX(fecha_cierre) END AS cierre FROM pedidos WHERE mesa_id = ? AND sesion_apertura = ?", [venta.mesa_id, venta.sesion_apertura]);
-  return { ...venta, apertura_mesa: venta.sesion_apertura, cierre_mesa: mesa.cierre, detalle: detalleVenta, pendiente_de_costo: pendienteDeCosto, pagos, devuelto: Number(devuelto), estado, reimpresiones, integracion: await Mensajeria.estadoIntegracion(id_global) };
+  return { ...venta, gift_cards: await GiftCards.deVenta(id_global), apertura_mesa: venta.sesion_apertura, cierre_mesa: mesa.cierre, detalle: detalleVenta, pendiente_de_costo: pendienteDeCosto, pagos, devuelto: Number(devuelto), estado, reimpresiones, integracion: await Mensajeria.estadoIntegracion(id_global) };
 };
 
 // Cobros en divisa discriminados por moneda, importe cobrado y cotización (Ventas RF28): sin Financiero son el único registro de lo cobrado en divisa.
@@ -353,20 +359,22 @@ const regularizar = async (idGlobal, receptor, { idIntento, userId } = {}) => {
   if (venta.condicion_fiscal !== 'no_fiscal') throw Object.assign(new Error('La venta no es un comprobante no fiscal.'), { status: 400 });
   let factura = await Factura.getBySesion(venta.mesa_id, venta.sesion_apertura);
   if (factura?.estado === 'aprobada') throw Object.assign(new Error('La venta ya está regularizada.'), { status: 409 });
+  const importeFiscal = redondear2(Number(venta.total) - Number(venta.importe_gift)); // las gift cards no se facturan (RN77)
+  if (!(importeFiscal > 0)) throw Object.assign(new Error('Esta venta es solo de gift cards: no lleva factura.'), { status: 400 });
   factura ||= await Factura.create({
     mesa_id: venta.mesa_id, sesion_apertura: venta.sesion_apertura, metodo_pago: venta.pagos.length > 1 ? 'mixto' : venta.pagos[0].metodo_pago,
     tipo_comprobante: receptor.tipo_comprobante, punto_venta: afipConfig.puntoVenta, doc_tipo: receptor.doc_tipo, doc_nro: String(receptor.doc_nro),
     condicion_iva_receptor_id: receptor.condicion_iva_receptor_id, receptor_nombre: receptor.receptor_nombre, domicilio_receptor: receptor.domicilio_receptor,
-    importe_total: venta.total, entorno: afipConfig.entorno, creado_por: userId,
+    importe_total: importeFiscal, entorno: afipConfig.entorno, creado_por: userId,
   });
   try {
     const resultado = await afipService.emitirFactura({
       tipoComprobante: factura.tipo_comprobante, docTipo: factura.doc_tipo, docNro: factura.doc_nro,
-      condicionIvaReceptorId: factura.condicion_iva_receptor_id, importeTotal: Number(venta.total), idIntento, facturaId: factura.id,
+      condicionIvaReceptorId: factura.condicion_iva_receptor_id, importeTotal: importeFiscal, idIntento, facturaId: factura.id,
     });
     await Factura.updateResultado(factura.id, resultado);
   } catch (err) {
-    await Factura.updateResultado(factura.id, { estado: 'error', importeTotal: venta.total, observaciones: err.message });
+    await Factura.updateResultado(factura.id, { estado: 'error', importeTotal: importeFiscal, observaciones: err.message });
     throw Object.assign(err, { factura_id: factura.id });
   }
   factura = await Factura.getById(factura.id);

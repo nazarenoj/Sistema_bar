@@ -10,7 +10,7 @@ const n = (x) => Math.round(Number(x ?? 0) * 100) / 100;
 const mermas = async ({ desde, hasta }) => {
   const [[r]] = await pool.query(
     `SELECT COALESCE(SUM(IF(ms.clase_contable = 'merma', -m.cantidad * COALESCE(m.costo_unitario, 0), 0)), 0) AS merma, COALESCE(SUM(-m.cantidad * COALESCE(m.costo_unitario, 0)), 0) AS salidas
-     FROM stock_movimientos m JOIN motivos_stock ms ON ms.codigo = m.motivo
+     FROM stock_movimientos m LEFT JOIN motivos_stock ms ON ms.codigo = m.motivo
      WHERE m.tipo IN ('egreso', 'venta') AND m.cantidad < 0 AND m.created_at >= ? AND m.created_at <= ? AND ${Saldo.deSucursal('m.deposito_id')}`, [desde, hasta, await Sucursal.id()]);
   return { valor: Number(r.salidas) ? n(Number(r.merma) / Number(r.salidas) * 100) : 0, detalle: { valor_mermas: n(r.merma), valor_salidas: n(r.salidas) } };
 };

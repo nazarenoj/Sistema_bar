@@ -3,10 +3,10 @@ const Sucursal = require('../sucursales/contexto');
 const Tablero = require('../servicios/tableroService');
 
 // Indicadores de Ventas para el tablero (Ventas RF45, RN47): se calculan con los datos de la instancia, excluyen las ventas anuladas (todo lo
-// vendido fue devuelto) y restan lo devuelto. Un mozo con alcance "propias" ve solo lo suyo. Ventas es dueño de cada fórmula.
-const NETA = 'v.total - COALESCE(dv.devuelto, 0)';
-const BASE = `FROM ventas v LEFT JOIN (SELECT venta_id, SUM(total) AS devuelto FROM devoluciones GROUP BY venta_id) dv ON dv.venta_id = v.id
-  WHERE v.sucursal_id = ? AND v.created_at >= ? AND v.created_at <= ? AND COALESCE(dv.devuelto, 0) < v.total`;
+// vendido fue devuelto) y restan lo devuelto. Las gift cards no son venta (RN77). Un mozo con alcance "propias" ve solo lo suyo. Ventas es dueño de cada fórmula.
+const NETA = 'v.total - v.importe_gift - COALESCE(dv.devuelto, 0)';
+const BASE = `FROM ventas v LEFT JOIN (SELECT venta_id, SUM(total - importe_gift) AS devuelto FROM devoluciones GROUP BY venta_id) dv ON dv.venta_id = v.id
+  WHERE v.sucursal_id = ? AND v.created_at >= ? AND v.created_at <= ? AND COALESCE(dv.devuelto, 0) < v.total - v.importe_gift`;
 const suyas = ({ usuarioId, alcance }) => `${usuarioId ? ' AND v.mozo_id = ?' : ''}${alcance ? ` AND ${alcance('v').sql}` : ''}`;
 const args = async ({ desde, hasta, usuarioId, alcance }) => [await Sucursal.id(), desde, hasta, ...(usuarioId ? [usuarioId] : []), ...(alcance?.('v').params ?? [])];
 const n = (x) => Math.round(Number(x ?? 0) * 100) / 100;
@@ -23,10 +23,18 @@ const porClave = async (c, expr) => {
   const [rows] = await pool.query(`SELECT ${expr} AS clave, COALESCE(SUM(${NETA}), 0) AS total ${BASE}${suyas(c)} GROUP BY clave ORDER BY clave`, await args(c));
   return { valor: n(rows.reduce((s, r) => s + Number(r.total), 0)), serie: rows.map((r) => ({ clave: String(r.clave), valor: n(r.total) })) };
 };
+// Las ventas del período con cada línea y lo que quedó de ella después de las devoluciones parciales (`neta`).
+const conLineasNetas = async (c) => {
+  const [ventas] = await pool.query(`SELECT v.id, v.id_global, v.detalle ${BASE}${suyas(c)}`, await args(c));
+  if (!ventas.length) return [];
+  const [dev] = await pool.query('SELECT d.venta_id, di.linea, SUM(di.cantidad) AS cantidad FROM devolucion_items di JOIN devoluciones d ON d.id = di.devolucion_id WHERE d.venta_id IN (?) GROUP BY d.venta_id, di.linea', [ventas.map((v) => v.id)]);
+  const devuelto = new Map(dev.map((d) => [`${d.venta_id}:${d.linea}`, Number(d.cantidad)]));
+  const gift = new Set((await pool.query("SELECT id FROM productos WHERE tipo = 'gift_card'"))[0].map((p) => p.id));
+  return ventas.map((v) => ({ ...v, lineas: JSON.parse(v.detalle).map((l, i) => ({ ...l, neta: gift.has(l.producto_id) ? 0 : Number(l.cantidad) - (devuelto.get(`${v.id}:${i}`) ?? 0) })) }));
+};
 const masVendidos = async (c) => {
-  const [rows] = await pool.query(`SELECT v.detalle ${BASE}${suyas(c)}`, await args(c));
   const cant = new Map();
-  for (const r of rows) for (const l of JSON.parse(r.detalle)) cant.set(l.nombre, (cant.get(l.nombre) ?? 0) + Number(l.cantidad));
+  for (const v of await conLineasNetas(c)) for (const l of v.lineas) if (l.neta > 0) cant.set(l.nombre, (cant.get(l.nombre) ?? 0) + l.neta);
   const serie = [...cant].sort((a, b) => b[1] - a[1]).slice(0, 5).map(([clave, valor]) => ({ clave, valor }));
   return { valor: serie.reduce((s, x) => s + x.valor, 0), serie };
 };
@@ -54,17 +62,18 @@ const preparacion = async ({ desde, hasta }) => {
 };
 // Margen realizado (neto de IVA menos costo de la venta). "Parcial" si hay líneas sin costo o con costo provisorio.
 const margen = async (c0) => {
-  const [ventas] = await pool.query(`SELECT v.id_global, v.detalle ${BASE}${suyas(c0)}`, await args(c0));
+  const ventas = await conLineasNetas(c0);
   const alic = new Map((await pool.query('SELECT id, alicuota_iva FROM productos'))[0].map((p) => [p.id, Number(p.alicuota_iva)]));
   let margen = 0, parcial = false;
   for (const v of ventas) {
     const costos = new Map((await pool.query('SELECT linea, costo_unitario, provisorio FROM lineas_costo WHERE doc_id_global = ?', [v.id_global]))[0].map((c) => [c.linea, c]));
-    JSON.parse(v.detalle).forEach((l, i) => {
-      const neto = (l.cantidad * l.precio_unitario - (l.importe_descuento ?? 0)) / (1 + (alic.get(l.producto_id) ?? 21) / 100);
+    v.lineas.forEach((l, i) => {
+      if (l.neta <= 0) return;
+      const neto = (l.cantidad * l.precio_unitario - (l.importe_descuento ?? 0)) * (l.neta / l.cantidad) / (1 + (alic.get(l.producto_id) ?? 21) / 100);
       const c = costos.get(i);
       if (!c || c.costo_unitario === null) { parcial = true; return; }
       if (c.provisorio) parcial = true;
-      margen += neto - Number(c.costo_unitario) * l.cantidad;
+      margen += neto - Number(c.costo_unitario) * l.neta;
     });
   }
   return { valor: n(margen), parcial, ...(parcial && { nota: 'Margen parcial: hay ventas sin costo o con costo provisorio.' }) };

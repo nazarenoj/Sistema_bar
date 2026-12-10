@@ -19,8 +19,9 @@ const fecha = (v, n) => { if (v === undefined || v === null || v === '') return 
 // ---- Administración ----
 
 const publicar = async (productoId, d = {}) => {
-  const [[p]] = await pool.query('SELECT id, nombre FROM productos WHERE id = ?', [productoId]);
+  const [[p]] = await pool.query('SELECT id, nombre, tipo FROM productos WHERE id = ?', [productoId]);
   if (!p) throw invalida('El artículo no existe.', 404);
+  if (p.tipo === 'gift_card') throw invalida('Las gift cards no se venden en la tienda online: no hay forma de entregar el código.'); // Ventas RN77
   const desde = fecha(d.visible_desde, 'visible_desde'), hasta = fecha(d.visible_hasta, 'visible_hasta');
   if (desde && hasta && hasta <= desde) throw invalida('La visibilidad termina después de empezar.');
   const fotos = d.fotos === undefined ? undefined : d.fotos;

@@ -146,8 +146,8 @@ export function Formulario({ titulo, campos, inicial = {}, onClose, onEnviar, bo
           </div>
         ))}
         <div className="sm:col-span-2 flex justify-end gap-2">
-          <button type="button" onClick={onClose} className="btn bg-stone-400 hover:bg-stone-500">Cancelar</button>
-          <button disabled={enviando} className="btn btn-azul">{enviando ? 'Enviando…' : boton}</button>
+          <button type="button" onClick={onClose} className="btn bg-stone-400 hover:bg-stone-500">{boton === 'Cancelar' ? 'Volver' : 'Cancelar'}</button>
+          <button disabled={enviando} className="btn btn-azul">{enviando ? 'Enviando…' : boton === 'Cancelar' ? 'Sí, cancelar' : boton}</button>
         </div>
       </form>
     </Modal>
@@ -218,7 +218,7 @@ function Pestana({ tab, addToast, usuario, confirm }) {
   const ejecutar = async (a, f, valores) => {
     try {
       if (a.descargaCon) { const d = a.descargaCon(f, valores); await descargarArchivo(d.ruta, d.nombre); setModal(null); return }
-      if (a.confirmar && !(await confirm(typeof a.confirmar === 'function' ? a.confirmar(f) : a.confirmar, { title: a.titulo }))) return
+      if (a.confirmar && !(await confirm(typeof a.confirmar === 'function' ? a.confirmar(f) : a.confirmar, { title: a.titulo, ...(a.titulo === 'Cancelar' && { cancelLabel: 'Volver', confirmLabel: 'Sí, cancelar' }) }))) return
       const metodo = a.metodo ?? 'POST'
       const archivo = a.campos?.find(c => c.tipo === 'archivo')
       const body = metodo === 'GET' ? undefined : a.body ? a.body(f, valores) : (a.campos ? limpiar(valores, a.campos) : undefined)

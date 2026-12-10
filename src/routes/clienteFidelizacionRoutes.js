@@ -59,6 +59,7 @@ router.get('/premio', requierePermiso('ventas.cuenta.cobrar'), manejar(async (re
 
 router.get('/consulta', requierePermiso('ventas.cuenta.cobrar'), manejar(async (req, res) => res.json(await F.consultar({ codigo: req.query.codigo, q: req.query.q }))));
 router.get('/instrumentos', VER, manejar(async (req, res) => res.json(await F.instrumentos(req.query))));
+router.get('/instrumentos/:id', VER, manejar(async (req, res) => res.json(await F.ver(Number(req.params.id)))));
 router.post('/saldo-favor', GESTIONAR, manejar(async (req, res) => {
   const r = await F.recargarSaldo(req.body, { userId: req.usuario?.sub });
   await auditar(req, { modulo: 'clientes', accion: 'saldo_a_favor', entidad: 'instrumento', entidad_id: r[0].codigo, detalle: `${req.body.importe}: ${req.body.motivo}` });
