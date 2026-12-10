@@ -26,6 +26,8 @@ function Kardex({ item, onClose, addToast }) {
             { key: 'created_at', titulo: 'Fecha', render: f => fecha(f.created_at) },
             { key: 'tipo', titulo: 'Tipo' },
             { key: 'motivo', titulo: 'Motivo' },
+            // Es el número que pide la devolución a proveedor.
+            { key: 'id', titulo: 'N.º de ingreso', align: 'right', render: f => (f.tipo === 'ingreso' && f.documento_tipo === 'ingreso' ? f.id : '—') },
             { key: 'cantidad', titulo: 'Cantidad', align: 'right', render: f => <span className={Number(f.cantidad) < 0 ? 'text-rose-500' : 'text-marca-700'}>{num(f.cantidad)}</span> },
             { key: 'saldo', titulo: 'Saldo', align: 'right', render: f => num(f.saldo) },
           ]} />

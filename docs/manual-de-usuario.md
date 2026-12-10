@@ -319,7 +319,8 @@ Para quien administra el inventario:
 
 ### 3.8 Inventario
 
-- **Tomas:** conteo físico. **Nueva toma general** → **Cargar conteo** → revisá las **Diferencias** → **Aprobar** (ajusta el stock con motivo).
+- **Tomas:** conteo físico. **Nueva toma general** → **Cargar conteo** → revisalo con **Ver** → **Aprobar** (ajusta el stock con motivo).
+- **Diferencias:** ventas en las que se descontó del stock algo distinto de lo vendido. **Revisar ahora** vuelve a controlarlo.
 - **Transferencias:** pasar stock de un depósito a otro de la misma sucursal.
 - **Mermas:** informe de pérdidas.
 - **Desde el celular:** contar y recibir con el celular.
@@ -333,7 +334,7 @@ Para elaborados que se preparan por tanda.
 
 ### 3.10 Proveedores (stock), Ingreso por foto y Alérgenos
 
-- **Proveedores:** ficha del proveedor, **devoluciones a proveedor** y su nota de crédito, y **comprobantes de terceros**.
+- **Proveedores:** ficha del proveedor, **devoluciones a proveedor** (piden el «N.º de ingreso» que muestra el Kardex en Stock) y su nota de crédito, y **comprobantes de terceros**.
 - **Ingreso por foto:** subir la factura y el sistema propone las líneas; las corregís y confirmás. Requiere el servicio de lectura configurado; si no está, se carga a mano.
 - **Alérgenos por artículo:** declarar alérgenos en insumos; los elaborados los heredan.
 

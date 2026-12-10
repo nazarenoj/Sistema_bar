@@ -78,7 +78,11 @@ export const Inventario = (p) => (
         { titulo: 'Cancelar', estilo: 'rojo', permiso: 'stock.movimientos.registrar', ruta: (f) => `/inventario/tomas/${f.id}/cancelar`, mostrar: abierta, confirmar: '¿Cancelar la toma?', mensaje: 'Toma cancelada.' },
       ],
     },
-    { id: 'diferencias', titulo: 'Diferencias', ruta: '/inventario/diferencias', ayuda: 'Diferencias entre lo contado y lo que indica el sistema.' },
+    {
+      id: 'diferencias', titulo: 'Diferencias', ruta: '/inventario/diferencias', ayuda: 'Ventas en las que se descontó del stock algo distinto de lo vendido. Si está vacío, todo coincide.',
+      crear: { titulo: 'Revisar ahora', ruta: '/inventario/diferencias/ejecutar', permiso: 'stock.movimientos.registrar', campos: [], armar: () => ({}),
+        mensaje: (r) => (r.detectadas ? `Revisión hecha: ${r.detectadas} diferencia(s).` : 'Revisión hecha: todo coincide.') },
+    },
     {
       id: 'transferencias', titulo: 'Transferencias', permiso: 'stock.movimientos.registrar', ayuda: 'Pasa mercadería de un depósito a otro, con su lote y costo.',
       crear: {
