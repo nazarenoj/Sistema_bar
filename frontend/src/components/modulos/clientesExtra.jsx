@@ -112,7 +112,7 @@ export const Cobranzas = (p) => (
     },
     {
       id: 'recibos', titulo: 'Recibos', ruta: '/recibos', permiso: 'clientes.ver',
-      filtros: [{ k: 'cuenta_id', etiqueta: 'N.º de cuenta', tipo: 'number' }, { k: 'estado', etiqueta: 'Estado', tipo: 'select', opciones: [['emitido', 'Emitido'], ['anulado', 'Anulado']] }],
+      filtros: [{ k: 'cuenta_id', etiqueta: 'N.º de cuenta', tipo: 'number' }, { k: 'estado', etiqueta: 'Estado', tipo: 'select', opciones: [['vigente', 'Vigente'], ['anulado', 'Anulado']] }],
       ver: { titulo: 'Recibo', ruta: (f) => `/recibos/${f.id}` },
       acciones: [
         { titulo: 'Desimputar', permiso: 'clientes.recibos.desimputar', ruta: (f, v) => `/recibos/imputaciones/${v.imputacion}/desimputar`, mostrar: (f) => f.estado !== 'anulado', campos: [e('imputacion', 'N.º de imputación (ver «Ver»)', { requerido: true }), motivo], body: (f, v) => ({ motivo: v.motivo }) },

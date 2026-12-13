@@ -384,7 +384,9 @@ Se avisa lo que vence en los próximos 3 días. El correo necesita la función d
 - [ ] La deuda vuelve a **$3000**.
 - [ ] El recibo sigue en la lista, con su número y estado anulado, sin botón **Anular**.
 
-Ojo: el filtro **Estado: Emitido** de Recibos no muestra nada. Dejalo vacío.
+4. En **Recibos**, filtrá por **Estado: Anulado** y después por **Vigente**.
+
+- [ ] El recibo aparece solo con **Anulado**.
 
 <a id="rf18"></a>
 ## RF18 · Unificación de fichas
