@@ -18,10 +18,11 @@ const iso = (f) => { const d = new Date(f); const p = (x) => String(x).padStart(
 // ---------- Intereses por mora (RF10) ----------
 // La tasa de la cuenta es mensual (porcentaje); el interés de cada comprobante vencido es su saldo × tasa × días de atraso / 30. Los días cuentan desde el vencimiento o desde donde
 // llegó la última propuesta, así un mismo período no se cobra dos veces.
-const calcularMora = async ({ cuentaId = null } = {}) => {
+const calcularMora = async ({ cuentaId = null, hasta = null } = {}) => {
   if (!(await Funciones.estaActiva('CLI-MORA'))) throw invalida('Los intereses por mora necesitan la función CLI-MORA.', 409);
   const [cuentas] = await pool.query("SELECT * FROM cuentas_corrientes WHERE tasa_mora > 0 AND estado <> 'cerrada' AND empresa_id = ? AND (? IS NULL OR id = ?)", [await Sucursal.empresaId(), cuentaId, cuentaId]);
-  const h = hoy();
+  const h = hasta || hoy();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(h) || Number.isNaN(Date.parse(h)) || h > hoy()) throw invalida('«Calcular hasta» es una fecha que no puede ser posterior a hoy.');
   const creadas = [];
   for (const c of cuentas) {
     const [vencidos] = await pool.query(

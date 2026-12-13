@@ -1,6 +1,6 @@
 {
   "name": "sistema-chepola",
-  "version": "127.5.2",
+  "version": "127.6.0",
   "description": "Sistema Chepola - API REST con Express",
   "main": "src/server.js",
   "scripts": {

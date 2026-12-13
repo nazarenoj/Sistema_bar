@@ -17,7 +17,7 @@ const manejar = (fn) => async (req, res, next) => {
 };
 
 router.get('/', requierePermiso('clientes.ver'), manejar(async (req, res) => res.json(await Ajustes.listar(req.query))));
-router.post('/calcular-mora', requierePermiso('clientes.ajustes.gestionar'), manejar(async (req, res) => res.json(await Ajustes.calcularMora({ cuentaId: req.body.cuenta_id ?? null }))));
+router.post('/calcular-mora', requierePermiso('clientes.ajustes.gestionar'), manejar(async (req, res) => res.json(await Ajustes.calcularMora({ cuentaId: req.body.cuenta_id ?? null, hasta: req.body.hasta }))));
 router.post('/:id/confirmar', requierePermiso('clientes.ajustes.gestionar'), manejar(async (req, res) => {
   const r = await Ajustes.confirmar(Number(req.params.id), req.body, { userId: req.usuario?.sub });
   await auditar(req, { modulo: 'clientes', accion: 'confirmar_ajuste', entidad: 'propuesta', entidad_id: req.params.id, detalle: `${r.propuesta.tipo} ${r.propuesta.importe}` });

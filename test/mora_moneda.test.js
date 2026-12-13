@@ -47,6 +47,10 @@ test('Clientes.RF10/RN12: CLI-MORA calcula los intereses de lo vencido con la ta
   const vencido = await debito(1000, 45); // vence hace 30 días
   await debito(2000, 10); // todavía no vence
   assert.equal((await api('POST', '/api/ajustes-cc/calcular-mora', { token: tokenBarista, body: {} })).status, 403);
+  assert.equal((await api('POST', '/api/ajustes-cc/calcular-mora', { token, body: { hasta: dia(-1) } })).status, 400); // fecha futura
+  const parcial = (await api('POST', '/api/ajustes-cc/calcular-mora', { token, body: { hasta: dia(20) } })).json;
+  assert.equal(parcial.propuestas[0].importe, 10); // 10 de los 30 días de atraso
+  await pool.query('DELETE FROM propuestas_ajuste_cc');
   const calc = (await api('POST', '/api/ajustes-cc/calcular-mora', { token, body: {} })).json;
   assert.equal(calc.creadas, 1);
   const p = calc.propuestas[0];

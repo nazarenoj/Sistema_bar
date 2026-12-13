@@ -259,7 +259,7 @@ El informe de retenciones no tiene pantalla.
 
 - [ ] «La cuenta está bloqueada (por mora: …)».
 
-El campo «Calcular hasta» no hace nada: siempre calcula hasta hoy. Sin esperar:
+Sin «Calcular hasta» calcula hasta hoy; con una fecha anterior, solo hasta ese día (y no acepta fechas futuras). El proceso diario vuelve a llevar las propuestas pendientes hasta hoy. Sin esperar:
 
 ```
 node --test test/mora_moneda.test.js
