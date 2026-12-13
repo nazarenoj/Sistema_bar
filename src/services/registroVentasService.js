@@ -58,7 +58,7 @@ const construir = (q = {}) => {
     if (!Number.isFinite(Number(q[c]))) falla(`"${c}" debe ser un número.`);
     donde.push(`v.total ${op} ?`); params.push(Number(q[c]));
   }
-  if (q.pendiente_facturacion === '1') donde.push("v.condicion_fiscal = 'no_fiscal' AND (f.id IS NULL OR f.estado <> 'aprobada')");
+  if (q.pendiente_facturacion === '1') donde.push("v.condicion_fiscal = 'no_fiscal' AND v.total > v.importe_gift AND (f.id IS NULL OR f.estado <> 'aprobada')");
   if (q.integracion_pendiente === '1') donde.push("EXISTS (SELECT 1 FROM mensajes_integracion mi WHERE mi.doc_id_global = v.id_global AND (mi.estado <> 'confirmado' OR mi.descartado = 1))");
   // Filtros sobre los pedidos de la cuenta (venta y pedidos comparten mesa y sesión).
   const enCuenta = (sql, ...valores) => { donde.push(`EXISTS (SELECT 1 FROM pedidos p ${sql} AND p.mesa_id = v.mesa_id AND p.sesion_apertura = v.sesion_apertura)`); params.push(...valores); };

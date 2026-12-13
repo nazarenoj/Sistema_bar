@@ -105,11 +105,13 @@ test('Clientes.RF24: la vista previa descuenta el premio y, si cubre toda la cue
   const previa = (await api('GET', `/api/mesas/${mesa.id}/total-cobro?cliente_id=${ana.id}&premio_regla_id=${regla.id}`, { token })).json;
   assert.deepEqual([previa.total, previa.premio.importe], [0, 400]);
   assert.equal((await api('GET', `/api/mesas/${mesa.id}/total-cobro?cliente_id=${beto.id}&premio_regla_id=${regla.id}`, { token })).status, 409);
-  const r = await api('POST', `/api/mesas/${mesa.id}/cerrar`, { token, headers: { 'X-ID-Solicitud': `cierre-fid-${++k}-abcdef` }, body: { pagos: [], cliente_id: ana.id, premio_sellos: { regla_id: regla.id }, tipo_comprobante: 11, doc_tipo: 99, doc_nro: '0', condicion_iva_receptor_id: 5 } });
+  const r = await api('POST', `/api/mesas/${mesa.id}/cerrar`, { token, headers: { 'X-ID-Solicitud': `cierre-fid-${++k}-abcdef` }, body: { pagos: [], cliente_id: ana.id, premio_sellos: { regla_id: regla.id }, modalidad: 'no_fiscal' } }); // como lo manda la pantalla
   assert.equal(r.status, 200, JSON.stringify(r.json));
   assert.deepEqual([r.json.total, r.json.factura], [0, null]);
   await esperarMensajes(pool);
   assert.equal((await socio(ana)).sellos[0].sellos, 0);
+  const pendientes = await require('../src/services/caeaService').noFiscalesPendientes();
+  assert.ok(!pendientes.some((v) => v.id_global === r.json.venta_id_global)); // en $0 no hay nada que facturar
 });
 
 test('Ventas RF51/Clientes RF29: la gift card se vende como artículo sin stock, la emite el mensaje de Ventas y se consulta por código', async () => {
