@@ -15,7 +15,12 @@ function FormCliente({ cliente, onClose, onGuardado, addToast, puedeAbrirCuenta 
   const [cuenta, setCuenta] = useState(null) // { limite_credito, plazo_dias } si se pide abrirla junto con el alta
   const [f, setF] = useState({ tipo_documento: 'DNI', nro_documento: '', razon_social: '', telefono: '', email: '', domicilio_fiscal: '', condicion_iva: '', tipo_cliente: 'minorista', lista_precio_id: '', ...cliente })
   const [listas, setListas] = useState([])
+  const [agrupada, setAgrupada] = useState(false) // ciclo de facturación de remitos (CLI-FACT-AGRUPADA)
   useEffect(() => { api.llamar('/listas-precio').then(l => setListas(Array.isArray(l) ? l : l.listas ?? [])).catch(() => {}) }, [])
+  useEffect(() => { api.getFunciones().then(r => setAgrupada(r.funciones.some(x => x.id === 'CLI-FACT-AGRUPADA' && x.activa))).catch(() => {}) }, [])
+  const mayorista = f.tipo_cliente === 'mayorista'
+  // Al pasar a mayorista sin elegir lista no se manda nada: así el servidor pone la mayorista.
+  const listaPorTipo = mayorista && !f.lista_precio_id && cliente?.tipo_cliente !== 'mayorista'
   const esCuit = ['CUIT', 'CUIL'].includes(f.tipo_documento)
   const completar = async () => {
     try {
@@ -32,7 +37,8 @@ function FormCliente({ cliente, onClose, onGuardado, addToast, puedeAbrirCuenta 
     try {
       const body = { razon_social: f.razon_social, telefono: f.telefono || undefined, email: f.email || undefined, domicilio_fiscal: f.domicilio_fiscal || undefined, condicion_iva: f.condicion_iva || undefined,
         ...(CONDICIONES.some(c => c[0] === f.condicion_iva) && { condicion_iva_receptor_id: CONDICIONES.find(c => c[0] === f.condicion_iva)[1] }),
-        tipo_cliente: f.tipo_cliente || 'minorista', ...(listas.length > 0 && { lista_precio_id: f.lista_precio_id ? Number(f.lista_precio_id) : null }) }
+        tipo_cliente: f.tipo_cliente || 'minorista', ...(listas.length > 0 && !listaPorTipo && { lista_precio_id: f.lista_precio_id ? Number(f.lista_precio_id) : null }),
+        ...(agrupada && mayorista && { ciclo_facturacion: f.ciclo_facturacion || null }) }
       if (cliente) {
         await api.llamar(`/clientes/${cliente.id}`, { method: 'PUT', body })
         addToast('Cliente actualizado.')
@@ -63,7 +69,8 @@ function FormCliente({ cliente, onClose, onGuardado, addToast, puedeAbrirCuenta 
         <Campo etiqueta="Domicilio fiscal" className="col-span-2"><input value={f.domicilio_fiscal ?? ''} onChange={set('domicilio_fiscal')} className="campo w-full" /></Campo>
         <Campo etiqueta="Condición frente al IVA" className="col-span-2"><select value={f.condicion_iva ?? ''} onChange={set('condicion_iva')} className="campo w-full"><option value="">—</option>{f.condicion_iva && !CONDICIONES.some(c => c[0] === f.condicion_iva) && <option>{f.condicion_iva}</option>}{CONDICIONES.map(([c]) => <option key={c}>{c}</option>)}</select></Campo>
         <Campo etiqueta="Tipo de cliente"><select value={f.tipo_cliente ?? 'minorista'} onChange={set('tipo_cliente')} className="campo w-full"><option value="minorista">Minorista</option><option value="mayorista">Mayorista (requiere CUIT)</option></select></Campo>
-        {listas.length > 0 && <Campo etiqueta="Lista de precios"><select value={f.lista_precio_id ?? ''} onChange={set('lista_precio_id')} className="campo w-full"><option value="">La general</option>{listas.map(l => <option key={l.id} value={l.id}>{l.nombre}</option>)}</select></Campo>}
+        {agrupada && mayorista && <Campo etiqueta="Ciclo de facturación"><select value={f.ciclo_facturacion ?? ''} onChange={set('ciclo_facturacion')} className="campo w-full"><option value="">—</option><option value="a_demanda">A demanda</option><option value="semanal">Semanal</option><option value="quincenal">Quincenal</option><option value="mensual">Mensual</option></select></Campo>}
+        {listas.length > 0 && <Campo etiqueta="Lista de precios"><select value={f.lista_precio_id ?? ''} onChange={set('lista_precio_id')} className="campo w-full"><option value="">{listaPorTipo && listas.some(l => l.tipo === 'mayorista' && l.activa) ? 'La mayorista' : 'La general'}</option>{listas.map(l => <option key={l.id} value={l.id}>{l.nombre}</option>)}</select></Campo>}
         {!cliente && puedeAbrirCuenta && (
           <>
             <label className="col-span-2 flex items-center gap-2 text-sm text-stone-700">

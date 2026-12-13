@@ -28,7 +28,7 @@ Cada prueba crea sus propios datos (con el número del RF adelante), así que po
 | [18](#rf18) | Unificación de fichas | Anda |
 | [19](#rf19) | Buscar clientes al vender | Anda |
 | [20](#rf20) | Lista de precios del cliente | Anda |
-| [21](#rf21) | Clientes mayoristas | Anda en parte |
+| [21](#rf21) | Clientes mayoristas | Anda |
 | [22](#rf22) | Sellos y puntos | Anda |
 | [23](#rf23) | Saldo a favor, gift cards y vales | Anda |
 | [24](#rf24) | Canje, promos para socios e informes | Anda |
@@ -437,15 +437,16 @@ Elegir el cliente recién al cobrar no aplica su lista.
 
 **Verifica:** el mayorista tiene CUIT, domicilios de entrega y precios propios.
 
-1. Creá `R21 Kiosco`, DNI `30000021`, tipo **Mayorista**.
-2. Creá `R21 Bar`, CUIT `30500010912`, tipo **Mayorista**.
-3. **Administrar fichas**, **Agregar domicilio** con días y horario de entrega.
+1. **Precios y pagos › Listas de precio › + Nueva lista** `R21 Mayorista`, tipo **Mayorista**.
+2. Creá `R21 Kiosco`, DNI `30000021`, tipo **Mayorista**.
+3. Creá `R21 Bar`, CUIT `30500010912`, tipo **Mayorista**, «Ciclo de facturación» **Mensual**, sin tocar la lista de precios.
+4. **Ver › Editar datos** de `R21 Bar`.
+5. **Administrar fichas**, **Agregar domicilio** con días y horario de entrega.
 
-- [ ] Paso 1: «Un cliente mayorista requiere CUIT validado.»
-- [ ] Paso 2: se crea.
-- [ ] Paso 3: el domicilio aparece en **Ver**.
-
-**Falta:** la lista de precios se asigna a mano (como en RF20). No se puede crear una lista de tipo mayorista desde la pantalla, y no hay campo para el ciclo de facturación.
+- [ ] Paso 2: «Un cliente mayorista requiere CUIT validado.»
+- [ ] Paso 3: se crea.
+- [ ] Paso 4: tiene la lista `R21 Mayorista` y el ciclo Mensual.
+- [ ] Paso 5: el domicilio aparece en **Ver**.
 
 <a id="rf22"></a>
 ## RF22 · Sellos y puntos

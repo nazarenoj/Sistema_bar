@@ -10,12 +10,15 @@ const Botones = ({ onClose, texto = 'Guardar' }) => (
   </div>
 )
 
+// La lista mayorista es la que toma por defecto un cliente mayorista (Clientes RF21).
+const TIPOS_LISTA = [['otra', 'Otra'], ['mayorista', 'Mayorista'], ['minorista', 'Minorista'], ['personal', 'Personal'], ['online', 'Tienda online']]
+
 export function Lista({ onClose, onGuardado, addToast }) {
-  const [f, setF] = useState({ nombre: '', vigente_desde: '', vigente_hasta: '' })
+  const [f, setF] = useState({ nombre: '', tipo: 'otra', vigente_desde: '', vigente_hasta: '' })
   const guardar = async (e) => {
     e.preventDefault()
     try {
-      await api.llamar('/listas-precio', { method: 'POST', body: { nombre: f.nombre, ...(f.vigente_desde && { vigente_desde: f.vigente_desde }), ...(f.vigente_hasta && { vigente_hasta: f.vigente_hasta }) } })
+      await api.llamar('/listas-precio', { method: 'POST', body: { nombre: f.nombre, tipo: f.tipo, ...(f.vigente_desde && { vigente_desde: f.vigente_desde }), ...(f.vigente_hasta && { vigente_hasta: f.vigente_hasta }) } })
       addToast('Lista creada.')
       onGuardado()
     } catch (err) { addToast(err.message, 'error') }
@@ -25,6 +28,7 @@ export function Lista({ onClose, onGuardado, addToast }) {
     <Modal titulo="Nueva lista de precios" onClose={onClose} ancho="max-w-md">
       <form onSubmit={guardar} className="space-y-3">
         {campo('nombre', 'Nombre', 'text', true)}
+        <Campo etiqueta="Tipo"><select value={f.tipo} onChange={e => setF({ ...f, tipo: e.target.value })} className="campo w-full">{TIPOS_LISTA.map(([v, t]) => <option key={v} value={v}>{t}</option>)}</select></Campo>
         <div className="grid grid-cols-2 gap-3">{campo('vigente_desde', 'Vigente desde', 'date')}{campo('vigente_hasta', 'Vigente hasta', 'date')}</div>
         <Botones onClose={onClose} />
       </form>
