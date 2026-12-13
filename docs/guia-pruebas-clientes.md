@@ -18,7 +18,7 @@ Cada prueba crea sus propios datos (con el número del RF adelante), así que po
 | [08](#rf08) | Retenciones sufridas | Anda |
 | [09](#rf09) | Notas de débito y crédito | Anda |
 | [10](#rf10) | Intereses por mora | Anda |
-| [11](#rf11) | Moneda extranjera | **No anda desde la pantalla** |
+| [11](#rf11) | Moneda extranjera | Anda |
 | [12](#rf12) | Control de crédito | Anda |
 | [13](#rf13) | Bloqueo de cuentas | Anda |
 | [14](#rf14) | Estado de cuenta | Anda |
@@ -274,12 +274,13 @@ node --test test/mora_moneda.test.js
 
 1. **Sistema › Monedas y equivalencias › Cotizaciones › + Cargar cotización**: USD, comprador **1000**, vendedor **1000**.
 2. **Crear cliente** `R11`, DNI `30000011`, y **+ Abrir cuenta** con moneda **USD**.
-3. Intentá **vender a cuenta** a `R11`.
+3. Creá `R11 Torta` a **3000** y **vendé a cuenta** una a `R11`. En «Cuenta a la que se carga» queda la de USD.
+4. **Mirar la deuda** de `R11`.
 
 - [ ] La cuenta en USD se abre.
-- [ ] Paso 3 hoy se rechaza: «El cliente no tiene cuenta corriente en ARS.»
+- [ ] La venta se cierra y la deuda de la cuenta en dólares es **3** (3000 a 1000 por dólar).
 
-**No anda:** la pantalla de cobro no deja elegir la moneda de la cuenta, así que no hay forma de cargar deuda en dólares. Para comprobar las conversiones:
+Si el cliente tiene además una cuenta en pesos, se ofrece la de pesos y podés cambiarla. Para comprobar el cobro en pesos y la diferencia de cambio:
 
 ```
 node --test test/mora_moneda.test.js

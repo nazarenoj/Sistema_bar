@@ -112,6 +112,8 @@ test('Clientes.RF11/RN11: CLI-MONEDA-EXT — cuenta en dólares: comprobantes co
   const pedido = (await api('POST', '/api/pedidos', { token, body: { mesa_id: mesa.id } })).json;
   await api('POST', `/api/pedidos/${pedido.id}/productos`, { token, body: { productos: [{ producto_id: p.id, cantidad: 1 }] } });
   await api('POST', '/api/funciones/cambiar', { token, body: { activar: ['VEN-CC'], motivo: 'prueba' } });
+  const sinCotizacion = await api('POST', `/api/mesas/${mesa.id}/cerrar`, { token, headers: { 'X-ID-Solicitud': 'cierre-eur-1-abcdef' }, body: { pagos: [{ forma: 'cuenta_corriente', importe: 55000 }], cliente_id: cliente.id, cuenta_moneda: 'EUR' } });
+  assert.deepEqual([sinCotizacion.status, sinCotizacion.json.codigo], [409, 'COTIZACION_NO_DISPONIBLE']);
   const venta = await api('POST', `/api/mesas/${mesa.id}/cerrar`, { token, headers: { 'X-ID-Solicitud': 'cierre-usd-1-abcdef' }, body: { pagos: [{ forma: 'cuenta_corriente', importe: 55000 }], cliente_id: cliente.id, cuenta_moneda: 'USD' } });
   assert.equal(venta.status, 200, JSON.stringify(venta.json));
   await esperarMensajes(pool);

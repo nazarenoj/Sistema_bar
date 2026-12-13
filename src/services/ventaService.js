@@ -155,7 +155,6 @@ const reservarCredito = async (pagos, { clienteId, idSolicitud, userId, autoriza
     cotizacion = c.vendedor; importe = redondear2(importePesos / cotizacion);
   }
   if (!(await Funciones.estaActiva('VEN-CC'))) throw new PagoInvalido('La forma de pago "Cuenta Corriente" necesita la función VEN-CC.');
-  const falla = (status, codigo, error, detalle) => Object.assign(new Error(error), { status, codigo, detalle });
   if (!clienteId) throw falla(400, 'CLIENTE_NO_IDENTIFICADO', 'Para vender a cuenta corriente identificá al cliente.');
   const puerto = await puertos.obtener('credito');
   if (!puerto.disponible) throw falla(409, 'CUENTA_CORRIENTE_NO_DISPONIBLE', 'La cuenta corriente no está disponible: falta el módulo Clientes.');

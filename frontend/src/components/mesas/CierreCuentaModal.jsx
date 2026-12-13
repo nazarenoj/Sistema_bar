@@ -94,6 +94,7 @@ export default function CierreCuentaModal({ mesaId, pedidoId, titulo = 'Cerrar c
   const falta = mixto ? (centavos(aCobrar) - mixto.reduce((a, p) => a + centavos(p.importe), 0)) / 100 : 0
   const porCodigo = (c) => formas.find(f => f.codigo === c)
   const usaCuenta = (mixto ?? [pago]).some(p => p.forma === 'cuenta_corriente' || p.forma === 'vale')
+  const aCuenta = !nada && (mixto ?? [pago]).some(p => p.forma === 'cuenta_corriente')
   const cambiarFila = (i, cambio) => setMixto(m => m.map((p, k) => (k === i ? { ...p, ...cambio } : p)))
   const [facturar, setFacturar] = useState(true)
   const [caea, setCaea] = useState(false)
@@ -150,6 +151,18 @@ export default function CierreCuentaModal({ mesaId, pedidoId, titulo = 'Cerrar c
   const configNoDisponible = !loadingConfig && !config
   const puedeFacturar = facturar && !configNoDisponible
 
+  // Con cuentas en moneda extranjera (Clientes RF11) se elige a cuál se carga; por defecto, la de pesos.
+  const [monedasCuenta, setMonedasCuenta] = useState([])
+  const [monedaElegida, setMonedaElegida] = useState('')
+  useEffect(() => {
+    setMonedasCuenta([]); setMonedaElegida('')
+    if (!cliente) return
+    api.llamar(`/cuentas-corrientes${api.qs({ cliente_id: cliente.id })}`)
+      .then(c => setMonedasCuenta(c.filter(x => x.estado !== 'cerrada').map(x => x.moneda).sort((a, b) => (b === 'ARS') - (a === 'ARS'))))
+      .catch(() => {}) // sin permiso de ver cuentas se cobra contra la de pesos
+  }, [cliente])
+  const monedaCuenta = monedaElegida || monedasCuenta[0] || 'ARS'
+
   const handleSubmit = () => {
     if (puedeFacturar && !consumidorFinal && !(docNro.trim() && Number(docNro.trim()) > 0)) {
       setError(`Ingresá un ${docTipo === 80 ? 'CUIT' : 'DNI'} válido (mayor a 0).`)
@@ -169,6 +182,7 @@ export default function CierreCuentaModal({ mesaId, pedidoId, titulo = 'Cerrar c
       ...pagos,
       ...(cambio && { cambio: { venta_id_global: cambio.venta_id_global, motivo: cambio.motivo, reingreso: cambio.reingreso, items: cambio.items, ...(aDevolver > 0 && reintegroDe(reintegro)) } }),
       ...(cliente && { cliente_id: cliente.id }),
+      ...(aCuenta && monedaCuenta !== 'ARS' && { cuenta_moneda: monedaCuenta }),
       ...(premio && { premio_sellos: { regla_id: Number(premio) } }),
       ...(descuento && { descuento: { tipo: descuento.tipo, valor: Number(descuento.valor), motivo: descuento.motivo.trim() } }),
       tipo_comprobante: puedeFacturar ? tipoComprobante : null,
@@ -279,6 +293,13 @@ export default function CierreCuentaModal({ mesaId, pedidoId, titulo = 'Cerrar c
           <div className="mb-4">
             <p className="text-xs font-bold uppercase tracking-wider text-stone-400 mb-2">Cliente {usaCuenta ? '' : '(opcional)'}</p>
             <BuscadorCliente cliente={cliente} onElegir={setCliente} />
+            {aCuenta && monedasCuenta.some(m => m !== 'ARS') && (
+              <label className="block text-sm text-stone-600 mt-2">Cuenta a la que se carga
+                <select value={monedaCuenta} onChange={e => setMonedaElegida(e.target.value)} className="campo w-full mt-1">
+                  {monedasCuenta.map(m => <option key={m} value={m}>{m === 'ARS' ? 'Pesos (ARS)' : `${m}: se convierte a la cotización del día`}</option>)}
+                </select>
+              </label>
+            )}
             {premios.length > 0 && (
               <label className="block text-sm text-stone-600 mt-2">Premio de sellos disponible
                 <select value={premio} onChange={e => setPremio(e.target.value)} className="campo w-full mt-1"><option value="">No canjear ahora</option>{premios.map(x => <option key={x.regla_id} value={x.regla_id}>Canjear: {x.regla}</option>)}</select>
