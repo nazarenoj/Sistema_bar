@@ -2,11 +2,15 @@ import Modulo, { limpiar } from '../layout/Modulo'
 import { qs } from '../../api'
 import FacturarRemitos from './FacturarRemitos'
 import { MONEDAS_TODAS } from './monedas'
+import { dinero, dia } from '../../utils/formato'
 
 const PRODUCTOS = { ruta: '/productos', valor: 'id', texto: 'nombre' }
 const MOTIVOS_NOTA = [['intereses_mora', 'Intereses por mora'], ['diferencia_cambio', 'Diferencia de cambio'], ['bonificacion', 'Bonificación'], ['cheque_rechazado', 'Cheque rechazado'], ['error_facturacion', 'Error de facturación'], ['otros', 'Otros']]
 const FORMAS_COBRO = { ruta: '/formas-pago', valor: 'codigo', texto: 'nombre', filas: (d) => [...(Array.isArray(d) ? d : d.formas ?? []).filter(f => f.codigo !== 'cuenta_corriente' && f.activa !== false && f.activa !== 0), { codigo: 'cheque', nombre: 'Cheque' }, { codigo: 'echeq', nombre: 'Echeq' }] }
 const CUENTAS = 'clientes.cuentas.gestionar'
+// Comprobantes que una nota puede corregir: los débitos vigentes de la cuenta.
+const debitosDe = (cuenta) => ({ ruta: `/cuentas-corrientes/${cuenta.id}/movimientos`, filas: (d) => d.filter(m => m.naturaleza === 'debito' && m.estado !== 'anulado'),
+  texto: (m) => `N° ${m.id} · ${dia(m.fecha)} · ${m.detalle ?? ({ venta: 'Venta', nd: 'Nota de débito', remito: 'Remito' }[m.tipo] ?? m.tipo)} · ${dinero(m.importe)}${Number(m.saldo_pendiente) ? ` (debe ${dinero(m.saldo_pendiente)})` : ''}` })
 const DIAS = ['lun', 'mar', 'mie', 'jue', 'vie', 'sab', 'dom']
 const motivo = { k: 'motivo', etiqueta: 'Motivo', requerido: true }
 const n = (k, etiqueta, extra = {}) => ({ k, etiqueta, tipo: 'number', ...extra })
@@ -94,12 +98,13 @@ export const Cobranzas = (p) => (
         { titulo: 'Enviar por correo', permiso: CUENTAS, ruta: (f) => `/clientes-informes/estado-cuenta/${f.id}/enviar`, campos: PERIODO, mensaje: 'Enviado a la cola de correo.' },
         {
           titulo: 'Nota', permiso: 'clientes.notas.emitir', ruta: (f) => `/cuentas-corrientes/${f.id}/notas`, mensaje: 'Nota emitida.',
-          campos: [
+          campos: (cuenta) => [
             { k: 'tipo', etiqueta: 'Tipo', tipo: 'select', opciones: [['nd', 'Nota de débito'], ['nc', 'Nota de crédito']], requerido: true },
+            { k: 'referencia_id', etiqueta: 'Comprobante que corrige', tipo: 'select', numerico: true, requerido: true, ancho: 'completo', fuente: debitosDe(cuenta) },
             { k: 'motivo', etiqueta: 'Motivo', tipo: 'select', opciones: MOTIVOS_NOTA, requerido: true }, { k: 'importe', etiqueta: 'Importe', tipo: 'number', requerido: true },
             { k: 'fiscal', etiqueta: 'Emitir comprobante fiscal (con CAE)', tipo: 'checkbox' },
           ],
-          body: (f, v) => ({ tipo: v.tipo, motivo: v.motivo, importe: Number(v.importe), fiscal: !!v.fiscal }),
+          body: (f, v) => ({ tipo: v.tipo, referencia_id: Number(v.referencia_id), motivo: v.motivo, importe: Number(v.importe), fiscal: !!v.fiscal }),
         },
         { titulo: 'Cerrar cuenta', estilo: 'rojo', permiso: 'clientes.cuentas.gestionar', ruta: (f) => `/cuentas-corrientes/${f.id}/cerrar`, mostrar: (f) => f.estado !== 'cerrada', confirmar: '¿Cerrar la cuenta? Tiene que estar sin saldo.', mensaje: 'Cuenta cerrada.' },
       ],

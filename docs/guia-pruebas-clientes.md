@@ -16,7 +16,7 @@ Cada prueba crea sus propios datos (con el número del RF adelante), así que po
 | [06](#rf06) | Recibos de cobro | Anda en parte |
 | [07](#rf07) | Imputación de cobros | Anda |
 | [08](#rf08) | Retenciones sufridas | Anda |
-| [09](#rf09) | Notas de débito y crédito | **No anda desde la pantalla** |
+| [09](#rf09) | Notas de débito y crédito | Anda |
 | [10](#rf10) | Intereses por mora | Anda |
 | [11](#rf11) | Moneda extranjera | **No anda desde la pantalla** |
 | [12](#rf12) | Control de crédito | Anda |
@@ -222,17 +222,13 @@ El informe de retenciones no tiene pantalla.
 **Verifica:** se corrige la deuda con una nota sobre un comprobante.
 
 1. Creá `R09 Torta` a **3000** y **Crear cliente con cuenta** `R09`, DNI `30000009`. **Vender a cuenta** una torta.
-2. **Acciones ▾ › Nota**: Nota de débito, Bonificación, **100**.
+2. **Acciones ▾ › Nota**: Nota de débito, en «Comprobante que corrige» elegí la venta, Bonificación, **100**.
+3. Otra nota: Nota de crédito sobre la venta, Error de facturación, **5000**.
+4. Otra nota de crédito sobre la venta por **500**.
 
-- [ ] Hoy se rechaza siempre: «La nota tiene que referenciar el comprobante que corrige (de esta cuenta).»
-
-**No anda:** el formulario no pide qué comprobante se corrige. Para comprobar las reglas:
-
-```
-node --test test/cuenta_corriente.test.js
-```
-
-- [ ] Termina con `fail 0`.
+- [ ] Paso 2: «Nota emitida.» y la deuda queda en **$3100**.
+- [ ] Paso 3: se rechaza: supera lo que queda del comprobante.
+- [ ] Paso 4: «Nota emitida.» y la deuda queda en **$2600**.
 
 <a id="rf10"></a>
 ## RF10 · Intereses por mora
