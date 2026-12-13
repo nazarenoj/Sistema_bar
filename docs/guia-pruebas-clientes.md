@@ -13,7 +13,7 @@ Cada prueba crea sus propios datos (con el número del RF adelante), así que po
 | [03](#rf03) | Apertura de cuenta corriente | Anda |
 | [04](#rf04) | Ventas a cuenta corriente | Anda |
 | [05](#rf05) | Remitos y facturación agrupada | Anda |
-| [06](#rf06) | Recibos de cobro | Anda en parte |
+| [06](#rf06) | Recibos de cobro | Anda |
 | [07](#rf07) | Imputación de cobros | Anda |
 | [08](#rf08) | Retenciones sufridas | Anda |
 | [09](#rf09) | Notas de débito y crédito | Anda |
@@ -182,7 +182,9 @@ Las fichas no tienen campos de categoría ni observaciones.
 - [ ] Paso 5: «El cheque lleva banco y número.»
 - [ ] Paso 6: «El recibo (5000) supera la deuda pendiente (2000): confirmá que el excedente queda como saldo a favor.»
 
-**Falta:** la pantalla no tiene cómo confirmar ese excedente. La única forma de cobrar de más es elegir **Imputar: Dejar sin imputar**.
+7. Repetí el paso 6 tildando «Si paga más de lo que debe, dejar el excedente como saldo a favor».
+
+- [ ] Paso 7: «Recibo registrado.», la deuda queda en **$0** y en **Movimientos** quedan **3000** a favor sin imputar.
 
 <a id="rf07"></a>
 ## RF07 · Imputación de cobros

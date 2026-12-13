@@ -23,11 +23,12 @@ const recibo = [
   { k: 'valores', etiqueta: 'Formas de pago', tipo: 'filas', columnas: [{ k: 'forma', etiqueta: 'Forma', tipo: 'select', fuente: FORMAS_COBRO }, n('importe', 'Importe'), t('referencia', 'Referencia'), t('banco', 'Banco (cheque)'), t('numero', 'N.º de cheque'), t('fecha_pago', 'Fecha de pago', { tipo: 'date' }), t('cuit_librador', 'CUIT librador')] },
   { k: 'retenciones', etiqueta: 'Retenciones sufridas', tipo: 'filas', columnas: [s('impuesto', 'Impuesto', [['iva', 'IVA'], ['ganancias', 'Ganancias'], ['iibb', 'Ingresos Brutos'], ['suss', 'SUSS']]), t('nro_certificado', 'N.º de certificado'), t('fecha', 'Fecha', { tipo: 'date' }), n('importe', 'Importe'), t('jurisdiccion', 'Jurisdicción (IIBB)'), t('regimen', 'Régimen')] },
   s('imputacion', 'Imputar', [['automatica', 'A lo más viejo'], ['ninguna', 'Dejar sin imputar']], { defecto: 'automatica' }),
+  { k: 'confirmar_excedente', etiqueta: 'Si paga más de lo que debe, dejar el excedente como saldo a favor', tipo: 'checkbox' },
 ]
 const armarRecibo = (f, v) => {
   const limpio = limpiar(v, recibo)
   return {
-    cuenta_id: f.id, cliente_id: f.cliente_id, moneda: f.moneda, imputacion: v.imputacion || 'automatica',
+    cuenta_id: f.id, cliente_id: f.cliente_id, moneda: f.moneda, imputacion: v.imputacion || 'automatica', confirmar_excedente: !!v.confirmar_excedente,
     valores: (limpio.valores ?? []).filter(x => x.forma).map(({ forma, importe, referencia, ...cheque }) => ({ forma, importe, referencia, ...(['cheque', 'echeq'].includes(forma) && { cheque }) })),
     retenciones: (limpio.retenciones ?? []).filter(x => x.impuesto),
   }
