@@ -347,12 +347,12 @@ El bloqueo automático por mora se prueba en RF10.
 4. En las dos, probá los botones **XLSX**, **CSV** y **PDF**.
 5. **Al día siguiente de RF10:** pestaña **Deudores**.
 
-- [ ] Paso 2: deuda total **2000**, toda en la primera columna.
+- [ ] Paso 2: deuda total **2000**, toda en la columna **0-30 días**.
 - [ ] Paso 3: Efectivo, **1000**.
 - [ ] Bajan los archivos.
 - [ ] Paso 5: aparece `R10` con su importe vencido.
 
-Las columnas de antigüedad se llaman **T0, T1, T2, T3**: son 0 a 30, 31 a 60, 61 a 90 y más de 90 días. La proyección de cobros no tiene pantalla.
+La proyección de cobros no tiene pantalla.
 
 <a id="rf16"></a>
 ## RF16 · Recordatorios de vencimiento

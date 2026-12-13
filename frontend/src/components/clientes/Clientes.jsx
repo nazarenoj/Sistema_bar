@@ -218,7 +218,7 @@ function Resultado({ tipo, datos }) {
   if (tipo === 'antiguedad') return (
     <>
       <div className="mb-4 max-w-xs"><Tarjeta titulo="Deuda total" valor={dinero(datos.total)} /></div>
-      <TablaAuto filas={datos.clientes ?? []} vacio="Sin deuda." />
+      <TablaAuto filas={datos.clientes ?? []} titulos={Object.fromEntries((datos.tramos ?? []).map((t, i) => [`t${i}`, `${t} días`]))} vacio="Sin deuda." />
     </>
   )
   return (
