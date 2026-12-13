@@ -36,7 +36,7 @@ export default function App() {
   }, [])
 
   useEffect(() => {
-    api.setAutorizador((permiso) => new Promise((resolve) => setAutorizacion({ permiso, resolve })))
+    api.setAutorizador((permiso, motivo) => new Promise((resolve) => setAutorizacion({ permiso, motivo, resolve })))
     return () => api.setAutorizador(null)
   }, [])
 
@@ -130,7 +130,7 @@ export default function App() {
       <ToastContainer toasts={toasts} />
       <ConfirmDialog state={confirmState} onResolve={resolveConfirm} />
       {autorizacion && (
-        <AutorizacionModal permiso={autorizacion.permiso} onResolve={(r) => { autorizacion.resolve(r); setAutorizacion(null) }} />
+        <AutorizacionModal permiso={autorizacion.permiso} motivo={autorizacion.motivo} onResolve={(r) => { autorizacion.resolve(r); setAutorizacion(null) }} />
       )}
 
       {usuario.debe_cambiar_password && (

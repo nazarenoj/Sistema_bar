@@ -55,7 +55,7 @@ export const chequearConexion = async () => {
 let autorizador = null
 export const setAutorizador = (fn) => { autorizador = fn }
 
-export const pedirAutorizacion = (permiso) => (autorizador ? autorizador(permiso) : Promise.resolve(null))
+export const pedirAutorizacion = (permiso, motivo) => (autorizador ? autorizador(permiso, motivo) : Promise.resolve(null))
 
 // Con una lista de permisos alcanza con tener alguno.
 export const can = (usuario, permiso) => [].concat(permiso).some(p => ['permitido', 'requiere_autorizacion'].includes(usuario?.permisos?.[p]))
@@ -124,10 +124,13 @@ const request = async (path, options = {}) => {
     throw new Error('Sesión expirada.')
   }
 
-  if (res.status === 403 && data.codigo === 'REQUIERE_AUTORIZACION' && autorizador && !reintento) {
-    const aut = await autorizador(data.permiso)
+  // La venta a cuenta responde con su propio código cuando el crédito pide supervisor (límite o mora) y explica por qué.
+  const sinCredito = data.codigo === 'CREDITO_REQUIERE_AUTORIZACION'
+  if (res.status === 403 && (data.codigo === 'REQUIERE_AUTORIZACION' || sinCredito) && autorizador && !reintento) {
+    const aut = await autorizador(sinCredito ? 'ventas.credito.autorizar' : data.permiso, sinCredito ? data.error : undefined)
     if (aut) return request(path, { ...options, solicitud: idSolicitud, body: { ...(options.body || {}), autorizacion: aut }, reintento: true })
   }
+  if (sinCredito && reintento) data.error = `La autorización no es válida: tiene que ser otro usuario que pueda autorizar crédito. ${data.error}`
 
   if (!res.ok) {
     const msg =

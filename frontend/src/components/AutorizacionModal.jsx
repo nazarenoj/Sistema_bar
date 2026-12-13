@@ -3,7 +3,7 @@ import useEscape from '../hooks/useEscape'
 
 // Pide la credencial de un supervisor cuando una acción "requiere autorización" (Usuarios RF05).
 // El supervisor tiene que ser otro usuario: el servidor rechaza la autorización propia.
-export default function AutorizacionModal({ permiso, onResolve }) {
+export default function AutorizacionModal({ permiso, motivo, onResolve }) {
   useEscape(() => onResolve(null)) // cancelar equivale a no autorizar
   const [conPassword, setConPassword] = useState(false)
   const [usuario, setUsuario] = useState('')
@@ -16,9 +16,11 @@ export default function AutorizacionModal({ permiso, onResolve }) {
   const campo = 'w-full border rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-marca-500'
 
   return (
-    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/40 backdrop-blur-sm">
+    // Por encima de la ventana de cobro (z-70): si no, queda tapada y no se puede autorizar.
+    <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/40 backdrop-blur-sm">
       <form onSubmit={enviar} className="bg-white rounded-2xl shadow-2xl w-full max-w-sm mx-4 p-6 space-y-4">
         <h2 className="font-bold text-lg text-stone-800">Necesita autorización</h2>
+        {motivo && <p className="text-sm font-semibold text-rose-600">{motivo}</p>}
         <p className="text-sm text-stone-500">
           Esta acción ({permiso}) la tiene que aprobar un supervisor. Que ponga su {conPassword ? 'usuario y contraseña' : 'PIN o pase su tarjeta'}.
         </p>

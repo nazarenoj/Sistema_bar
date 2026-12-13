@@ -19,7 +19,7 @@ Cada prueba crea sus propios datos (con el número del RF adelante), así que po
 | [09](#rf09) | Notas de débito y crédito | **No anda desde la pantalla** |
 | [10](#rf10) | Intereses por mora | Anda |
 | [11](#rf11) | Moneda extranjera | **No anda desde la pantalla** |
-| [12](#rf12) | Control de crédito | Anda en parte |
+| [12](#rf12) | Control de crédito | Anda |
 | [13](#rf13) | Bloqueo de cuentas | Anda |
 | [14](#rf14) | Estado de cuenta | Anda |
 | [15](#rf15) | Antigüedad de deuda e informes | Anda en parte |
@@ -58,7 +58,7 @@ Cada prueba crea sus propios datos (con el número del RF adelante), así que po
    - Tablero de indicadores
    - Lotes y vencimiento
    - Trazabilidad y retiro de lote
-6. Creá un segundo usuario `supervisor`, con rol Administrador. Lo pide RF29.
+6. Creá un segundo usuario `supervisor`, con rol Administrador. Lo piden RF10, RF12 y RF29.
 
 ## Acciones que se repiten
 
@@ -252,7 +252,7 @@ node --test test/cuenta_corriente.test.js
 6. **Confirmar** el ajuste.
 7. Calculá la mora otra vez.
 
-- [ ] Paso 4: «Mora sobre el umbral de autorización (0 días): 1 días de mora…»
+- [ ] Paso 4: pide la autorización de un supervisor y dice «Mora sobre el umbral de autorización (0 días): 1 días de mora…». Cancelá.
 - [ ] Paso 5: propone **$30** (3000 al 30% mensual por 1 día).
 - [ ] Paso 6: «Ajuste confirmado.» y aparece en los movimientos de la cuenta.
 - [ ] Paso 7: no propone nada nuevo.
@@ -297,10 +297,14 @@ node --test test/mora_moneda.test.js
 1. Creá `R12 Torta` a **3000** y **Crear cliente con cuenta** `R12`, DNI `30000012`, con límite **2000**.
 2. Intentá **vender a cuenta** una torta.
 
-- [ ] «Crédito excedido: límite 2000, saldo 0, reservas vigentes 0, disponible 2000, excedente 1000.»
-- [ ] La venta no se cierra.
+3. En la ventana de autorización, poné tu propio usuario y contraseña.
+4. Volvé a cobrar y autorizá con `supervisor`.
 
-**Falta:** la pantalla no pide la autorización del supervisor, así que la venta queda sin salida (salvo subir el límite o cobrar de otra forma). Lo mismo pasa con la mora de RF10. Tampoco hay pantalla para elegir el modo de control (bloquear, pedir autorización o solo avisar).
+- [ ] Paso 2: pide autorización y dice «Crédito excedido: límite 2000, saldo 0, reservas vigentes 0, disponible 2000, excedente 1000.»
+- [ ] Paso 3: «La autorización no es válida: tiene que ser otro usuario que pueda autorizar crédito.»
+- [ ] Paso 4: la venta se cierra.
+
+No hay pantalla para elegir el modo de control (bloquear, pedir autorización o solo avisar).
 
 <a id="rf13"></a>
 ## RF13 · Bloqueo de cuentas
