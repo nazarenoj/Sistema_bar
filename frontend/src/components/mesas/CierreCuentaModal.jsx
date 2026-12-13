@@ -10,7 +10,7 @@ const ICONOS = { efectivo: '💵', tarjeta_debito: '💳', tarjeta_credito: '�
 const centavos = (n) => Math.round(Number(n || 0) * 100)
 
 // Datos extra que pide cada forma de pago: referencia, código del vale, con cuánto paga (vuelto) y, en divisa, la cotización.
-function ExtrasPago({ forma, pago, importe, onChange }) {
+function ExtrasPago({ forma, pago, importe, socio, onChange }) {
   if (!forma) return null
   const divisa = forma.moneda && forma.moneda !== 'ARS'
   const recibido = divisa ? pago.recibido_divisa : pago.recibido
@@ -20,7 +20,13 @@ function ExtrasPago({ forma, pago, importe, onChange }) {
     <div className="space-y-2">
       {enDivisa !== null && <p className="text-sm text-stone-600">Son <b>{forma.moneda} {enDivisa.toFixed(2)}</b> (cotización {dinero(forma.cotizacion)}).</p>}
       {!!forma.requiere_referencia && <input value={pago.referencia ?? ''} onChange={e => onChange({ referencia: e.target.value })} placeholder="Referencia (n.º de operación)" aria-label="Referencia" className="campo w-full" />}
-      {forma.codigo === 'vale' && <input value={pago.instrumento ?? ''} onChange={e => onChange({ instrumento: e.target.value })} placeholder="Código del vale o gift card" aria-label="Código del vale" className="campo w-full" />}
+      {forma.codigo === 'vale' && !pago.puntos && <input value={pago.instrumento ?? ''} onChange={e => onChange({ instrumento: e.target.value })} placeholder="Código del vale o gift card" aria-label="Código del vale" className="campo w-full" />}
+      {forma.codigo === 'vale' && socio?.puntos > 0 && (
+        <label className="flex items-center gap-2 text-sm text-stone-600">
+          <input type="checkbox" checked={!!pago.puntos} onChange={e => onChange({ puntos: e.target.checked, instrumento: '' })} />
+          Usar puntos del socio: tiene {socio.puntos} ({dinero(socio.valor_puntos)})
+        </label>
+      )}
       {!!forma.admite_vuelto && (
         <div className="flex items-center gap-2">
           <input type="number" min="0" step="0.01" value={recibido ?? ''} onChange={e => onChange(divisa ? { recibido_divisa: e.target.value } : { recibido: e.target.value })}
@@ -36,6 +42,7 @@ const armarPago = (p, importe) => ({
   forma: p.forma, importe,
   ...(p.referencia?.trim() && { referencia: p.referencia.trim() }),
   ...(p.instrumento?.trim() && { instrumento: p.instrumento.trim() }),
+  ...(p.puntos && { puntos: true }),
   ...(p.recibido && { recibido: Number(p.recibido) }),
   ...(p.recibido_divisa && { recibido_divisa: Number(p.recibido_divisa) }),
 })
@@ -63,10 +70,16 @@ export default function CierreCuentaModal({ mesaId, pedidoId, titulo = 'Cerrar c
   const [cliente, setCliente] = useState(clienteInicial ?? null)
   const [premios, setPremios] = useState([]) // premios de sellos alcanzados (Clientes RF24); sin fidelización queda vacío
   const [premio, setPremio] = useState('')
+  const [socio, setSocio] = useState(null) // puntos del socio elegido, para canjearlos
   useEffect(() => {
-    setPremios([]); setPremio('')
-    if (!cliente || pedidoId) return // el premio se canjea al cerrar la mesa completa
-    api.llamar(`/fidelizacion/socios/${cliente.id}`).then(s => setPremios((s.sellos ?? []).filter(x => x.para_premio && x.sellos >= x.para_premio))).catch(() => {})
+    setPremios([]); setPremio(''); setSocio(null)
+    setPago(p => ({ ...p, puntos: false }))
+    setMixto(m => m && m.map(p => ({ ...p, puntos: false })))
+    if (!cliente) return
+    api.llamar(`/fidelizacion/socios/${cliente.id}`).then(s => {
+      if (s.socio) setSocio(s)
+      if (!pedidoId) setPremios((s.sellos ?? []).filter(x => x.para_premio && x.sellos >= x.para_premio)) // el premio se canjea al cerrar la mesa completa
+    }).catch(() => {})
   }, [cliente, pedidoId])
   const [previa, setPrevia] = useState(null)
   const [descuento, setDescuento] = useState(null)
@@ -75,12 +88,12 @@ export default function CierreCuentaModal({ mesaId, pedidoId, titulo = 'Cerrar c
   useEffect(() => {
     api.llamar('/formas-pago').then(f => setFormas(f.filter(x => x.activa))).catch(err => setError(err.message))
   }, [])
-  // El total depende de las promociones: por forma de pago (solo con un único pago) y por cliente socio.
+  // El total depende de las promociones: por forma de pago (solo con un único pago), por cliente socio y por el premio elegido.
   const formaPromo = mixto ? '' : pago.forma
   useEffect(() => {
-    api.llamar(`/mesas/${mesaId}/total-cobro${api.qs({ pedido_id: pedidoId, forma_pago: formaPromo, cliente_id: cliente?.id })}`)
-      .then(setPrevia).catch(err => setError(err.message))
-  }, [mesaId, pedidoId, formaPromo, cliente])
+    api.llamar(`/mesas/${mesaId}/total-cobro${api.qs({ pedido_id: pedidoId, forma_pago: formaPromo, cliente_id: cliente?.id, premio_regla_id: premio })}`)
+      .then(p => { setPrevia(p); setError(null) }).catch(err => setError(err.message))
+  }, [mesaId, pedidoId, formaPromo, cliente, premio])
 
   const base = centavos(previa?.total)
   const rebaja = !descuento?.valor ? 0 : descuento.tipo === 'porcentaje' ? Math.round(base * Number(descuento.valor) / 100) : centavos(descuento.valor)
@@ -89,7 +102,8 @@ export default function CierreCuentaModal({ mesaId, pedidoId, titulo = 'Cerrar c
   const compensa = cambio ? Math.min(centavos(cambio.valor), base - rebaja) / 100 : 0
   const aCobrar = (centavos(total) - centavos(compensa)) / 100
   const aDevolver = cambio ? (centavos(cambio.valor) - centavos(compensa)) / 100 : 0
-  const nada = !!cambio && !!previa && aCobrar <= 0
+  const gratis = !cambio && !!premio && !!previa && aCobrar <= 0 // el premio cubre toda la cuenta: ni pago ni factura
+  const nada = gratis || (!!cambio && !!previa && aCobrar <= 0)
   const [reintegro, setReintegro] = useState({})
   const falta = mixto ? (centavos(aCobrar) - mixto.reduce((a, p) => a + centavos(p.importe), 0)) / 100 : 0
   const porCodigo = (c) => formas.find(f => f.codigo === c)
@@ -149,7 +163,7 @@ export default function CierreCuentaModal({ mesaId, pedidoId, titulo = 'Cerrar c
   }
 
   const configNoDisponible = !loadingConfig && !config
-  const puedeFacturar = facturar && !configNoDisponible
+  const puedeFacturar = facturar && !configNoDisponible && !gratis
 
   // Con cuentas en moneda extranjera (Clientes RF11) se elige a cuál se carga; por defecto, la de pesos.
   const [monedasCuenta, setMonedasCuenta] = useState([])
@@ -219,6 +233,7 @@ export default function CierreCuentaModal({ mesaId, pedidoId, titulo = 'Cerrar c
             <span className="text-2xl font-black text-rose-600">{previa ? dinero(aDevolver > 0 ? aDevolver : aCobrar) : '…'}</span>
           </div>
           {previa && aDevolver > 0 && <div className="grid grid-cols-2 gap-2 mb-4"><FormaReintegro pagos={cambio.pagos} devolucion={reintegro} onChange={setReintegro} /></div>}
+          {previa?.premio && <p className="text-xs text-emerald-600 mb-3">Premio {previa.premio.nombre}: −{dinero(previa.premio.importe)}{gratis && '. Cubre toda la cuenta: no se cobra ni se factura.'}</p>}
           {previa?.promociones?.length > 0 && <p className="text-xs text-emerald-600 mb-3">Promociones: {previa.promociones.map(p => `${p.nombre} −${dinero(p.importe)}`).join(', ')}</p>}
 
           {previa?.ajuste_forma_pago && (({ nombre, porcentaje, importe }) => (
@@ -261,20 +276,20 @@ export default function CierreCuentaModal({ mesaId, pedidoId, titulo = 'Cerrar c
                   </button>
                 ))}
               </div>
-              <ExtrasPago forma={porCodigo(pago.forma)} pago={pago} importe={aCobrar} onChange={c => setPago(p => ({ ...p, ...c }))} />
+              <ExtrasPago forma={porCodigo(pago.forma)} pago={pago} importe={aCobrar} socio={socio} onChange={c => setPago(p => ({ ...p, ...c }))} />
             </div>
           ) : (
             <div className="mb-3 space-y-3">
               {mixto.map((p, i) => (
                 <div key={i} className="space-y-2 border-b border-stone-100 pb-2">
                   <div className="flex gap-2">
-                    <select value={p.forma} onChange={e => cambiarFila(i, { forma: e.target.value, recibido: '', recibido_divisa: '', referencia: '', instrumento: '' })} aria-label="Forma de pago" className="campo flex-1">
+                    <select value={p.forma} onChange={e => cambiarFila(i, { forma: e.target.value, recibido: '', recibido_divisa: '', referencia: '', instrumento: '', puntos: false })} aria-label="Forma de pago" className="campo flex-1">
                       {formas.filter(f => f.disponible !== false).map(f => <option key={f.codigo} value={f.codigo}>{f.nombre}</option>)}
                     </select>
                     <input type="number" min="0" step="0.01" value={p.importe} onChange={e => cambiarFila(i, { importe: e.target.value })} placeholder="Importe" aria-label="Importe" className="campo w-28" />
                     {mixto.length > 2 && <button type="button" onClick={() => setMixto(m => m.filter((_, k) => k !== i))} aria-label="Quitar pago" className="text-stone-400 hover:text-rose-600">✕</button>}
                   </div>
-                  <ExtrasPago forma={porCodigo(p.forma)} pago={p} importe={p.importe} onChange={c => cambiarFila(i, c)} />
+                  <ExtrasPago forma={porCodigo(p.forma)} pago={p} importe={p.importe} socio={socio} onChange={c => cambiarFila(i, c)} />
                 </div>
               ))}
               <div className="flex justify-between text-sm">
@@ -307,6 +322,7 @@ export default function CierreCuentaModal({ mesaId, pedidoId, titulo = 'Cerrar c
             )}
           </div>
 
+          {!gratis && (<>
           <label className="flex items-center gap-2 text-sm text-stone-700 mb-4 select-none font-semibold">
             <input
               type="checkbox"
@@ -399,6 +415,7 @@ export default function CierreCuentaModal({ mesaId, pedidoId, titulo = 'Cerrar c
               </>
             )
           )}
+          </>)}
 
           {error && <p className="text-rose-600 text-sm mb-3">{error}</p>}
 

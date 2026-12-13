@@ -31,7 +31,7 @@ Cada prueba crea sus propios datos (con el número del RF adelante), así que po
 | [21](#rf21) | Clientes mayoristas | Anda en parte |
 | [22](#rf22) | Sellos y puntos | Anda |
 | [23](#rf23) | Saldo a favor, gift cards y vales | Anda |
-| [24](#rf24) | Canje, promos para socios e informes | Anda en parte |
+| [24](#rf24) | Canje, promos para socios e informes | Anda |
 | [25](#rf25) | Indicador de deuda | Anda |
 | [26](#rf26) | Reserva de crédito | Sin pantalla |
 | [27](#rf27) | Venta en contingencia | Sin pantalla |
@@ -486,20 +486,28 @@ Elegir el cliente recién al cobrar no aplica su lista.
 **Verifica:** el socio usa su premio y tiene promos propias. Primero hacé RF22.
 
 1. Empezá una venta de **2** `R22 Cafe` y, al cerrar, elegí a `R22 Socia`.
-2. En **Premio de sellos disponible** elegí **Canjear: R22** y cobrá.
+2. En **Premio de sellos disponible** elegí **Canjear: R22**, mirá el total y cobrá.
 3. Miralo en **Registro de ventas** y en **Saldos de socio**.
 4. Creá `R24 Te` a **500**. **Precios y pagos › Promociones › + Nueva promoción**: `R24 2x1`, tipo 2x1, `R24 Te`, tildá «Solo para clientes socios».
 5. Empezá una venta de **2** tés y, al cerrar, mirá el total sin cliente y con `R22 Socia`.
 6. **Fidelización › Informes**.
 
+- [ ] Paso 2: el total baja a **$500** y muestra el premio.
 - [ ] Paso 3: la venta quedó en **$500** y se consumieron los 3 sellos (queda 1, por el café pagado).
 - [ ] Paso 5: sin cliente **$1000**, con la socia **$500**.
 - [ ] Paso 6: aparecen los movimientos y el pasivo por puntos.
 
-**Faltan:**
-- Al elegir el premio, el total de la pantalla no baja (la venta sí queda bien).
-- Si el premio cubre toda la cuenta, no deja cerrar: «El importe de "Efectivo" debe ser mayor a cero.»
-- No hay dónde canjear **puntos**: sin código dice «Indicá el código del instrumento o los puntos a canjear.»
+**Canje de puntos**
+
+7. Vendé **1** `R22 Cafe` a `R22 Socia`: tocá **Pagar con varias formas**, «Vale / Gift card / Puntos» **100** con «Usar puntos del socio» tildado, y Efectivo **400**.
+
+- [ ] La venta se cierra y los puntos bajan **10** (además suma 4 por los $400 pagados).
+
+**Premio que cubre toda la cuenta**
+
+8. Cuando `R22 Socia` vuelva a tener 3 sellos, vendele **1** solo café y elegí el premio.
+
+- [ ] «A cobrar» queda en **$0**, no pide forma de pago ni factura, y **Cerrar sin facturar** cierra la venta.
 
 <a id="rf25"></a>
 ## RF25 · Indicador de deuda

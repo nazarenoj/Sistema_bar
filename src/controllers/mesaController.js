@@ -201,7 +201,7 @@ const cerrar = async (req, res, id, pedidoId = null) => {
     // Las gift cards no entran en la factura (Ventas RN77): una cuenta que es solo gift cards no se factura.
     const importeGift = await GiftCards.importeDe(conn, items);
     importeFiscal = Math.round((totalAcumulado - importeGift) * 100) / 100;
-    if (importeGift > 0 && importeFiscal <= 0) facturar = false;
+    if (importeFiscal <= 0) facturar = false; // solo gift cards, o un premio que cubre toda la cuenta
 
     let original = null, autorizadoCambio = null, compensacion = 0;
     if (cambio) {
@@ -228,7 +228,7 @@ const cerrar = async (req, res, id, pedidoId = null) => {
     if (pedidoId === null) await Pedido.cerrarPedidosMesa(id, conn);
     else await Pedido.cerrarPedidoIndividual(pedidoId, conn);
     // En un cambio sin diferencia a favor del local no hay nada que cobrar.
-    const pagos = cambio && aCobrar <= 0 ? [] : await Venta.validarPagos(conn, Array.isArray(req.body.pagos) ? req.body.pagos : [{ forma: metodo_pago, importe: aCobrar }], aCobrar);
+    const pagos = (cambio || premioAplicado) && aCobrar <= 0 ? [] : await Venta.validarPagos(conn, Array.isArray(req.body.pagos) ? req.body.pagos : [{ forma: metodo_pago, importe: aCobrar }], aCobrar);
     if (importeGift > 0 && pagos.some((p) => p.forma === 'vale')) throw new Venta.PagoInvalido('Una gift card no se puede pagar con «Vale / Gift card / Puntos».');
     if (compensacion > 0) pagos.unshift({ forma: 'compensacion_cambio', importe: compensacion, referencia: null, recibido: null, vuelto: 0 });
     turnoVerif = await Venta.verificarTurno(pagos, { terminalId: req.usuario?.terminal_id ?? null, autorizar: () => validarAutorizacion(req, 'ventas.cuenta.cobrar') }); // turno de caja para cobrar en efectivo (Financiero RN04)
@@ -373,11 +373,14 @@ const totalCobro = async (req, res) => {
     const promos = (await Funciones.estaActiva('VEN-PROMOS'))
       ? await Promociones.simular(ids, { formaPago: req.query.forma_pago || null, socio: await Venta.esSocioLocal(clienteId) })
       : { descuento: 0, aplicadas: [] };
-    const neto = Math.round((bruto - promos.descuento) * 100);
+    const premio = req.query.premio_regla_id ? await Venta.calcularPremio(items, { clienteId, premio: { regla_id: Number(req.query.premio_regla_id) } }) : null;
+    const neto = Math.max(Math.round((bruto - promos.descuento - (premio?.monto ?? 0)) * 100), 0);
     const ajuste = await Descuentos.ajusteForma(pool, req.query.forma_pago, neto);
     res.json({ bruto, promociones: promos.aplicadas, descuento_promociones: promos.descuento, total: (neto + (ajuste?.centavos ?? 0)) / 100, cliente_id: clienteId,
+      ...(premio && { premio: { nombre: premio.nombre, importe: premio.monto } }),
       ...(ajuste && { ajuste_forma_pago: { nombre: ajuste.nombre, porcentaje: ajuste.porcentaje, importe: ajuste.centavos / 100 } }) });
   } catch (err) {
+    if (err.codigo === 'PREMIO_NO_DISPONIBLE') return res.status(409).json({ error: err.message, codigo: err.codigo });
     logger.error(`${req.method} ${req.originalUrl} - ${err.message}`, { stack: err.stack });
     res.status(500).json({ error: 'Error interno del servidor', detail: err.message });
   }

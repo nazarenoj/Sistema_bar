@@ -96,6 +96,22 @@ test('Clientes.RF24: el premio de sellos se aplica en el cobro como regla aproba
   assert.equal(sinProducto.json.codigo, 'PREMIO_NO_DISPONIBLE'); // ya no tiene los sellos
 });
 
+test('Clientes.RF24: la vista previa descuenta el premio y, si cubre toda la cuenta, la venta se cierra sin pagos ni factura', async () => {
+  const regla = (await fid('/programa')).json.reglas[0];
+  await vender([[cafe, 2]], efectivo(800), { cliente_id: ana.id }); // tenía 1 sello: llega a 3
+  const mesa = (await api('POST', '/api/mesas', { token, body: { numero_mesa: ++n, salon_id: 1 } })).json;
+  const pedido = (await api('POST', '/api/pedidos', { token, body: { mesa_id: mesa.id } })).json;
+  await api('POST', `/api/pedidos/${pedido.id}/productos`, { token, body: { productos: [{ producto_id: cafe.id, cantidad: 1 }] } });
+  const previa = (await api('GET', `/api/mesas/${mesa.id}/total-cobro?cliente_id=${ana.id}&premio_regla_id=${regla.id}`, { token })).json;
+  assert.deepEqual([previa.total, previa.premio.importe], [0, 400]);
+  assert.equal((await api('GET', `/api/mesas/${mesa.id}/total-cobro?cliente_id=${beto.id}&premio_regla_id=${regla.id}`, { token })).status, 409);
+  const r = await api('POST', `/api/mesas/${mesa.id}/cerrar`, { token, headers: { 'X-ID-Solicitud': `cierre-fid-${++k}-abcdef` }, body: { pagos: [], cliente_id: ana.id, premio_sellos: { regla_id: regla.id }, tipo_comprobante: 11, doc_tipo: 99, doc_nro: '0', condicion_iva_receptor_id: 5 } });
+  assert.equal(r.status, 200, JSON.stringify(r.json));
+  assert.deepEqual([r.json.total, r.json.factura], [0, null]);
+  await esperarMensajes(pool);
+  assert.equal((await socio(ana)).sellos[0].sellos, 0);
+});
+
 test('Ventas RF51/Clientes RF29: la gift card se vende como artículo sin stock, la emite el mensaje de Ventas y se consulta por código', async () => {
   tarjeta = (await api('POST', '/api/productos', { token, body: { nombre: 'Gift card $10.000', precio: 10000, tipo: 'gift_card' } })).json;
   assert.equal(tarjeta.tipo ?? 'gift_card', 'gift_card');

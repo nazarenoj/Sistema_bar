@@ -111,7 +111,7 @@ const verificarTurno = async (pagos, { terminalId, autorizar }) => {
 };
 
 // Lo que se guarda en pedidos y facturas: el código de la forma, o 'mixto' si hay varias.
-const metodoResumen = (pagos) => (pagos.length > 1 ? 'mixto' : pagos[0].forma);
+const metodoResumen = (pagos) => (pagos.length > 1 ? 'mixto' : pagos[0]?.forma ?? 'sin_cargo');
 
 // Mensaje de descuento de stock (Stock RF07): trae solo la línea vendida, nunca los componentes; Stock la expande según el
 // modo de descuento del artículo. `items`: filas con producto_id y cantidad, en el orden de la venta (la posición es la línea).
@@ -207,15 +207,13 @@ const retenerCanjes = async (pagos, { clienteId, idSolicitud }) => {
 };
 const liberarCanjes = async (ids) => { if (ids?.length) { const puerto = await puertos.obtener('credito'); for (const id of ids) await puerto.liberarRetencion?.(id)?.catch?.(() => {}); } };
 
-// Premio de sellos alcanzado: se aplica en el cobro como regla aprobada del programa (sin el permiso de descuentos), sobre las líneas de la cuenta (Clientes RF24).
-const aplicarPremio = async (conn, pedidoIds, { clienteId, premio }) => {
-  if (!premio) return null;
+// Premio de sellos alcanzado: qué línea de la cuenta bonifica y por cuánto. Lo usan el cobro y su vista previa (Clientes RF24).
+const calcularPremio = async (lineas, { clienteId, premio }) => {
   const puerto = await puertos.obtener('credito');
   if (!clienteId || !puerto.fidelizacion) throw falla(409, 'PREMIO_NO_DISPONIBLE', 'El premio de sellos necesita un socio identificado y la fidelización activa.');
   let p;
   try { p = (await llamar(2, 'ventas', async () => puerto.premio(clienteId, premio.regla_id))).valor; } catch (err) { throw falla(409, 'PREMIO_NO_DISPONIBLE', err.causa?.message ?? err.message); }
   if (!p) throw falla(409, 'PREMIO_NO_DISPONIBLE', 'Clientes no respondió: no se puede aplicar el premio ahora.');
-  const [lineas] = await conn.query('SELECT id, producto_id, cantidad, precio_unitario, importe_descuento FROM pedido_productos WHERE pedido_id IN (?) ORDER BY id', [pedidoIds]);
   const libre = (l) => redondear2(Number(l.cantidad) * Number(l.precio_unitario) - Number(l.importe_descuento));
   let linea, monto;
   if (p.tipo === 'producto_gratis') {
@@ -227,8 +225,15 @@ const aplicarPremio = async (conn, pedidoIds, { clienteId, premio }) => {
     monto = Math.min(Number(p.importe), linea ? libre(linea) : 0);
     if (!linea || monto <= 0) throw falla(409, 'PREMIO_NO_DISPONIBLE', 'No hay importe sobre el cual aplicar el descuento del premio.');
   }
-  await conn.query('UPDATE pedido_productos SET importe_descuento = importe_descuento + ? WHERE id = ?', [monto, linea.id]);
-  return { ...p, monto, producto_id: p.producto_id ?? null };
+  return { ...p, monto, linea, producto_id: p.producto_id ?? null };
+};
+// Se aplica en el cobro como regla aprobada del programa, sin el permiso de descuentos.
+const aplicarPremio = async (conn, pedidoIds, datos) => {
+  if (!datos.premio) return null;
+  const [lineas] = await conn.query('SELECT id, producto_id, cantidad, precio_unitario, importe_descuento FROM pedido_productos WHERE pedido_id IN (?) ORDER BY id', [pedidoIds]);
+  const { linea, ...p } = await calcularPremio(lineas, datos);
+  await conn.query('UPDATE pedido_productos SET importe_descuento = importe_descuento + ? WHERE id = ?', [p.monto, linea.id]);
+  return p;
 };
 
 // Condición de socio de un cliente según la copia local de Ventas (Clientes RN42): se resuelve el alias de una ficha unificada.
@@ -359,7 +364,7 @@ const regularizar = async (idGlobal, receptor, { idIntento, userId } = {}) => {
   let factura = await Factura.getBySesion(venta.mesa_id, venta.sesion_apertura);
   if (factura?.estado === 'aprobada') throw Object.assign(new Error('La venta ya está regularizada.'), { status: 409 });
   const importeFiscal = redondear2(Number(venta.total) - Number(venta.importe_gift)); // las gift cards no se facturan (RN77)
-  if (!(importeFiscal > 0)) throw Object.assign(new Error('Esta venta es solo de gift cards: no lleva factura.'), { status: 400 });
+  if (!(importeFiscal > 0)) throw Object.assign(new Error('Esta venta no tiene importe para facturar.'), { status: 400 });
   factura ||= await Factura.create({
     mesa_id: venta.mesa_id, sesion_apertura: venta.sesion_apertura, metodo_pago: venta.pagos.length > 1 ? 'mixto' : venta.pagos[0].metodo_pago,
     tipo_comprobante: receptor.tipo_comprobante, punto_venta: afipConfig.puntoVenta, doc_tipo: receptor.doc_tipo, doc_nro: String(receptor.doc_nro),
@@ -442,4 +447,4 @@ const margen = async ({ desde, hasta, alcance } = {}) => {
 const noFiscalDeSesion = async (mesaId, sesionApertura) => (await pool.query(
   "SELECT tipo_no_fiscal, numero_no_fiscal FROM ventas WHERE mesa_id = ? AND sesion_apertura = ? AND condicion_fiscal = 'no_fiscal' ORDER BY id DESC LIMIT 1", [mesaId, sesionApertura]))[0][0] ?? null;
 
-module.exports = { noFiscalDeSesion, verificarTurno, retenerCanjes, liberarCanjes, aplicarPremio, esSocioLocal, reservarCredito, liberarCredito, importeACuenta, porMoneda, comprometerStock, liberarCompromiso, liberarSeries, margen, regularizar, regularizadaPorReintento, TIPOS_NO_FISCAL, publicarDescuento, registrar, obtener, validarPagos, metodoResumen, porFormaPago, PagoInvalido, EFECTOS };
+module.exports = { noFiscalDeSesion, verificarTurno, retenerCanjes, liberarCanjes, aplicarPremio, calcularPremio, esSocioLocal, reservarCredito, liberarCredito, importeACuenta, porMoneda, comprometerStock, liberarCompromiso, liberarSeries, margen, regularizar, regularizadaPorReintento, TIPOS_NO_FISCAL, publicarDescuento, registrar, obtener, validarPagos, metodoResumen, porFormaPago, PagoInvalido, EFECTOS };
